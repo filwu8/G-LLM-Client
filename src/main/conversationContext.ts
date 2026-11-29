@@ -40,13 +40,23 @@ function normalizeContextText(value: string): string {
   return value.replace(/\s+/g, ' ').trim()
 }
 
+function avoidLoneHighSurrogate(text: string, end: number): number {
+  return end > 0 && end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1]) ? end - 1 : end
+}
+
+function avoidLoneLowSurrogate(text: string, start: number): number {
+  return start > 0 && start < text.length && /[\uDC00-\uDFFF]/.test(text[start]) ? start + 1 : start
+}
+
 export function compactContextText(value: string, maxLength: number): string {
   const normalized = normalizeContextText(value)
   if (normalized.length <= maxLength) return normalized
 
   const headLength = Math.max(120, Math.floor(maxLength * 0.7))
   const tailLength = Math.max(80, maxLength - headLength - 24)
-  return `${normalized.slice(0, headLength)} ... ${normalized.slice(-tailLength)}`
+  const headEnd = avoidLoneHighSurrogate(normalized, headLength)
+  const tailStart = avoidLoneLowSurrogate(normalized, normalized.length - tailLength)
+  return `${normalized.slice(0, headEnd)} ... ${normalized.slice(tailStart)}`
 }
 
 export function getMessageContextCharacterLength(message: ChatMessage): number {

@@ -9,6 +9,7 @@ import test from 'node:test'
 
 import {
   CONTEXT_COMPRESSION_CHARACTER_THRESHOLD,
+  compactContextText,
   getMessageContextCharacterLength,
   prepareConversationContext
 } from './conversationContext.ts'
@@ -87,4 +88,15 @@ test('caps the verbatim recent window by message count', () => {
   assert.equal(context.messages.at(-1)?.id, '33')
   assert.ok(context.compressedHistory?.includes('消息 1'))
   assert.equal(context.omittedMessageCount, 0)
+})
+
+test('compactContextText never splits a surrogate pair at either cut point', () => {
+  const maxLength = 1_000
+  const headBoundary = `${'a'.repeat(699)}\uD83D\uDE00${'b'.repeat(400)}`
+  const tailBoundary = `${'c'.repeat(800)}\uD83D\uDE00${'d'.repeat(275)}`
+  for (const input of [headBoundary, tailBoundary]) {
+    const output = compactContextText(input, maxLength)
+    assert.doesNotMatch(output, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/, 'high surrogate must stay paired')
+    assert.doesNotMatch(output, /(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/, 'low surrogate must stay paired')
+  }
 })
