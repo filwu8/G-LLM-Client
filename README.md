@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-当前代码版本：[V2.0.34](docs/releases/v2.0.34.md)
+当前代码版本：[V2.0.35](docs/releases/v2.0.35.md)
 
 Microsoft Store 当前公开版：[V2.0.34](https://apps.microsoft.com/detail/9MVD547V4ZN9)，发布于 2026-11-26。最近 GitHub 稳定发布：[V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23)，发布于 2026-10-09。
 
@@ -23,6 +23,15 @@ Microsoft Store 当前公开版：[V2.0.34](https://apps.microsoft.com/detail/9M
 | 暗色主题 | 亮色主题 |
 | --- | --- |
 | ![暗色主题中的 PDF 压缩任务](./docs/images/gllm-dark-file-tools.png) | ![亮色主题中的 PDF 压缩任务](./docs/images/gllm-light-file-tools.png) |
+
+## V2.0.35 持续开发闭环、跨平台浏览器与上下文保真
+
+- 改过源码就必须通过项目自检：Agent 改动源码后自动跑类型检查与相关测试，失败要修到通过才算完成；工具链缺失（如未安装 npm）时会明确说明，而不是反复换命令重试。
+- 任务清单由模型维护并跨轮持久化：Agent 用一份 2–8 步的清单组织工作，中途恢复会话也能还原进度；同轮里连续多个只读调用并发执行；清单全部勾选后，散文答复可直接收尾。
+- 「再试这一步」真的重试：此前重试是死路，现在会清除失败计数、换一种方法再来；脚本报错会明确说出是哪一步写错，而不是笼统地「环境不支持」。
+- 提问与回答闭环：提问卡片说清为什么问、要你给什么，选项压成一行；回答会落盘并进入聊天记录，随后继续同一个任务；git 同步合并成一次调用。
+- 历史上下文压缩更保真：截断不再劈开 emoji 这类代理对字符；历史摘要对用户指令保真（上限从 900 提到 4000），并补计工具活动长度，避免压缩触发偏晚、请求静默超预算。
+- 跨平台浏览器控制：browser_window 从仅 Windows 升级为跨平台 CDP 控制，可读网页、填表单、点击、滚动、切换标签页，还能把工作区文件（如待发布的视频）上传到网页；使用独立持久化浏览器档案，登录态跨任务保留。
 
 ## V2.0.34 MCP 服务、原生协议与受阻时提问
 

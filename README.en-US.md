@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-Current code version: [V2.0.34](docs/releases/v2.0.34.md)
+Current code version: [V2.0.35](docs/releases/v2.0.35.md)
 
 Current public Microsoft Store version: [V2.0.33](https://apps.microsoft.com/detail/9MVD547V4ZN9), released on 2026-11-24. Latest GitHub stable release: [V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23), released on 2026-10-09.
 
@@ -23,6 +23,15 @@ Local file tools can generate, modify, and compress files in a conversation. Lig
 | Dark theme | Light theme |
 | --- | --- |
 | ![PDF compression task in the dark theme](./docs/images/gllm-dark-file-tools.png) | ![PDF compression task in the light theme](./docs/images/gllm-light-file-tools.png) |
+
+## V2.0.35 Continuous Development Loop, Cross-platform Browser and Context Fidelity
+
+- Changed source now must pass a project self-check: after editing source the agent runs type checks and the relevant tests, and only a passing run counts as done; when a toolchain is missing (no npm installed) it says so plainly instead of retrying with different commands.
+- The task plan is maintained by the model and persisted across turns: the agent organises work as a 2–8 step plan that restores after a resume, runs consecutive read-only calls in the same turn concurrently, and can finish with a plain answer once every checklist item is ticked.
+- "Retry this step" actually retries: it used to be a dead end; it now clears the failure counters and tries a different approach, and a script error names the exact step that is wrong instead of a vague "unsupported environment".
+- Question-and-answer loop: the question card says why it is asking and what it needs with options on one line; your answer is persisted into the chat and the same task continues afterwards; git sync is now a single call.
+- History compaction is more faithful: truncation no longer splits surrogate pairs such as emoji; the history summary keeps user instructions faithful (the limit rises from 900 to 4000 characters) and counts tool-activity length, so compaction no longer fires late and silently overshoots the budget.
+- Cross-platform browser control: browser_window upgrades from Windows-only to cross-platform CDP control that reads pages, fills forms, clicks, scrolls, switches tabs and uploads a workspace file (such as a video to publish) onto a page; it uses a dedicated persistent browser profile whose sign-in survives across tasks.
 
 ## V2.0.34 MCP Servers, Native Protocols and Asking When Blocked
 
