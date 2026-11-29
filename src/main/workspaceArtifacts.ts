@@ -35,3 +35,16 @@ export function applyWorkspaceFileMutation(
   for (const file of mutation.changedFiles ?? []) finalArtifacts.add(file)
   for (const file of mutation.supersededFiles ?? []) finalArtifacts.delete(file)
 }
+
+/**
+ * Whether a tool result is a source write that must advance `codeVersion`.
+ * `write_file` / `replace_text` (the two core editors) return the singular
+ * `changedFile`, while native commands and scripts return `changedFiles` and
+ * deletions return `supersededFiles`. Checking only the two array fields made
+ * `codeVersion` never move on the common edit path, so a project check that
+ * passed before an edit stayed valid and the "changed source must re-check"
+ * gate silently lapsed.
+ */
+export function mutationAdvancesCodeVersion(mutation: WorkspaceFileMutation): boolean {
+  return Boolean(mutation.changedFile || mutation.changedFiles?.length || mutation.supersededFiles?.length)
+}

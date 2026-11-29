@@ -39,6 +39,7 @@ import { BrowserCdpSession, browserCdpRuntime } from './browserCdp'
 import { isWindowControlTool } from './windowControlPolicy'
 import { createWorkspaceEnvTemplate, inspectWorkspaceEnvFile, isPrivateEnvFile, resolveWorkspaceEnvFile } from './workspaceEnvFiles'
 import { resolveDeletableWorkspaceFile } from './workspaceFileDeletion'
+import { assertMoveTargetVacant } from './workspaceFileMove'
 import { createCanvas, loadImage } from '@napi-rs/canvas'
 import { app, shell } from 'electron'
 import mammoth from 'mammoth'
@@ -104,6 +105,7 @@ import {
 } from './workspaceRequestPolicy'
 import {
   applyWorkspaceFileMutation,
+  mutationAdvancesCodeVersion,
   resolveDocumentEnrichmentOutput,
   type WorkspaceFileMutation
 } from './workspaceArtifacts'
@@ -1153,8 +1155,17 @@ async function executeTool(
     requireWrite()
     const from = await resolveExisting(root, args.from)
     const to = await resolveWritable(root, args.to)
+    // POSIX rename(2) silently overwrites an existing destination; the tool
+    // promises not to, so refuse before the rename.
+    await assertMoveTargetVacant(to)
     await rename(from, to)
-    return { output: `已移动 ${relative(root, from)} → ${relative(root, to)}`, changedFile: relative(root, to) }
+    return {
+      output: `已移动 ${relative(root, from)} → ${relative(root, to)}`,
+      changedFile: relative(root, to),
+      // The old path is gone, so it must leave the deliverable set the same way
+      // a deleted file does, or verification realpath()s a path that vanished.
+      supersededFiles: [relative(root, from)]
+    }
   }
   if (name === 'delete_file') {
     requireWrite()
@@ -3038,7 +3049,7 @@ ${needsCompletionCheck ? '本轮需要验收。' : '没有调用工具的普通�
         // Evidence for the completion gate: a write invalidates every check that
         // ran before it, and a passing project check is only valid at the code
         // version it actually saw.
-        if (!isScript && !isBackground && (result.changedFiles?.length || result.supersededFiles?.length)) codeVersion += 1
+        if (!isScript && !isBackground && mutationAdvancesCodeVersion(result)) codeVersion += 1
         if (isProjectCheck && result.exitCode === 0) passedDevChecks.set(String(args.check ?? ''), codeVersion)
         // A check that never started is not a failed check. Handing the raw
         // "'npm' is not recognized" text to the model makes it hunt for a code
