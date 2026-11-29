@@ -100,3 +100,37 @@ test('compactContextText never splits a surrogate pair at either cut point', () 
     assert.doesNotMatch(output, /(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/, 'low surrogate must stay paired')
   }
 })
+
+test('preserves a user constraint buried mid-instruction when summarizing older history', () => {
+  const marker = '【唯一约束】不要删除任何测试文件'
+  // 约束埋在消息中间（第 1204 字符起）：既不在 compactContextText(...,900) 的头 630
+  // 也不在尾 246，旧代码会把它整段砍掉；user 截断上限提高到 4000 后应全文保留。
+  const buriedInstruction = `背景说明${'前置'.repeat(600)}${marker}${'后续'.repeat(700)}`
+  const messages = [
+    message('1', 'user', buriedInstruction),
+    message('2', 'assistant', '长'.repeat(50_000)),
+    message('3', 'user', '继续处理')
+  ]
+
+  const context = prepareConversationContext(messages)
+
+  assert.ok(context.compressedHistory?.includes(marker), '摘要区应保留埋在中间的用户约束')
+})
+
+test('counts completed workspace activities and changed files toward the character length', () => {
+  const withWorkspace: ChatMessage = {
+    ...message('1', 'assistant', '答复内容'),
+    workspaceChangedFiles: ['src/a.ts', 'src/b.ts'],
+    workspaceActivities: [
+      { id: 'a1', tool: 'run_shell', label: '运行命令', status: 'completed', detail: 'x'.repeat(5_000) },
+      { id: 'a2', tool: 'run_shell', label: '运行测试', status: 'running', detail: 'y'.repeat(9_000) }
+    ]
+  }
+
+  const length = getMessageContextCharacterLength(withWorkspace)
+
+  // 旧代码只算 content，漏掉工具活动 detail 与产物文件名，导致压缩触发偏晚、实际请求超预算
+  assert.ok(length >= 5_000, `已完成的工具活动 detail 应计入长度，实际 ${length}`)
+  // running 状态不会发送给模型（toAgentMessageContent 会过滤），也不该计入
+  assert.ok(length < 5_500, `running 工具活动不应计入长度，实际 ${length}`)
+})

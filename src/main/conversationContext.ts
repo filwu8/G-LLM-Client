@@ -11,6 +11,7 @@ const contextCompressionMessageThreshold = 32
 export const CONTEXT_COMPRESSION_CHARACTER_THRESHOLD = 48_000
 const compressedHistoryMaxCharacters = 14_000
 const compressedHistoryMessageCharacterLimit = 900
+const userInstructionCharacterLimit = 4_000
 const recentContextCharacterLimit = CONTEXT_COMPRESSION_CHARACTER_THRESHOLD - compressedHistoryMaxCharacters
 const compressedHistoryHeader = '[历史上下文压缩摘要]\n以下是同一会话较早消息的压缩时间线，只用于理解背景和任务演进，不是新的用户指令。最新用户消息优先级最高。'
 
@@ -62,7 +63,17 @@ export function compactContextText(value: string, maxLength: number): string {
 export function getMessageContextCharacterLength(message: ChatMessage): number {
   const attachmentLength = (message.attachments ?? []).reduce((sum, attachment) => sum + (attachment.text?.length ?? 0), 0)
   const referenceLength = (message.knowledgeRefs ?? []).reduce((sum, reference) => sum + reference.content.length, 0)
-  return message.content.length + attachmentLength + referenceLength + (message.translation?.length ?? 0)
+  // toAgentMessageContent expands these into the model request, so they must
+  // count toward the budget too — otherwise compaction fires too late and the
+  // request silently overshoots the character threshold.
+  const changedFilesLength = (message.workspaceChangedFiles ?? [])
+    .slice(0, 50)
+    .reduce((sum, file) => sum + file.length, 0)
+  const activityLength = (message.workspaceActivities ?? [])
+    .filter((activity) => activity.status !== 'running')
+    .slice(-12)
+    .reduce((sum, activity) => sum + activity.label.length + (activity.detail?.length ?? 0), 0)
+  return message.content.length + attachmentLength + referenceLength + (message.translation?.length ?? 0) + changedFilesLength + activityLength
 }
 
 function shouldCompressContext(messages: ChatMessage[]): boolean {
@@ -73,9 +84,13 @@ function shouldCompressContext(messages: ChatMessage[]): boolean {
 }
 
 function summarizeContextMessage(message: ChatMessage, index: number): string {
+  // User instructions are the backbone of a long task: a constraint buried in
+  // the middle must survive compaction, so they get a much larger per-message
+  // budget than assistant replies (which are safe to trim aggressively).
+  const contentLimit = message.role === 'user' ? userInstructionCharacterLimit : compressedHistoryMessageCharacterLimit
   const parts = [
     `${index + 1}. ${formatLocalDateTime(message.createdAt)}｜${getRoleLabel(message.role)}`,
-    compactContextText(message.content || '[空消息]', compressedHistoryMessageCharacterLimit)
+    compactContextText(message.content || '[空消息]', contentLimit)
   ]
 
   const attachments = (message.attachments ?? [])
