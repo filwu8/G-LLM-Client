@@ -200,9 +200,9 @@ export function WorkspaceAgentSettingsDialog({ workspace, onSave, onClose }: {
     <section className="workspace-approval-dialog workspace-agent-settings" role="dialog" aria-modal="true" aria-labelledby="workspace-agent-settings-title">
       <header><div><strong id="workspace-agent-settings-title">{t('workspace.agentSettings')}</strong><small>{workspace.rootPath}</small></div><button className="icon-button" aria-label={t('common.close')} onClick={onClose} disabled={saving}><X size={18} /></button></header>
       <p><strong>{t('workspace.desktopAccess')}</strong> · {window.gllm.platform === 'darwin' ? 'macOS' : window.gllm.platform === 'win32' ? 'Windows' : 'Linux'}</p>
+      <label><input type="checkbox" checked={browserWindowAccess} onChange={event => setBrowserWindowAccess(event.target.checked)} />{t('workspace.browserWindowAccess')}</label>
+      <p>{t('workspace.browserWindowAccessDescription')}</p>
       {window.gllm.platform === 'win32' && <>
-        <label><input type="checkbox" checked={browserWindowAccess} onChange={event => setBrowserWindowAccess(event.target.checked)} />{t('workspace.browserWindowAccess')}</label>
-        <p>{t('workspace.browserWindowAccessDescription')}</p>
         <label><input type="checkbox" checked={computerWindowAccess} onChange={event => setComputerWindowAccess(event.target.checked)} />{t('workspace.computerWindowAccess')}</label>
         <p>{t('workspace.computerWindowAccessDescription')}</p>
         <p>{t('workspace.windowDataNotice')}</p>

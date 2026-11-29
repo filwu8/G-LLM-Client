@@ -35,6 +35,7 @@ import { applicationToolDefinitions, getApplicationConfiguration, isApplicationC
 import { workspaceRunLocks } from './workspaceRunLock'
 import { browserApprovalPreview, runBrowserAction } from './agentBrowser'
 import { WindowControlSession } from './windowControl'
+import { BrowserCdpSession, browserCdpRuntime } from './browserCdp'
 import { isWindowControlTool } from './windowControlPolicy'
 import { createWorkspaceEnvTemplate, inspectWorkspaceEnvFile, isPrivateEnvFile, resolveWorkspaceEnvFile } from './workspaceEnvFiles'
 import { resolveDeletableWorkspaceFile } from './workspaceFileDeletion'
@@ -1575,7 +1576,7 @@ async function runWorkspaceAgentUnlocked(
   const vision = getModelCapabilities(request.provider).imageInput
   const windowControls = {
     computer_window: new WindowControlSession('computer_window', vision),
-    browser_window: new WindowControlSession('browser_window', vision)
+    browser_window: new BrowserCdpSession(browserCdpRuntime, vision, root)
   }
   let windowImage: AgentMessage | undefined
   // Capture configuration once per run. Agent edits cannot change the current run's rules or credentials.

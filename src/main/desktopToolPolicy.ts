@@ -1,12 +1,13 @@
 /* Copyright (c) 2026 GPROPHET LIMITED — SPDX-License-Identifier: BUSL-1.1  — Change Date: 2030-08-01 */
 import type { ConversationWorkspace } from '../shared/types'
+import { browserCdpDefinition } from './browserCdpPolicy.ts'
 import { windowControlDefinition } from './windowControlPolicy.ts'
 
 const desktopTools = {
   run_computer_command: { capability: 'computer', setting: 'computerAccess' },
   browser_action: { capability: 'browser', setting: 'browserAccess' },
   computer_window: { capability: 'computer', setting: 'computerWindowAccess', platform: 'win32' },
-  browser_window: { capability: 'browser', setting: 'browserWindowAccess', platform: 'win32' }
+  browser_window: { capability: 'browser', setting: 'browserWindowAccess' }
 } as const
 
 function desktopTool(tool: string) {
@@ -51,6 +52,6 @@ export function desktopToolDefinitions(workspace: ConversationWorkspace, vision 
       parameters: { type: 'object', required: ['purpose', 'action'], properties: { purpose: { type: 'string' }, action: { type: 'string', enum: ['navigate', 'snapshot', 'click', 'fill', 'press', 'scroll', 'back', 'close'] }, url: { type: 'string' }, ref: { type: 'string' }, text: { type: 'string' }, key: { type: 'string', enum: ['Enter', 'Tab', 'Escape'] }, direction: { type: 'string', enum: ['up', 'down'] } }, additionalProperties: false }
     } }] : []),
     ...(platform === 'win32' && workspace.computerWindowAccess === true ? [windowControlDefinition('computer_window', vision)] : []),
-    ...(platform === 'win32' && workspace.browserWindowAccess === true ? [windowControlDefinition('browser_window', vision)] : [])
+    ...(workspace.browserWindowAccess === true ? [browserCdpDefinition(vision)] : [])
   ]
 }

@@ -25,20 +25,19 @@ test('computer and browser scopes are independent and cannot operate under read-
   assert.equal(desktopToolDefinitions({ ...settings, permission: 'read', computerAccess: true }).length, 0)
   assert.throws(() => assertDesktopCapability({ ...settings, permission: 'read' }, 'browser_action'))
 })
-test('Windows UI control needs a separate grant and exposes screenshots only to vision models', () => {
+test('browser control is cross-platform; Windows app control stays Windows-only', () => {
   const legacy = { ...workspace, approvalMode: 'full' as const, computerAccess: true, browserAccess: true }
   assert.throws(() => assertDesktopCapability(legacy, 'computer_window', 'win32'))
   assert.throws(() => assertDesktopCapability(legacy, 'browser_window', 'win32'))
   const browser = { ...workspace, browserWindowAccess: true }
-  assertDesktopCapability(browser, 'browser_window', 'win32')
+  for (const platform of ['win32', 'darwin', 'linux'] as const) assertDesktopCapability(browser, 'browser_window', platform)
   assert.throws(() => assertDesktopCapability(browser, 'computer_window', 'win32'))
-  assert.throws(() => assertDesktopCapability(browser, 'browser_window', 'darwin'))
   assert.throws(() => assertDesktopCapability({ ...browser, permission: 'read' }, 'browser_window', 'win32'))
   const computer = { ...workspace, computerWindowAccess: true }
   assert.deepEqual(desktopToolDefinitions(computer, true, 'win32').map(tool => tool.function.name), ['computer_window'])
   assert.equal(desktopToolDefinitions(computer, true, 'linux').length, 0)
   for (const vision of [false, true]) {
-    const [tool] = desktopToolDefinitions(browser, vision, 'win32')
+    const [tool] = desktopToolDefinitions(browser, vision, 'darwin')
     const action = (tool.function.parameters.properties as { action: { enum: string[] } }).action
     assert.equal(action.enum.includes('screenshot'), vision)
     assert.equal(action.enum.includes('type'), false)
