@@ -16,7 +16,7 @@ try {
   const sources = windows
     ? ['main/windowControl', 'main/windowControl.integration', 'main/workspaceProcess', 'shared/serialTaskQueue']
     : ['main/appIcon', 'main/agentBrowser', 'main/agentBrowserScript', 'main/agentBrowser.integration']
-  sources.push('main/desktopToolPolicy', 'main/windowControlPolicy')
+  sources.push('main/desktopToolPolicy', 'main/windowControlPolicy', 'main/browserCdpPolicy', 'main/workspaceAgentPolicy', 'main/executionPolicy')
   await mkdir(join(temporary, 'main'))
   if (windows) await mkdir(join(temporary, 'shared'))
   for (const name of sources) {
