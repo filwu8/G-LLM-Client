@@ -4,7 +4,7 @@
 
 Aktuelle Codeversion: [V2.0.35](docs/releases/v2.0.35.md)
 
-Öffentliche Version im Microsoft Store: [V2.0.33](https://apps.microsoft.com/detail/9MVD547V4ZN9), veröffentlicht am 24. November 2026. Neueste stabile GitHub-Version: [V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23), veröffentlicht am 9. Oktober 2026.
+Öffentliche Version im Microsoft Store: [V2.0.35](https://apps.microsoft.com/detail/9MVD547V4ZN9), veröffentlicht am 30. November 2026. Neueste stabile GitHub-Version: [V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23), veröffentlicht am 9. Oktober 2026.
 
 [Client herunterladen](https://llm.gprophet.com/download) | [Vollständiges Änderungsprotokoll](https://llm.gprophet.com/download/changelog) | [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases)
 

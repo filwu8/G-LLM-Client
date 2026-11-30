@@ -4,7 +4,7 @@
 
 目前程式碼版本：[V2.0.35](docs/releases/v2.0.35.md)
 
-Microsoft Store 目前公開版：[V2.0.33](https://apps.microsoft.com/detail/9MVD547V4ZN9)，發布於 2026-11-24。最近 GitHub 穩定發布：[V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23)，發布於 2026-10-09。
+Microsoft Store 目前公開版：[V2.0.35](https://apps.microsoft.com/detail/9MVD547V4ZN9)，發布於 2026-11-30。最近 GitHub 穩定發布：[V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23)，發布於 2026-10-09。
 
 [下載用戶端](https://llm.gprophet.com/download) | [完整更新記錄](https://llm.gprophet.com/download/changelog) | [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases)
 

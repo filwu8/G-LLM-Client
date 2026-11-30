@@ -4,7 +4,7 @@
 
 إصدار الشفرة الحالي: [V2.0.35](docs/releases/v2.0.35.md)
 
-الإصدار العام على Microsoft Store: [V2.0.33](https://apps.microsoft.com/detail/9MVD547V4ZN9)، نُشر في 24 نوفمبر 2026. أحدث إصدار مستقر على GitHub: [V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23)، نُشر في 9 أكتوبر 2026.
+الإصدار العام على Microsoft Store: [V2.0.35](https://apps.microsoft.com/detail/9MVD547V4ZN9)، نُشر في 30 نوفمبر 2026. أحدث إصدار مستقر على GitHub: [V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23)، نُشر في 9 أكتوبر 2026.
 
 [تنزيل التطبيق](https://llm.gprophet.com/download) | [سجل التغييرات الكامل](https://llm.gprophet.com/download/changelog) | [إصدارات GitHub](https://github.com/filwu8/G-LLM-Client/releases)
 

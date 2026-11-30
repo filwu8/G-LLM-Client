@@ -4,7 +4,7 @@
 
 현재 코드 버전: [V2.0.35](docs/releases/v2.0.35.md)
 
-Microsoft Store 공개 버전: [V2.0.33](https://apps.microsoft.com/detail/9MVD547V4ZN9), 2026년 11월 24일 출시. 최신 GitHub 안정 버전: [V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23), 2026년 10월 9일 출시.
+Microsoft Store 공개 버전: [V2.0.35](https://apps.microsoft.com/detail/9MVD547V4ZN9), 2026년 11월 30일 출시. 최신 GitHub 안정 버전: [V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23), 2026년 10월 9일 출시.
 
 [클라이언트 다운로드](https://llm.gprophet.com/download) | [전체 변경 기록](https://llm.gprophet.com/download/changelog) | [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases)
 

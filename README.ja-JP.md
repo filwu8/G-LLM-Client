@@ -4,7 +4,7 @@
 
 現在のコードバージョン：[V2.0.35](docs/releases/v2.0.35.md)
 
-Microsoft Store 公開版：[V2.0.33](https://apps.microsoft.com/detail/9MVD547V4ZN9)（2026年11月24日公開）。GitHub の最新安定版：[V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23)（2026年10月9日公開）
+Microsoft Store 公開版：[V2.0.35](https://apps.microsoft.com/detail/9MVD547V4ZN9)（2026年11月30日公開）。GitHub の最新安定版：[V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23)（2026年10月9日公開）
 
 [クライアントをダウンロード](https://llm.gprophet.com/download) | [変更履歴](https://llm.gprophet.com/download/changelog) | [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases)
 
