@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-Current code version: [V2.0.35](docs/releases/v2.0.35.md)
+Current code version: [V2.0.36](docs/releases/v2.0.36.md)
 
 Current public Microsoft Store version: [V2.0.35](https://apps.microsoft.com/detail/9MVD547V4ZN9), released on 2026-11-30. Latest GitHub stable release: [V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23), released on 2026-10-09.
 
@@ -23,6 +23,13 @@ Local file tools can generate, modify, and compress files in a conversation. Lig
 | Dark theme | Light theme |
 | --- | --- |
 | ![PDF compression task in the dark theme](./docs/images/gllm-dark-file-tools.png) | ![PDF compression task in the light theme](./docs/images/gllm-light-file-tools.png) |
+
+## V2.0.36 Retry Routing and Task Progress
+
+- A failed plain chat is no longer retried as a workspace task. The engine is chosen from what the failed message actually did, not from whether the conversation happens to have a workspace bound. A chat timeout followed by six resends used to be rejected every time with "conversation or workspace has changed" before any run started.
+- Regeneration drops the half-written assistant draft left by a stream timeout. Replaying it polluted the context and made the workspace freshness guard treat the retry as stale.
+- A genuine workspace retry restores an unfinished goal to running so that goalId and its checkpoint survive instead of silently starting over. Answer receipts are no longer treated as new user requests, which could rewrite the plan, checkpoint key and artifact contract.
+- A leftover workspaceArtifactRoot from the old mis-routing no longer counts on its own, so already-broken conversations can return to a normal chat retry.
 
 ## V2.0.35 Continuous Development Loop, Cross-platform Browser and Context Fidelity
 

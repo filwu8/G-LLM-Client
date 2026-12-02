@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-当前代码版本：[V2.0.35](docs/releases/v2.0.35.md)
+当前代码版本：[V2.0.36](docs/releases/v2.0.36.md)
 
 Microsoft Store 当前公开版：[V2.0.35](https://apps.microsoft.com/detail/9MVD547V4ZN9)，发布于 2026-11-30。最近 GitHub 稳定发布：[V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23)，发布于 2026-10-09。
 
@@ -23,6 +23,13 @@ Microsoft Store 当前公开版：[V2.0.35](https://apps.microsoft.com/detail/9M
 | 暗色主题 | 亮色主题 |
 | --- | --- |
 | ![暗色主题中的 PDF 压缩任务](./docs/images/gllm-dark-file-tools.png) | ![亮色主题中的 PDF 压缩任务](./docs/images/gllm-light-file-tools.png) |
+
+## V2.0.36 重试路由与任务进度保护
+
+- 普通聊天的失败重试不再误入工作区任务：引擎按失败消息是否真的跑过工具来选，而不是看会话有没有绑定工作区。此前一条聊天超时后连续六次「重新发送」都被拦下，提示「会话或工作区已变化」，但任务从未真正启动。
+- 重试时剔除上一轮流超时留下的半截助手草稿。它既会把未完成的回答塞回上下文，也会让工作区的新鲜度校验把重试当成过期请求。
+- 真正的工作区任务重试会恢复未完成的 goal 状态，保住 goalId 与 checkpoint，不再静默从头重跑；用户回答的回执也不再被当成新请求，避免改写任务计划、checkpoint 键和产物验收。
+- 旧会话里误路由留下的 workspaceArtifactRoot 标记不再单独作为判据，已经损坏的会话也能回到普通聊天重试。
 
 ## V2.0.35 持续开发闭环、跨平台浏览器与上下文保真
 
