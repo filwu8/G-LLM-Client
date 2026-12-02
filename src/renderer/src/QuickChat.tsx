@@ -84,8 +84,8 @@ import { AgentPermissionPicker } from './AgentPermissionPicker'
 import { WorkspaceInteractionDialog } from './WorkspaceInteractionDialog'
 import { GllmAccountPanel, isManagedGllmProvider } from './GllmAccountPanel'
 import { DesktopAccessSetupDialog, type WorkspaceAgentSettings } from './WorkspaceAgentSettings'
-import { hasUnfinishedWorkspaceTask, projectWorkspace, relocateWorkspaceLocation, usesWorkspaceAgent } from '@shared/workspaceRouting'
-import { canEditTranscriptMessage, interactionAnswerMessage, isInteractionAnswerMessageId } from '@shared/interactionTranscript'
+import { goalTaskForWorkspaceRetry, hasUnfinishedWorkspaceTask, projectWorkspace, relocateWorkspaceLocation, shouldRegenerateWithWorkspace, usesWorkspaceAgent } from '@shared/workspaceRouting'
+import { canEditTranscriptMessage, interactionAnswerMessage, isInteractionAnswerMessageId, messagesForRegeneration } from '@shared/interactionTranscript'
 import { droppedFileInputs } from './droppedFiles'
 import { WebSearchModePicker } from './WebSearchModePicker'
 import { WebSearchActivityCard } from './WebSearchActivityCard'
@@ -1482,10 +1482,10 @@ export default function QuickChat() {
     if (messageIndex <= 0) return
 
     const message = conversation.messages[messageIndex]
-    const messages = conversation.messages.slice(0, messageIndex)
+    const messages = messagesForRegeneration(conversation.messages, messageId)
     if (!messages.some((message) => message.role === 'user')) return
 
-    const nextConversation: Conversation = {
+    const baseConversation: Conversation = {
       ...conversation,
       messages,
       modelProviderId: selectedProvider.id,
@@ -1493,6 +1493,10 @@ export default function QuickChat() {
       reasoningEffort: selectedReasoningEffort,
       updatedAt: Date.now()
     }
+    const workspaceRetry = shouldRegenerateWithWorkspace(baseConversation, message)
+    const nextConversation: Conversation = workspaceRetry
+      ? { ...baseConversation, goalTask: goalTaskForWorkspaceRetry(baseConversation.goalTask) }
+      : baseConversation
 
     setStatus('')
     beginQuickResponse()
@@ -1501,13 +1505,13 @@ export default function QuickChat() {
     setConversations((current) => [nextConversation, ...current.filter((item) => item.id !== nextConversation.id)])
     conversationRef.current = nextConversation
     void window.gllm.saveConversation(nextConversation)
-    if (usesWorkspaceAgent(nextConversation)) {
+    if (workspaceRetry) {
       const retryAttempts = message.error
         ? message.retryAttempts?.length
           ? message.retryAttempts
           : [{ attemptedAt: message.createdAt, error: formatQuickWorkspaceError(message.error), activities: message.workspaceActivities }]
         : []
-      void executeQuickWorkspaceConversation(nextConversation, nextConversation.workspace, retryAttempts)
+      void executeQuickWorkspaceConversation(nextConversation, baseConversation.workspace, retryAttempts)
       return
     }
     window.gllm.streamChat({

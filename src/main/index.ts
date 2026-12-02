@@ -86,7 +86,7 @@ import { ActiveResponseRegistry } from './activeResponse'
 import { AgentRunLedger } from './agentRunLedger'
 import { WorkspaceCheckpointStore, workspaceTaskId } from './workspaceCheckpoint'
 import { WorkspaceInteractionStore, persistInteractionAnswer } from './workspaceInteractions'
-import { interactionAnswerMessage } from '../shared/interactionTranscript'
+import { interactionAnswerMessage, latestUserRequestMessage } from '../shared/interactionTranscript'
 import { WORKSPACE_ACTIVITY_HISTORY, WORKSPACE_ALREADY_RUNNING } from '../shared/goalMode'
 import { StorageTasks } from './storageTasks'
 import { DOWNLOAD_PAGE_URL } from './appUpdate'
@@ -2636,7 +2636,7 @@ app.whenReady().then(() => {
       void maybeUpdateProjectMemory(saved)
       const durationMs = Date.now() - requestStartedAt
       if (result.plan.status === 'succeeded') {
-        const userMessage = request.messages.findLast(message => message.role === 'user')
+        const userMessage = latestUserRequestMessage(request.messages)
         if (userMessage) removeWorkspaceCheckpoint(saved.id, workspaceTaskId(userMessage.id, request.goalId))
         writeMainLog(
           `Workspace request completed: conversation=${request.conversationId}, durationMs=${durationMs}, changedFiles=${result.changedFiles.length}.`

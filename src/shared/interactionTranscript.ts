@@ -31,6 +31,17 @@ export function isInteractionAnswerMessageId(id: string): boolean {
 }
 
 /**
+ * The newest message the user actually typed.
+ *
+ * Answer receipts are `role: 'user'` because the model needs them in the
+ * prompt, but they are not a request: using one as the latest request silently
+ * changes the workspace engine's plan, checkpoint key and artifact contract.
+ */
+export function latestUserRequestMessage(messages: ChatMessage[]): ChatMessage | undefined {
+  return messages.findLast(message => message.role === 'user' && !isInteractionAnswerMessageId(message.id))
+}
+
+/**
  * Can this transcript message be edited and resent?
  *
  * Only a message the user typed themselves. An answer record is written by the
@@ -105,4 +116,27 @@ export function isLatestUserTurn(messages: ChatMessage[], userId: string): boole
   const index = messages.findLastIndex((message) => message.id === userId)
   if (index < 0) return false
   return messages.slice(index + 1).every((message) => isInteractionAnswerMessageId(message.id))
+}
+
+/**
+ * Transcript to resend when regenerating `failedMessageId`.
+ *
+ * A stream that dies mid-answer leaves an assistant draft with a start time but
+ * no completion. It was never a delivered turn, so replaying it as context both
+ * shows the model a half-finished answer and leaves an assistant message after
+ * the newest user turn — which makes the workspace runner reject the retry with
+ * "conversation or workspace has changed".
+ */
+export function messagesForRegeneration(messages: ChatMessage[], failedMessageId: string): ChatMessage[] {
+  const index = messages.findIndex((message) => message.id === failedMessageId)
+  if (index <= 0) return []
+  const kept = messages.slice(0, index)
+  const last = kept.at(-1)
+  const unfinishedDraft = last?.role === 'assistant' &&
+    last.responseStartedAt !== undefined &&
+    last.responseCompletedAt === undefined &&
+    !last.error &&
+    !last.agentPlan &&
+    !last.workspaceArtifactRoot
+  return unfinishedDraft ? kept.slice(0, -1) : kept
 }

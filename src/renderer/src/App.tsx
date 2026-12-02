@@ -137,7 +137,7 @@ import {
 import { ModelResponseWait, WorkspaceActivityLog, WorkspaceApprovalDialog, WorkspaceBar, WorkspaceOperationApprovalDialog, WorkspaceResumeNotice } from './WorkspaceBar'
 import { WorkspaceInteractionDialog } from './WorkspaceInteractionDialog'
 import { DesktopAccessSetupDialog, prefetchWorkspaceAgentSettings, prefetchWorkspaceExecutionCheck, type WorkspaceAgentSettings } from './WorkspaceAgentSettings'
-import { hasUnfinishedWorkspaceTask, projectWorkspace, relocateWorkspaceLocation, usesWorkspaceAgent } from '@shared/workspaceRouting'
+import { goalTaskForWorkspaceRetry, hasUnfinishedWorkspaceTask, projectWorkspace, relocateWorkspaceLocation, shouldRegenerateWithWorkspace, usesWorkspaceAgent } from '@shared/workspaceRouting'
 import { WorkspaceFilesPanel } from './WorkspaceFilesPanel'
 import { droppedFileInputs } from './droppedFiles'
 import { getModelDisplayLabel, getModelOptions, ModelAccessTierBadge, ModelPickerMenu } from './ModelPicker'
@@ -227,7 +227,7 @@ import type {
   AgentExecutionPlan
 } from '@shared/types'
 import { WORKSPACE_ACTIVITY_HISTORY, WORKSPACE_ALREADY_RUNNING } from '@shared/goalMode'
-import { canEditTranscriptMessage, interactionAnswerMessage, isInteractionAnswerMessageId } from '@shared/interactionTranscript'
+import { canEditTranscriptMessage, interactionAnswerMessage, isInteractionAnswerMessageId, messagesForRegeneration } from '@shared/interactionTranscript'
 import { estimateTokenCount } from '@shared/tokenEstimate'
 import { extractChoicesFromReply } from '@shared/choiceExtraction'
 import { resolveGoalContextMode, selectGoalContextMessages } from '@shared/goalContext'
@@ -2902,27 +2902,33 @@ export default function App() {
     }
 
     const message = activeConversation.messages[messageIndex]
-    const messages = activeConversation.messages.slice(0, messageIndex)
+    const messages = messagesForRegeneration(activeConversation.messages, messageId)
     if (!messages.some((message) => message.role === 'user')) {
       showToolNotice(t('notices.noUserQuestion'))
       return
     }
 
-    const nextConversation: Conversation = {
+    const baseConversation: Conversation = {
       ...activeConversation,
       messages,
       updatedAt: Date.now()
     }
+    const workspaceRetry = shouldRegenerateWithWorkspace(baseConversation, message)
+    // A paused/failed goal must be marked running before its retry, otherwise
+    // the run drops goalId and loads the checkpoint under a different key.
+    const nextConversation: Conversation = workspaceRetry
+      ? { ...baseConversation, goalTask: goalTaskForWorkspaceRetry(baseConversation.goalTask) }
+      : baseConversation
 
     beginConversationRun(nextConversation.id)
     saveConversationUpdate(nextConversation)
-    if (activeConversation.workspace) {
+    if (workspaceRetry) {
       const retryAttempts: MessageRetryAttempt[] = message.error
         ? message.retryAttempts?.length
           ? message.retryAttempts
           : [{ attemptedAt: message.createdAt, error: formatWorkspaceError(message.error), activities: message.workspaceActivities }]
         : []
-      void executeWorkspaceConversation(nextConversation, activeConversation.workspace, conversationProvider, retryAttempts)
+      void executeWorkspaceConversation(nextConversation, baseConversation.workspace, conversationProvider, retryAttempts)
       return
     }
     streamingConversationDraftsRef.current[nextConversation.id] = nextConversation

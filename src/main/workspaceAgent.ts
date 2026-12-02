@@ -23,6 +23,7 @@ import { getDataLocationInfo, resolveCurrentDataPath } from './storage'
 import { redactMainLogText } from './logRedaction'
 import { WorkspaceReplacements } from './workspaceReplacements'
 import { formatInteractionAnswer, normalizeInteractionRequest } from './workspaceInteractions'
+import { latestUserRequestMessage } from '../shared/interactionTranscript'
 import { integerOption } from './workspaceOutputStore'
 import { WorkspaceOutputStore, TOOL_ROUND_CHARACTERS, TOOL_OUTPUT_CHARACTERS } from './workspaceOutputStore'
 import { workspaceVault } from './workspaceSecrets'
@@ -1493,7 +1494,7 @@ async function runWorkspaceAgentUnlocked(
     signal?.throwIfAborted()
   }
   const root = await realpath(request.workspace.rootPath)
-  const latestUserMessage = request.messages.findLast((message) => message.role === 'user')
+  const latestUserMessage = latestUserRequestMessage(request.messages)
   const latestUserRequest = latestUserMessage?.content ?? ''
   const taskId = workspaceTaskId(latestUserMessage?.id ?? runId, request.goalId)
   const checkpointStore = new WorkspaceCheckpointStore(getDataLocationInfo().activePath, request.conversationId)

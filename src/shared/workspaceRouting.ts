@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 GPROPHET LIMITED — SPDX-License-Identifier: BUSL-1.1  — Change Date: 2030-08-01 */
-import type { Conversation, ConversationWorkspace, Project } from './types'
+import { latestUserRequestMessage } from './interactionTranscript.ts'
+import type { ChatMessage, Conversation, ConversationWorkspace, Project } from './types'
 
 export function projectWorkspace(
   project?: Project | null,
@@ -17,14 +18,51 @@ export function usesWorkspaceAgent(conversation: Pick<Conversation, 'workspace' 
   const workspace = conversation.workspace
   if (!workspace) return false
   if (workspace.projectId || workspace.kind !== 'managed' || workspace.nativeExecution || workspace.computerAccess || workspace.browserAccess || workspace.computerWindowAccess || workspace.browserWindowAccess) return true
-  if (conversation.messages.findLast(message => message.role === 'user')?.attachments?.some(attachment => attachment.workspaceRelativePath)) return true
-  const request = conversation.messages.findLast(message => message.role === 'user')?.content ?? ''
+  const latestRequest = latestUserRequestMessage(conversation.messages)
+  if (latestRequest?.attachments?.some(attachment => attachment.workspaceRelativePath)) return true
+  const request = latestRequest?.content ?? ''
   const advice = /怎么|如何|为什么|什么是|有哪些|有什么|我想了解|介绍|解释|教程|\b(?:how (?:do|can|to)|what (?:is|are)|explain|tutorial)\b/i.test(request)
   const directTask = /帮我|替我|为我|我要|我需要|我想要|^(?:把|将)|\b(?:please (?:create|generate|write|build|make)|can you (?:please )?(?:create|generate|write|build|make))\b/i.test(request)
   if (advice && !directTask) return false
   if (/配置|设置|主题|界面|软件|客户端|技能|skill|setting|theme|configuration/i.test(request) && /改|设|调整|启用|关闭|安装|添加|创建|绑定|change|set|enable|disable|install|create|configure/i.test(request)) return true
   if (conversation.messages.some(message => (message.workspaceChangedFiles?.length ?? 0) > 0)) return true
   return fileSubject.test(request) && fileAction.test(request)
+}
+
+/**
+ * Decide which engine should handle a regeneration.
+ *
+ * A workspace-bound conversation is NOT automatically a workspace task: normal
+ * Q&A gets an automatic managed workspace too. The failed message is the
+ * authority — a chat error must be retried as chat, otherwise the workspace
+ * runner's "is this still the newest user turn?" guard rejects it forever.
+ */
+export function shouldRegenerateWithWorkspace(
+  conversation: Pick<Conversation, 'workspace' | 'messages' | 'goalTask'>,
+  failedMessage?: Partial<Pick<ChatMessage, 'workspaceActivities' | 'workspaceChangedFiles' | 'agentPlan'>>
+): conversation is Pick<Conversation, 'workspace' | 'messages' | 'goalTask'> & { workspace: ConversationWorkspace } {
+  if (!conversation.workspace) return false
+  // Only real effects prove the failed turn was a workspace run. An artifact
+  // root alone is not enough: the old mis-routing stamped one onto chat errors
+  // too, which would keep those already-broken conversations stuck forever.
+  const ranWorkspaceTools = Boolean(
+    failedMessage?.agentPlan ||
+    (failedMessage?.workspaceActivities?.length ?? 0) > 0 ||
+    (failedMessage?.workspaceChangedFiles?.length ?? 0) > 0
+  )
+  if (ranWorkspaceTools) return true
+  return usesWorkspaceAgent(conversation)
+}
+
+/**
+ * A failed/paused goal must be put back into `running` before its retry: the
+ * workspace runner only forwards `goalId` for running goals, and the checkpoint
+ * key is `goal:<id>` rather than the message id. Dropping the id on retry makes
+ * the run silently start over.
+ */
+export function goalTaskForWorkspaceRetry(task: Conversation['goalTask']): Conversation['goalTask'] | undefined {
+  if (!task || task.status === 'completed') return undefined
+  return { ...task, status: 'running', updatedAt: Date.now() }
 }
 
 export function hasUnfinishedWorkspaceTask(conversation: Conversation | null | undefined): boolean {

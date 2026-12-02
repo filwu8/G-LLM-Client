@@ -13,7 +13,9 @@ import {
   interactionAnswerMessage,
   interactionAnswerMessageId,
   isInteractionAnswerMessageId,
-  isLatestUserTurn
+  isLatestUserTurn,
+  latestUserRequestMessage,
+  messagesForRegeneration
 } from './interactionTranscript.ts'
 import type { ChatMessage, WorkspaceInteractionRequest, WorkspaceInteractionResponse } from './types.ts'
 
@@ -120,4 +122,30 @@ test('a genuinely newer user turn still invalidates the stored run', () => {
   // An assistant reply already written for this run means the result was saved.
   assert.equal(isLatestUserTurn([request, message('workspace_run1', 'assistant')], request.id), false)
   assert.equal(isLatestUserTurn([message('msg_request_2')], request.id), false)
+})
+
+test('the latest typed request ignores answer receipts written by the client', () => {
+  const request = message('msg_request', 'user')
+  const receipt = message(interactionAnswerMessageId('q1'))
+  assert.equal(latestUserRequestMessage([request]), request)
+  assert.equal(latestUserRequestMessage([request, receipt]), request)
+  assert.equal(latestUserRequestMessage([request, receipt, message('msg_request_2')])?.id, 'msg_request_2')
+})
+
+test('regeneration drops only the unfinished draft left by the failed stream', () => {
+  const request = message('msg_request', 'user')
+  const failed = { ...message('msg_error', 'assistant'), error: 'Model stream was idle for 120 seconds' }
+  const draft = { ...message('msg_draft', 'assistant'), responseStartedAt: 10 }
+  // The real bug: the timeout draft sat between the user turn and the error, so
+  // the next attempt replayed a half-written answer as conversation history.
+  assert.deepEqual(messagesForRegeneration([request, draft, failed], failed.id), [request])
+  // A delivered reply belongs to the context and must survive regeneration.
+  const delivered = { ...message('msg_reply', 'assistant'), responseStartedAt: 10, responseCompletedAt: 11 }
+  assert.deepEqual(messagesForRegeneration([request, delivered, failed], failed.id), [request, delivered])
+  // An errored draft (already surfaced to the user) is not silently resurrected.
+  const errored = { ...draft, error: 'cancelled' }
+  assert.deepEqual(messagesForRegeneration([request, errored, failed], failed.id), [request, errored])
+  // A workspace result is a real turn even when it has no completion timestamp.
+  const workspaceResult = { ...draft, workspaceArtifactRoot: '/workspace' }
+  assert.deepEqual(messagesForRegeneration([request, workspaceResult, failed], failed.id), [request, workspaceResult])
 })
