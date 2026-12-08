@@ -4,7 +4,7 @@
 
 वर्तमान कोड संस्करण: [V2.0.36](docs/releases/v2.0.36.md)
 
-Microsoft Store पर सार्वजनिक संस्करण: [V2.0.35](https://apps.microsoft.com/detail/9MVD547V4ZN9), 30 नवंबर 2026 को जारी। नवीनतम GitHub स्थिर संस्करण: [V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23), 9 अक्टूबर 2026 को जारी।
+Microsoft Store पर सार्वजनिक संस्करण: [V2.0.36](https://apps.microsoft.com/detail/9MVD547V4ZN9), 8 दिसंबर 2026 को जारी। नवीनतम GitHub स्थिर संस्करण: [V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23), 9 अक्टूबर 2026 को जारी।
 
 [क्लाइंट डाउनलोड करें](https://llm.gprophet.com/download) | [पूरा बदलाव विवरण](https://llm.gprophet.com/download/changelog) | [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases)
 
