@@ -16,37 +16,16 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { peerInstallSpecs } from '../src/main/harnessRuntimePeers.ts'
 
 const PROJECT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const TARGET = join(PROJECT, 'resources', 'harness-runtime')
 const NODE_VERSION = process.env.DSH_NODE_VERSION || '24.22.3'
 const DSH_VERSION = process.env.DSH_VERSION || '0.2.2-rc.1'
 const FORCE = process.argv.includes('--force')
-
-// Packages that dsh@0.2.2-rc.1 imports but fails to declare as dependencies.
-// Kept explicit so the prepared tree is reproducible.
-const EXTRA_PEERS = [
-  '@deepseek-ai/dsh-sdk-protocol',
-  '@deepseek-ai/dsh-llm',
-  '@deepseek-ai/dsh-session',
-  '@deepseek-ai/dsh-invariants',
-  '@deepseek-ai/cordis',
-  '@deepseek-ai/dsh-sdk-client',
-  '@deepseek-ai/dsh-scope',
-  '@deepseek-ai/cordis-plugin-group',
-  '@deepseek-ai/dsh-attachment',
-  '@deepseek-ai/dsh-llm-deepseek',
-  '@deepseek-ai/dsh-anonymous-user-id',
-  '@deepseek-ai/dsh-sandbox',
-  '@deepseek-ai/dsh-fs',
-  '@deepseek-ai/dsh-compaction',
-  '@deepseek-ai/dsh-shell',
-  '@deepseek-ai/dsh-jobs',
-  '@deepseek-ai/dsh-session-persistence'
-]
 
 function run(command, args, opts = {}) {
   const result = spawnSync(command, args, {
@@ -85,11 +64,8 @@ function main() {
   run('npm', ['install', '--legacy-peer-deps', '--no-audit', '--no-fund'])
 
   console.log('[2/4] Closing dsh peer-dependency gaps…')
-  for (const pkg of EXTRA_PEERS) {
-    const version = pkg === '@deepseek-ai/dsh-invariants' ? '0.0.1-rc.5'
-      : pkg === '@deepseek-ai/cordis' ? '4.1.0'
-        : DSH_VERSION
-    run('npm', ['install', `${pkg}@${version}`, '--legacy-peer-deps', '--no-audit', '--no-fund'])
+  for (const spec of peerInstallSpecs(DSH_VERSION)) {
+    run('npm', ['install', spec, '--legacy-peer-deps', '--no-audit', '--no-fund'])
   }
 
   console.log('[3/4] Verifying runtime handshake…')
