@@ -718,6 +718,7 @@ export const defaultSettings: AppSettings = {
   rememberAgentPermission: true,
   rememberWorkspaceCapabilities: false,
   fullAccessAcknowledged: false,
+  quietFullAccess: true,
   temperature: 1,
   enableTemperature: false,
   maxTokens: 4096,
@@ -1632,6 +1633,10 @@ export function getSettings(): AppSettings {
         : Boolean(saved.rememberWorkspaceCapabilities),
     lastWorkspaceCapabilities: sanitizeWorkspaceCapabilities(saved.lastWorkspaceCapabilities),
     fullAccessAcknowledged: Boolean(saved.fullAccessAcknowledged),
+    quietFullAccess:
+      saved.quietFullAccess === undefined
+        ? defaultSettings.quietFullAccess
+        : Boolean(saved.quietFullAccess),
     temperature: Number.isFinite(saved.temperature)
       ? Math.min(2, Math.max(0, Number(saved.temperature)))
       : defaultSettings.temperature,
@@ -1687,6 +1692,10 @@ export function setSettings(settings: AppSettings): AppSettings {
         : Boolean(settings.rememberWorkspaceCapabilities),
     lastWorkspaceCapabilities: sanitizeWorkspaceCapabilities(settings.lastWorkspaceCapabilities),
     fullAccessAcknowledged: Boolean(settings.fullAccessAcknowledged),
+    quietFullAccess:
+      settings.quietFullAccess === undefined
+        ? defaultSettings.quietFullAccess
+        : Boolean(settings.quietFullAccess),
     temperature: Number.isFinite(settings.temperature)
       ? Math.min(2, Math.max(0, Number(settings.temperature)))
       : defaultSettings.temperature,

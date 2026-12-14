@@ -1092,6 +1092,8 @@ export interface AppSettings {
   lastWorkspaceCapabilities?: WorkspaceCapabilityDefaults
   /** Set once the user accepted the full-access warning. */
   fullAccessAcknowledged: boolean
+  /** On by default: full access runs enabled tools without a per-call prompt. */
+  quietFullAccess: boolean
   temperature: number
   enableTemperature: boolean
   maxTokens: number

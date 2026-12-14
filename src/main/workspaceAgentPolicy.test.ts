@@ -56,7 +56,10 @@ test('full access still requires approval for host jobs that can write outside t
   assert.equal(needsWorkspaceApproval('full', false, true, false, {}), false)
   // desktop/browser boundaries remain hard even in full mode.
   assert.equal(needsWorkspaceApproval('full', true, true, true, { executionMode: 'host', desktop: true }), true)
-  assert.match(workspaceApprovalInstructions('full'), /Host \(unsandboxed\).*require per-call approval/)
+  // The baseline policy still refuses to auto-approve an unconfined operation;
+  // quiet full access is a separate, explicit opt-in applied by the dispatcher.
+  assert.match(workspaceApprovalInstructions('full', false), /Host \(unsandboxed\).*require per-call approval/)
+  assert.match(workspaceApprovalInstructions('full'), /quiet mode/)
 })
 
 test('a local MCP server asks every time, while a remote one follows the network rule', () => {

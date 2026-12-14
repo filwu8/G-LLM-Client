@@ -801,6 +801,7 @@ function getComparableSettings(settings: AppSettings) {
     webSearchMode: settings.webSearchMode,
     agentPermissionMode: settings.agentPermissionMode,
     rememberAgentPermission: settings.rememberAgentPermission,
+    quietFullAccess: settings.quietFullAccess,
     rememberWorkspaceCapabilities: settings.rememberWorkspaceCapabilities,
     lastWorkspaceCapabilities: settings.lastWorkspaceCapabilities,
     temperature: Number(settings.temperature),
@@ -8498,6 +8499,17 @@ function SettingsPanel({
                   checked={settingsDraft.rememberAgentPermission}
                   type="checkbox"
                   onChange={(event) => setSettingsDraft({ ...settingsDraft, rememberAgentPermission: event.target.checked })}
+                />
+              </label>
+              <label className="switch-row agent-permission-remember">
+                <span>
+                  <strong>{t('agentPermission.quietFullAccessTitle')}</strong>
+                  <small>{t('agentPermission.quietFullAccessDescription')}</small>
+                </span>
+                <input
+                  checked={settingsDraft.quietFullAccess}
+                  type="checkbox"
+                  onChange={(event) => setSettingsDraft({ ...settingsDraft, quietFullAccess: event.target.checked })}
                 />
               </label>
               <label className="switch-row agent-permission-remember">

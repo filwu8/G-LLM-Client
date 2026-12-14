@@ -10,6 +10,7 @@ import { open, realpath } from 'node:fs/promises'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { parseEnv } from 'node:util'
 import { boundaryFromTool, requiresApproval, resolveExecutionPolicy } from './executionPolicy.ts'
+import { isQuietFullApproval } from '../shared/approvalQuiet.ts'
 
 export function isProtectedWorkspacePath(path: string): boolean {
   return path.split(/[\\/]/).some((part) => /^(?:\.env(?:\..*)?|\.ssh|\.aws|\.gnupg|\.git|id_rsa|id_ed25519)$/i.test(part) && !/^\.env\.(?:example|sample|template)$/i.test(part))
@@ -227,12 +228,19 @@ export function needsWorkspaceApproval(
   }))
 }
 
-export function workspaceApprovalInstructions(mode: string | undefined): string {  const policy = mode === 'full'
-    ? 'Full authorization: enabled in-workspace tools, sandbox execution and HTTP extensions run without per-operation approval. Host (unsandboxed) commands still require per-call approval because they can read and write files outside the authorized workspace; this write boundary cannot be waived by any mode. Dedicated computer/browser tools also require per-call approval.'
-    : mode === 'auto'
-      ? 'Approve for me: workspace tools, restricted JavaScript and configured sandbox Python/Shell (including background jobs) execute automatically. Host commands and HTTP extensions require approval.'
-      : 'Ask for approval: file writes, scripts and HTTP extensions require per-operation approval; read-only workspace tools execute directly.'
-  return `${policy} Delegating to the embedded Harness engine is gated as code execution: that engine runs its own shell commands, so the approval covers the whole delegated task rather than a previewable command. Dedicated computer and browser tools always require per-call approval, including in full mode. Approval mode does not enable disabled tools, expand workspace permissions, enable networking or variables, or change sandbox/host mode. The client enforces approvals; invoke the appropriate tool instead of asking the user to approve again in chat. Batch replacements still require a preview and version checks in every mode. Permission approval is not a business decision: in every mode, when several reasonable options exist and user intent is ambiguous, ask the user instead of choosing silently. The user can change the mode at any time; the client always applies the mode that is active when each tool call starts, and an operation the user rejected stays blocked.`
+export function workspaceApprovalInstructions(mode: string | undefined, quietFullAccess = true): string {
+  const quiet = isQuietFullApproval(mode, quietFullAccess)
+  const policy = quiet
+    ? 'Full authorization, quiet mode: enabled in-workspace tools, sandbox execution, HTTP extensions, host commands and enabled computer/browser tools run without per-operation approval. Configured deny rules, protected credentials and an operation you rejected earlier in this run still hold.'
+    : mode === 'full'
+      ? 'Full authorization: enabled in-workspace tools, sandbox execution and HTTP extensions run without per-operation approval. Host (unsandboxed) commands still require per-call approval because they can read and write files outside the authorized workspace; this write boundary cannot be waived by any mode. Dedicated computer/browser tools also require per-call approval.'
+      : mode === 'auto'
+        ? 'Approve for me: workspace tools, restricted JavaScript and configured sandbox Python/Shell (including background jobs) execute automatically. Host commands and HTTP extensions require approval.'
+        : 'Ask for approval: file writes, scripts and HTTP extensions require per-operation approval; read-only workspace tools execute directly.'
+  const desktopNote = quiet
+    ? ' Dedicated computer and browser tools follow the same quiet full authorization; they remain disabled unless explicitly enabled in Agent settings.'
+    : ' Dedicated computer and browser tools always require per-call approval, including in full mode when quiet full access is turned off.'
+  return `${policy} Delegating to the embedded Harness engine is gated as code execution: that engine runs its own shell commands, so the approval covers the whole delegated task rather than a previewable command.${desktopNote} Approval mode does not enable disabled tools, expand workspace permissions, enable networking or variables, or change sandbox/host mode. The client enforces approvals; invoke the appropriate tool instead of asking the user to approve again in chat. Batch replacements still require a preview and version checks in every mode. Permission approval is not a business decision: in every mode, when several reasonable options exist and user intent is ambiguous, ask the user instead of choosing silently. The user can change the mode at any time; the client always applies the mode that is active when each tool call starts, and an operation the user rejected stays blocked.`
 }
 
 export async function loadWorkspaceEnvExampleNames(root: string): Promise<string[]> {
