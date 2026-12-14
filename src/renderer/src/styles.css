@@ -6449,6 +6449,10 @@ img.space-logo {
 .assistant-form {
   min-width: 0;
 }
+.assistant-workspace-picker { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+.assistant-workspace-picker input { min-width: 0; }
+.assistant-workspace-picker .secondary-action { white-space: nowrap; }
+.assistant-form label > small { color: hsl(var(--muted-foreground)); font-size: 12px; line-height: 1.5; }
 
 .form-row.two {
   display: grid;
@@ -10980,6 +10984,8 @@ img.space-logo {
 /* Agent execution settings and exact-code approval */
 .workspace-agent-settings { max-height: 85vh; overflow-y: auto; }
 .workspace-agent-settings label { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+.workspace-capability-bulk { display: flex; gap: 8px; margin-top: 12px; }
+.workspace-capability-bulk .secondary-action { flex: 0 0 auto; }
 .workspace-agent-settings input[type="text"], .workspace-agent-settings input:not([type]) { width: 100%; margin-top: 8px; padding: 10px; border: 1px solid var(--border-color, #8885); border-radius: 8px; background: transparent; color: inherit; }
 .workspace-agent-settings footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 .workspace-native-warning { border-left: 3px solid #d88b28; padding: 10px; background: #d88b2812; }

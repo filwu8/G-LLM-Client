@@ -10,6 +10,14 @@ export type ReasoningEffort = 'default' | 'low' | 'medium' | 'high'
 export type WebSearchMode = 'auto' | 'on' | 'off'
 export type AppTheme = 'auto' | 'light' | 'dark' | 'gold'
 export type FloatingMascotSkin = 'blue' | 'gold'
+
+/** The four desktop/browser capabilities a workspace can grant. */
+export interface WorkspaceCapabilityDefaults {
+  computerAccess?: boolean
+  browserAccess?: boolean
+  computerWindowAccess?: boolean
+  browserWindowAccess?: boolean
+}
 export type FloatingMascotAppearance = 'auto' | FloatingMascotSkin
 
 export interface DeepLinkHandoffStatusEvent {
@@ -251,6 +259,8 @@ export interface Assistant {
   skillIds?: string[]
   toolIds?: string[]
   delegateAssistantIds?: string[]
+  /** Default working folder inherited by new conversations of this assistant. */
+  workspacePath?: string
   modelProviderId?: string
   modelId?: string
   builtIn?: boolean
@@ -1076,6 +1086,10 @@ export interface AppSettings {
   agentPermissionMode: AgentPermissionMode
   /** When true the permission choice follows the user across sessions. */
   rememberAgentPermission: boolean
+  /** Off by default: opt in to carry desktop/browser capability toggles to new tasks. */
+  rememberWorkspaceCapabilities: boolean
+  /** Last saved capability selection, used only when rememberWorkspaceCapabilities is on. */
+  lastWorkspaceCapabilities?: WorkspaceCapabilityDefaults
   /** Set once the user accepted the full-access warning. */
   fullAccessAcknowledged: boolean
   temperature: number

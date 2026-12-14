@@ -63,8 +63,10 @@ import type {
   WebSearchActivity,
   WebSearchResult,
   WorkspaceAgentRequest,
-  WorkspaceAgentResult
+  WorkspaceAgentResult,
+  WorkspaceCapabilityDefaults
 } from '../shared/types'
+import { resolveWorkspaceFolder, withNewWorkspaceCapabilities } from '../shared/workspaceDefaults.ts'
 import {
   GOLD_THEME_REVIEW_REQUEST_COUNT,
   evaluateGoldThemeEligibility
@@ -371,13 +373,17 @@ function createDefaultConversationWorkspace(conversationId: string, projectId = 
   const settings = getSettings()
   const approvalMode: AgentPermissionMode = settings.rememberAgentPermission ? settings.agentPermissionMode : 'ask'
   const project = getProjects().find(item => item.id === projectId)
-  if (project?.workspacePath) {
-    return { rootPath: project.workspacePath, displayName: project.name, projectId: project.id,
-      kind: isPathInside(project.workspacePath, join(activeDataRoot, 'agent-workspaces')) ? 'managed' as const : 'external' as const,
-      permission: 'read-write' as const, approvalMode, nativeExecution: false, computerAccess: false, browserAccess: false,
-      grantedAt: Date.now(), lastVerifiedAt: Date.now() }
+  const conversation = getAllConversations().find(item => item.id === conversationId)
+  const assistant = getAssistants(conversation?.projectId ?? projectId).find(item => item.id === conversation?.assistantId)
+  const resolved = resolveWorkspaceFolder(conversation?.workspace, assistant, project, approvalMode)
+  if (resolved) {
+    return withNewWorkspaceCapabilities({
+      ...resolved,
+      kind: isPathInside(resolved.rootPath, join(activeDataRoot, 'agent-workspaces')) ? 'managed' as const : 'external' as const,
+      nativeExecution: false
+    }, settings)
   }
-  return { ...createManagedWorkspace(activeDataRoot, conversationId, storageT('workspace.managedDirectory')), approvalMode }
+  return withNewWorkspaceCapabilities({ ...createManagedWorkspace(activeDataRoot, conversationId, storageT('workspace.managedDirectory')), approvalMode }, settings)
 }
 
 function switchDataRoot(targetPath: string, customRoot?: string): void {
@@ -710,6 +716,7 @@ export const defaultSettings: AppSettings = {
   webSearchMode: 'off',
   agentPermissionMode: 'ask',
   rememberAgentPermission: true,
+  rememberWorkspaceCapabilities: false,
   fullAccessAcknowledged: false,
   temperature: 1,
   enableTemperature: false,
@@ -1124,6 +1131,16 @@ function sanitizeMessageSendShortcut(value: unknown): MessageSendShortcut {
 
 export function sanitizeAgentPermissionMode(value: unknown): AgentPermissionMode {
   return value === 'auto' || value === 'full' ? value : 'ask'
+}
+
+function sanitizeWorkspaceCapabilities(value: unknown): WorkspaceCapabilityDefaults | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const record = value as Record<string, unknown>
+  const result: WorkspaceCapabilityDefaults = {}
+  for (const key of ['computerAccess', 'browserAccess', 'computerWindowAccess', 'browserWindowAccess'] as const) {
+    if (typeof record[key] === 'boolean') result[key] = record[key] as boolean
+  }
+  return Object.keys(result).length > 0 ? result : undefined
 }
 
 function sanitizeAppTheme(value: unknown): AppTheme {
@@ -1609,6 +1626,11 @@ export function getSettings(): AppSettings {
       saved.rememberAgentPermission === undefined
         ? defaultSettings.rememberAgentPermission
         : Boolean(saved.rememberAgentPermission),
+    rememberWorkspaceCapabilities:
+      saved.rememberWorkspaceCapabilities === undefined
+        ? defaultSettings.rememberWorkspaceCapabilities
+        : Boolean(saved.rememberWorkspaceCapabilities),
+    lastWorkspaceCapabilities: sanitizeWorkspaceCapabilities(saved.lastWorkspaceCapabilities),
     fullAccessAcknowledged: Boolean(saved.fullAccessAcknowledged),
     temperature: Number.isFinite(saved.temperature)
       ? Math.min(2, Math.max(0, Number(saved.temperature)))
@@ -1659,6 +1681,11 @@ export function setSettings(settings: AppSettings): AppSettings {
       settings.rememberAgentPermission === undefined
         ? defaultSettings.rememberAgentPermission
         : Boolean(settings.rememberAgentPermission),
+    rememberWorkspaceCapabilities:
+      settings.rememberWorkspaceCapabilities === undefined
+        ? defaultSettings.rememberWorkspaceCapabilities
+        : Boolean(settings.rememberWorkspaceCapabilities),
+    lastWorkspaceCapabilities: sanitizeWorkspaceCapabilities(settings.lastWorkspaceCapabilities),
     fullAccessAcknowledged: Boolean(settings.fullAccessAcknowledged),
     temperature: Number.isFinite(settings.temperature)
       ? Math.min(2, Math.max(0, Number(settings.temperature)))

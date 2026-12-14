@@ -1,0 +1,141 @@
+/*
+ * Copyright (c) 2026 GPROPHET LIMITED
+ * SPDX-License-Identifier: BUSL-1.1
+ * Change Date: 2030-08-01
+ */
+
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import type { AppSettings, ConversationWorkspace } from './types'
+import {
+  allWorkspaceCapabilities,
+  capabilitiesForNewWorkspace,
+  capabilitiesOf,
+  EMPTY_WORKSPACE_CAPABILITIES,
+  rememberCapabilities,
+  resolveWorkspaceFolder,
+  withNewWorkspaceCapabilities
+} from './workspaceDefaults.ts'
+
+const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
+const workspace = (overrides: Partial<ConversationWorkspace> = {}): ConversationWorkspace => ({
+  rootPath: '/work', displayName: 'work', permission: 'read-write', grantedAt: 1, lastVerifiedAt: 1, ...overrides
+})
+const settings = (overrides: Partial<AppSettings> = {}): AppSettings => ({
+  rememberWorkspaceCapabilities: false, lastWorkspaceCapabilities: undefined, ...overrides
+} as AppSettings)
+
+test('new workspaces start with every desktop capability off', () => {
+  assert.deepEqual(capabilitiesForNewWorkspace(null), EMPTY_WORKSPACE_CAPABILITIES)
+  assert.deepEqual(capabilitiesForNewWorkspace(settings()), EMPTY_WORKSPACE_CAPABILITIES)
+  assert.deepEqual(capabilitiesForNewWorkspace(settings({ rememberWorkspaceCapabilities: true })), EMPTY_WORKSPACE_CAPABILITIES)
+})
+
+test('remembered capabilities are used only when the opt-in is on', () => {
+  const saved = { computerAccess: true, browserAccess: false, computerWindowAccess: false, browserWindowAccess: true }
+  assert.deepEqual(capabilitiesForNewWorkspace(settings({ lastWorkspaceCapabilities: saved })), EMPTY_WORKSPACE_CAPABILITIES)
+  assert.deepEqual(
+    capabilitiesForNewWorkspace(settings({ rememberWorkspaceCapabilities: true, lastWorkspaceCapabilities: saved })),
+    saved
+  )
+})
+
+test('rememberCapabilities keeps the original settings when the opt-in is off', () => {
+  const current = settings()
+  const result = rememberCapabilities(current, workspace({ computerAccess: true }))
+  assert.equal(result, current)
+  assert.equal(result.lastWorkspaceCapabilities, undefined)
+})
+
+test('rememberCapabilities stores exactly the four capability flags', () => {
+  const saved = rememberCapabilities(settings({ rememberWorkspaceCapabilities: true }), workspace({
+    computerAccess: true,
+    browserAccess: false,
+    computerWindowAccess: true,
+    browserWindowAccess: false,
+    nativeExecution: true,
+    executionMode: 'host'
+  }))
+  assert.deepEqual(saved.lastWorkspaceCapabilities, {
+    computerAccess: true, browserAccess: false, computerWindowAccess: true, browserWindowAccess: false
+  })
+})
+
+test('rememberCapabilities avoids a redundant write', () => {
+  const same = settings({ rememberWorkspaceCapabilities: true, lastWorkspaceCapabilities: capabilitiesOf(workspace({ computerAccess: true })) })
+  assert.equal(rememberCapabilities(same, workspace({ computerAccess: true })), same)
+})
+
+test('select all and clear only touch capabilities', () => {
+  const base = workspace({ approvalMode: 'auto', nativeExecution: true, permission: 'read' })
+  const all = withNewWorkspaceCapabilities(base, settings({ rememberWorkspaceCapabilities: true, lastWorkspaceCapabilities: allWorkspaceCapabilities(true) }))
+  assert.deepEqual(capabilitiesOf(all), { computerAccess: true, browserAccess: true, computerWindowAccess: true, browserWindowAccess: true })
+  assert.equal(all.approvalMode, 'auto')
+  assert.equal(all.nativeExecution, true)
+  assert.equal(all.permission, 'read')
+  const none = { ...base, ...allWorkspaceCapabilities(false) }
+  assert.deepEqual(capabilitiesOf(none), EMPTY_WORKSPACE_CAPABILITIES)
+})
+
+test('explicit conversation binding wins over assistant and space defaults', () => {
+  const explicit = workspace({ rootPath: '/chosen' })
+  assert.equal(resolveWorkspaceFolder(explicit, { workspacePath: '/assistant', name: 'A' }, { id: 'p', name: 'S', workspacePath: '/space', createdAt: 1, updatedAt: 2 }), explicit)
+})
+
+test('assistant default folder wins over the space folder without claiming the space', () => {
+  const resolved = resolveWorkspaceFolder(undefined, { workspacePath: '/assistant/reports', name: 'Report writer' }, { id: 'p', name: 'Space', workspacePath: '/space', createdAt: 1, updatedAt: 2 }, 'ask', 9)
+  assert.ok(resolved)
+  assert.equal(resolved.rootPath, '/assistant/reports')
+  assert.equal(resolved.displayName, 'reports')
+  assert.equal(resolved.kind, 'external')
+  assert.equal(resolved.projectId, undefined)
+  assert.equal(resolved.approvalMode, 'ask')
+  assert.equal(resolved.grantedAt, 9)
+})
+
+test('space folder is used when the assistant has no default', () => {
+  const resolved = resolveWorkspaceFolder(undefined, { name: 'Chat' }, { id: 'p', name: 'Space', workspacePath: '/space', createdAt: 1, updatedAt: 2 })
+  assert.ok(resolved)
+  assert.equal(resolved.rootPath, '/space')
+  assert.equal(resolved.projectId, 'p')
+})
+
+test('no folder anywhere leaves the caller to create a managed workspace', () => {
+  assert.equal(resolveWorkspaceFolder(undefined, { name: 'Chat' }, { id: 'p', name: 'Space', createdAt: 1, updatedAt: 2 }), undefined)
+})
+
+test('the renderer uses the shared resolver instead of the old space-only projection', async () => {
+  const app = await readFile(join(repoRoot, 'src/renderer/src/App.tsx'), 'utf8')
+  const quick = await readFile(join(repoRoot, 'src/renderer/src/QuickChat.tsx'), 'utf8')
+  const storage = await readFile(join(repoRoot, 'src/main/storage.ts'), 'utf8')
+  for (const [name, source] of [['App', app], ['QuickChat', quick], ['storage', storage]] as const) {
+    assert.match(source, /resolveWorkspaceFolder/, `${name} must resolve assistant defaults through the shared rule`)
+  }
+})
+
+test('assistant settings expose a default folder and the dialog saves it', async () => {
+  const app = await readFile(join(repoRoot, 'src/renderer/src/App.tsx'), 'utf8')
+  assert.match(app, /assistantSettings\.workspacePath/)
+  assert.match(app, /assistantSettings\.chooseWorkspace/)
+  assert.match(app, /workspacePath: workspacePath \|\| undefined/)
+  assert.match(app, /\(workspacePath \|\| undefined\) !== \(assistant\.workspacePath \|\| undefined\)/)
+})
+
+test('capability dialog has select-all/clear and settings expose the opt-in', async () => {
+  const dialog = await readFile(join(repoRoot, 'src/renderer/src/WorkspaceAgentSettings.tsx'), 'utf8')
+  const app = await readFile(join(repoRoot, 'src/renderer/src/App.tsx'), 'utf8')
+  assert.match(dialog, /capabilitiesSelectAll/)
+  assert.match(dialog, /capabilitiesClearAll/)
+  assert.match(dialog, /allWorkspaceCapabilities\(true\)/)
+  assert.match(dialog, /allWorkspaceCapabilities\(false\)/)
+  assert.match(app, /rememberCapabilitiesTitle/)
+  assert.match(app, /rememberCapabilities\(settings, workspace\)/)
+})
+
+test('the shared defaults are registered in the test suite', async () => {
+  const pkg = JSON.parse(await readFile(join(repoRoot, 'package.json'), 'utf8')) as { scripts: Record<string, string> }
+  assert.match(pkg.scripts.test, /src\/shared\/workspaceDefaults\.test\.ts/)
+})

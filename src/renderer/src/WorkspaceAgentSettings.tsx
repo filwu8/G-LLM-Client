@@ -3,6 +3,7 @@ import { startTransition, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { X, Plus, Trash2 } from 'lucide-react'
 import type { ConversationWorkspace } from '@shared/types'
+import { allWorkspaceCapabilities } from '@shared/workspaceDefaults'
 export type WorkspaceAgentSettings = Pick<ConversationWorkspace, 'nativeExecution' | 'loadAgentsMd' | 'envNames' | 'executionMode' | 'sandboxNetwork' | 'computerAccess' | 'browserAccess' | 'computerWindowAccess' | 'browserWindowAccess' | 'harness'>
 interface VariableRow { name: string; description: string; configured: boolean; value: string; enabled: boolean }
 
@@ -200,6 +201,22 @@ export function WorkspaceAgentSettingsDialog({ workspace, onSave, onClose }: {
     <section className="workspace-approval-dialog workspace-agent-settings" role="dialog" aria-modal="true" aria-labelledby="workspace-agent-settings-title">
       <header><div><strong id="workspace-agent-settings-title">{t('workspace.agentSettings')}</strong><small>{workspace.rootPath}</small></div><button className="icon-button" aria-label={t('common.close')} onClick={onClose} disabled={saving}><X size={18} /></button></header>
       <p><strong>{t('workspace.desktopAccess')}</strong> · {window.gllm.platform === 'darwin' ? 'macOS' : window.gllm.platform === 'win32' ? 'Windows' : 'Linux'}</p>
+      <div className="workspace-capability-bulk">
+        <button className="secondary-action" type="button" onClick={() => {
+          const all = allWorkspaceCapabilities(true)
+          setBrowserWindowAccess(all.browserWindowAccess)
+          setComputerWindowAccess(all.computerWindowAccess)
+          setComputerAccess(all.computerAccess)
+          setBrowserAccess(all.browserAccess)
+        }}>{t('workspace.capabilitiesSelectAll')}</button>
+        <button className="secondary-action" type="button" onClick={() => {
+          const none = allWorkspaceCapabilities(false)
+          setBrowserWindowAccess(none.browserWindowAccess)
+          setComputerWindowAccess(none.computerWindowAccess)
+          setComputerAccess(none.computerAccess)
+          setBrowserAccess(none.browserAccess)
+        }}>{t('workspace.capabilitiesClearAll')}</button>
+      </div>
       <label><input type="checkbox" checked={browserWindowAccess} onChange={event => setBrowserWindowAccess(event.target.checked)} />{t('workspace.browserWindowAccess')}</label>
       <p>{t('workspace.browserWindowAccessDescription')}</p>
       {window.gllm.platform === 'win32' && <>

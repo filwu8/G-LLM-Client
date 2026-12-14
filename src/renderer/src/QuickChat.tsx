@@ -84,7 +84,8 @@ import { AgentPermissionPicker } from './AgentPermissionPicker'
 import { WorkspaceInteractionDialog } from './WorkspaceInteractionDialog'
 import { GllmAccountPanel, isManagedGllmProvider } from './GllmAccountPanel'
 import { DesktopAccessSetupDialog, type WorkspaceAgentSettings } from './WorkspaceAgentSettings'
-import { goalTaskForWorkspaceRetry, hasUnfinishedWorkspaceTask, projectWorkspace, relocateWorkspaceLocation, shouldRegenerateWithWorkspace, usesWorkspaceAgent } from '@shared/workspaceRouting'
+import { goalTaskForWorkspaceRetry, hasUnfinishedWorkspaceTask, relocateWorkspaceLocation, shouldRegenerateWithWorkspace, usesWorkspaceAgent } from '@shared/workspaceRouting'
+import { resolveWorkspaceFolder, withNewWorkspaceCapabilities } from '@shared/workspaceDefaults'
 import { canEditTranscriptMessage, interactionAnswerMessage, isInteractionAnswerMessageId, messagesForRegeneration } from '@shared/interactionTranscript'
 import { droppedFileInputs } from './droppedFiles'
 import { WebSearchModePicker } from './WebSearchModePicker'
@@ -468,7 +469,13 @@ export default function QuickChat() {
   const messageSendShortcut = settings?.messageSendShortcut ?? 'enter'
   const messageSendShortcutLabel = getMessageSendShortcutLabel(messageSendShortcut)
   const messages = conversation?.messages ?? []
-  const currentWorkspace = conversationWorkspace(conversation, draftWorkspace) ?? projectWorkspace(projects.find(project => project.id === activeProjectId))
+  const explicitWorkspace = conversationWorkspace(conversation, draftWorkspace)
+  const resolvedFolder = resolveWorkspaceFolder(
+    explicitWorkspace,
+    assistant,
+    projects.find(project => project.id === activeProjectId)
+  )
+  const currentWorkspace = explicitWorkspace ?? (resolvedFolder ? withNewWorkspaceCapabilities(resolvedFolder, settings) : undefined)
   const effectivePermissionMode: AgentPermissionMode =
     quickPermissionMode ?? currentWorkspace?.approvalMode ?? settings?.agentPermissionMode ?? 'ask'
   const webSearchMode: WebSearchMode = settings?.webSearchMode ?? 'off'

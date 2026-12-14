@@ -137,7 +137,8 @@ import {
 import { ModelResponseWait, WorkspaceActivityLog, WorkspaceApprovalDialog, WorkspaceBar, WorkspaceOperationApprovalDialog, WorkspaceResumeNotice } from './WorkspaceBar'
 import { WorkspaceInteractionDialog } from './WorkspaceInteractionDialog'
 import { DesktopAccessSetupDialog, prefetchWorkspaceAgentSettings, prefetchWorkspaceExecutionCheck, type WorkspaceAgentSettings } from './WorkspaceAgentSettings'
-import { goalTaskForWorkspaceRetry, hasUnfinishedWorkspaceTask, projectWorkspace, relocateWorkspaceLocation, shouldRegenerateWithWorkspace, usesWorkspaceAgent } from '@shared/workspaceRouting'
+import { goalTaskForWorkspaceRetry, hasUnfinishedWorkspaceTask, relocateWorkspaceLocation, shouldRegenerateWithWorkspace, usesWorkspaceAgent } from '@shared/workspaceRouting'
+import { rememberCapabilities, resolveWorkspaceFolder, withNewWorkspaceCapabilities } from '@shared/workspaceDefaults'
 import { WorkspaceFilesPanel } from './WorkspaceFilesPanel'
 import { droppedFileInputs } from './droppedFiles'
 import { getModelDisplayLabel, getModelOptions, ModelAccessTierBadge, ModelPickerMenu } from './ModelPicker'
@@ -800,6 +801,8 @@ function getComparableSettings(settings: AppSettings) {
     webSearchMode: settings.webSearchMode,
     agentPermissionMode: settings.agentPermissionMode,
     rememberAgentPermission: settings.rememberAgentPermission,
+    rememberWorkspaceCapabilities: settings.rememberWorkspaceCapabilities,
+    lastWorkspaceCapabilities: settings.lastWorkspaceCapabilities,
     temperature: Number(settings.temperature),
     enableTemperature: settings.enableTemperature,
     maxTokens: Number(settings.maxTokens),
@@ -1124,7 +1127,16 @@ export default function App() {
     streamingConversationDraftsRef.current
   )
   const webSearchMode: WebSearchMode = settings?.webSearchMode ?? 'off'
-  const currentWorkspace = conversationWorkspace(activeConversation, draftWorkspace) ?? projectWorkspace(activeSpace, agentPermissionMode)
+  const resolvedFolder = resolveWorkspaceFolder(
+    conversationWorkspace(activeConversation, draftWorkspace),
+    activeAssistant,
+    activeSpace,
+    agentPermissionMode
+  )
+  // Only a freshly derived folder may inherit remembered capabilities; an
+  // explicit conversation grant keeps the choices the user made for it.
+  const currentWorkspace = conversationWorkspace(activeConversation, draftWorkspace)
+    ?? (resolvedFolder ? withNewWorkspaceCapabilities(resolvedFolder, settings) : undefined)
 
   // Fetch the workspace-agent settings before the user opens the dialog, so the
   // first paint there carries real data instead of repainting ~120ms later.
@@ -3126,6 +3138,10 @@ export default function App() {
   async function changeConversationWorkspaceApproval(approvalMode: NonNullable<ConversationWorkspace['approvalMode']>, agentSettings?: WorkspaceAgentSettings) {
     if (!currentWorkspace) return
     const workspace = { ...currentWorkspace, ...agentSettings, approvalMode, lastVerifiedAt: Date.now() }
+    if (settings) {
+      const remembered = rememberCapabilities(settings, workspace)
+      if (remembered !== settings) await saveSettings(remembered)
+    }
     if (!activeConversation) {
       setDraftWorkspace(workspace)
       return
@@ -5848,6 +5864,7 @@ function AssistantSettingsDialog({
   const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>(assistant.skillIds ?? [])
   const [selectedToolIds, setSelectedToolIds] = useState<string[]>(assistant.toolIds ?? [])
   const [delegateAssistantIds, setDelegateAssistantIds] = useState<string[]>(assistant.delegateAssistantIds ?? [])
+  const [workspacePath, setWorkspacePath] = useState(assistant.workspacePath ?? '')
   const [status, setStatus] = useState('')
   const [saving, setSaving] = useState(false)
   const avatarInputRef = useRef<HTMLInputElement>(null)
@@ -5869,7 +5886,8 @@ function AssistantSettingsDialog({
     configVersion.trim() !== (assistant.configSource?.version ?? '1.0.0') ||
     selectedSkillIds.join('|') !== (assistant.skillIds ?? []).join('|') ||
     selectedToolIds.join('|') !== (assistant.toolIds ?? []).join('|') ||
-    delegateAssistantIds.join('|') !== (assistant.delegateAssistantIds ?? []).join('|')
+    delegateAssistantIds.join('|') !== (assistant.delegateAssistantIds ?? []).join('|') ||
+    (workspacePath || undefined) !== (assistant.workspacePath || undefined)
 
   useEffect(() => {
     if (!avatarSourceDataUrl) return
@@ -5949,6 +5967,7 @@ function AssistantSettingsDialog({
         skillIds: selectedSkillIds,
         toolIds: selectedToolIds,
         delegateAssistantIds,
+        workspacePath: workspacePath || undefined,
         updatedAt: Date.now()
       })
       setStatus(t('assistantSettings.saved'))
@@ -6080,6 +6099,27 @@ function AssistantSettingsDialog({
             selectedIds={delegateAssistantIds}
             onChange={setDelegateAssistantIds}
           />
+
+          <label>
+            <span>{t('assistantSettings.workspacePath')}</span>
+            <div className="assistant-workspace-picker">
+              <input
+                value={workspacePath}
+                placeholder={t('assistantSettings.workspacePathPlaceholder')}
+                readOnly
+                aria-label={t('assistantSettings.workspacePath')}
+              />
+              <button className="secondary-action" type="button" onClick={() => void window.gllm.chooseWorkspaceDirectory().then((path) => {
+                if (path) { setWorkspacePath(path); setStatus('') }
+              }).catch((error) => setStatus(error instanceof Error ? error.message : String(error)))}>
+                {t('assistantSettings.chooseWorkspace')}
+              </button>
+              <button className="secondary-action" type="button" disabled={!workspacePath} onClick={() => setWorkspacePath('')}>
+                {t('common.clear')}
+              </button>
+            </div>
+            <small>{t('assistantSettings.workspacePathNote')}</small>
+          </label>
 
           <label>
             <span>{t('assistantSettings.systemPrompt')}</span>
@@ -8458,6 +8498,17 @@ function SettingsPanel({
                   checked={settingsDraft.rememberAgentPermission}
                   type="checkbox"
                   onChange={(event) => setSettingsDraft({ ...settingsDraft, rememberAgentPermission: event.target.checked })}
+                />
+              </label>
+              <label className="switch-row agent-permission-remember">
+                <span>
+                  <strong>{t('agentPermission.rememberCapabilitiesTitle')}</strong>
+                  <small>{t('agentPermission.rememberCapabilitiesDescription')}</small>
+                </span>
+                <input
+                  checked={settingsDraft.rememberWorkspaceCapabilities}
+                  type="checkbox"
+                  onChange={(event) => setSettingsDraft({ ...settingsDraft, rememberWorkspaceCapabilities: event.target.checked })}
                 />
               </label>
             </section>
