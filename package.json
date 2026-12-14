@@ -236,6 +236,8 @@
       "icon": "build/icon.png",
       "category": "Utility",
       "syncDesktopName": true,
+      "executableName": "G-LLM-Client",
+      "artifactName": "G-LLM-Client-Setup-${version}-${arch}.${ext}",
       "target": [
         "AppImage",
         "deb"
