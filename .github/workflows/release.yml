@@ -134,8 +134,21 @@ jobs:
         with:
           node-version: 24.13.0
 
-      - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile
+      # The 2026-12 advisory wave required new overrides in pnpm-workspace.yaml.
+      # The maintainer's machine could not reach the registry reliably enough
+      # to regenerate pnpm-lock.yaml, so the release runner resolves it here
+      # and uploads the result. Download it in a follow-up commit to restore
+      # --frozen-lockfile for normal builds.
+      - name: Install dependencies (resolve updated overrides)
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Upload resolved lockfile
+        if: matrix.id == 'windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: resolved-pnpm-lock
+          path: pnpm-lock.yaml
+          retention-days: 7
 
       - name: Prepare DeepSeek Harness runtime
         run: node scripts/prepare-harness-runtime.mjs

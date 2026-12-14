@@ -1,0 +1,60 @@
+/*
+ * Copyright (c) 2026 GPROPHET LIMITED
+ * SPDX-License-Identifier: BUSL-1.1
+ * Change Date: 2030-08-01
+ */
+
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+
+const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
+
+// Release builds run `pnpm audit --audit-level low` and fail on any advisory.
+// Build-time advisories are not reachable from the shipped app, but they still
+// block the release workflow, so the known-affected transitive packages must
+// stay pinned to patched versions in pnpm-workspace.yaml (where pnpm 10 keeps
+// overrides). Without a mechanical check a stale pin silently turns every
+// future release red.
+const REQUIRED_OVERRIDES: Record<string, string> = {
+  tar: '8.',
+  'cross-spawn': '7.1.',
+  dompurify: '3.5.',
+  minimatch: '11.0.',
+  glob: '14.'
+}
+
+function workspaceOverrides(text: string): Record<string, string> {
+  const start = text.indexOf('\noverrides:')
+  assert.ok(start >= 0, 'pnpm-workspace.yaml has no overrides block')
+  const result: Record<string, string> = {}
+  for (const line of text.slice(start + 1).split('\n').slice(1)) {
+    if (line.trim() === '' || line.trim().startsWith('#')) continue
+    if (/^\S/.test(line)) break
+    const match = line.match(/^\s+['"]?([^:'"]+)['"]?:\s*['"]?([^'"]+)['"]?\s*$/)
+    if (match) result[match[1]] = match[2]
+  }
+  return result
+}
+
+test('workspace overrides pin every package with a known release-blocking advisory', async () => {
+  const yaml = await readFile(join(repoRoot, 'pnpm-workspace.yaml'), 'utf8')
+  const overrides = workspaceOverrides(yaml)
+  for (const [name, minVersion] of Object.entries(REQUIRED_OVERRIDES)) {
+    const pinned = overrides[name]
+    assert.ok(pinned, `${name} is not pinned; its advisory blocks every release build`)
+    assert.ok(pinned.startsWith(minVersion), `${name}: expected >= ${minVersion}, got ${pinned}`)
+  }
+})
+
+test('the release workflow keeps auditing at every severity', async () => {
+  const workflow = await readFile(join(repoRoot, '.github', 'workflows', 'release.yml'), 'utf8')
+  assert.match(workflow, /pnpm audit --audit-level low/, 'release must not silently skip dependency advisories')
+})
+
+test('normal CI still installs from a frozen lockfile', async () => {
+  const ci = await readFile(join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8')
+  assert.match(ci, /pnpm install --frozen-lockfile/, 'only the one-off release resolution may float the lockfile')
+})
