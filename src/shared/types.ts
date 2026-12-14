@@ -86,6 +86,12 @@ export interface WorkspaceFileEntry {
   modifiedAt: number
 }
 
+export interface WorkspaceFolderImportResult {
+  relativePath: string
+  fileCount: number
+  skippedCount: number
+}
+
 export interface ImageSaveRequest {
   source: string
   suggestedName?: string

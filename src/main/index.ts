@@ -2247,6 +2247,15 @@ app.whenReady().then(() => {
     const result = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options)
     return result.canceled ? null : result.filePaths[0] ?? null
   })
+  ipcMain.handle('workspace:choose-import-folder', async (event) => {
+    const owner = BrowserWindow.fromWebContents(event.sender)
+    const options: Electron.OpenDialogOptions = {
+      title: mainT('native.chooseImportFolder', getSettings().language),
+      properties: ['openDirectory']
+    }
+    const result = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options)
+    return result.canceled ? null : result.filePaths[0] ?? null
+  })
   ipcMain.handle('desktop:create-workspace', () => {
     const root = join(getDataLocationInfo().activePath, 'agent-workspaces', randomUUID())
     mkdirSync(root, { recursive: true })
@@ -2256,6 +2265,10 @@ app.whenReady().then(() => {
   ipcMain.handle('workspace:list-files', async (_event, root: string, path: string) => {
     const { listWorkspaceFiles } = await import('./workspaceFiles')
     return listWorkspaceFiles(resolveCurrentDataPath(root), path)
+  })
+  ipcMain.handle('workspace:import-folder', async (_event, root: string, source: string) => {
+    const { importWorkspaceFolder } = await import('./workspaceFolderImport')
+    return importWorkspaceFolder(resolveCurrentDataPath(root), source)
   })
   ipcMain.handle('workspace:attach-file', async (_event, root: string, path: string) => {
     const { prepareWorkspaceFileAttachment } = await import('./attachments')

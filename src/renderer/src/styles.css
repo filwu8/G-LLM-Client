@@ -4083,6 +4083,34 @@ img.space-logo {
   padding: 0 10px;
 }
 
+.space-row-actions .danger {
+  color: var(--danger-color, #d64545);
+}
+
+.space-delete-confirm {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--danger-color, #d64545);
+  border-radius: 8px;
+  background: var(--danger-surface, rgba(214, 69, 69, 0.08));
+}
+
+.space-delete-confirm p {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.space-delete-confirm > div {
+  display: flex;
+  gap: 8px;
+}
+
+.space-delete-confirm .danger {
+  color: var(--danger-color, #d64545);
+  border-color: var(--danger-color, #d64545);
+}
+
 .space-active-badge {
   display: inline-flex;
   align-items: center;

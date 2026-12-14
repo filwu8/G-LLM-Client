@@ -122,11 +122,13 @@ const api = {
   saveProject: (project: Project): Promise<{ saved: Project; state: AppStateSnapshot }> =>
     ipcRenderer.invoke('project:save', project),
   chooseWorkspaceDirectory: (): Promise<string | null> => ipcRenderer.invoke('project:choose-workspace'),
+  chooseImportFolder: (): Promise<string | null> => ipcRenderer.invoke('workspace:choose-import-folder'),
   createAgentWorkspace: (): Promise<string> => ipcRenderer.invoke('desktop:create-workspace'),
   ensureConversationWorkspace: (conversationId: string, projectId?: string): Promise<ConversationWorkspace> => ipcRenderer.invoke('workspace:ensure-conversation', conversationId, projectId),
   listWorkspaceFiles: (root: string, path = '.'): Promise<{ entries: import('../shared/types').WorkspaceFileEntry[]; truncated: boolean }> => ipcRenderer.invoke('workspace:list-files', root, path),
   attachWorkspaceFile: (root: string, path: string): Promise<PreparedAttachment> => ipcRenderer.invoke('workspace:attach-file', root, path),
   importWorkspaceAttachments: (root: string, attachments: PreparedAttachment[]): Promise<PreparedAttachment[]> => ipcRenderer.invoke('workspace:import-attachments', root, attachments),
+  importWorkspaceFolder: (root: string, source: string): Promise<import('../shared/types').WorkspaceFolderImportResult> => ipcRenderer.invoke('workspace:import-folder', root, source),
   onStorageLocationChanged: (listener: (state: AppStateSnapshot, previousRoot: string) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, state: AppStateSnapshot, previousRoot: string) => listener(state, previousRoot)
     ipcRenderer.on('storage:location-changed', handler)

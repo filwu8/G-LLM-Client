@@ -912,6 +912,8 @@ export default function App() {
   const [conversationModelOpen, setConversationModelOpen] = useState(false)
   const [knowledgeOpen, setKnowledgeOpen] = useState(false)
   const [filesOpen, setFilesOpen] = useState(true)
+  const [folderFocusPath, setFolderFocusPath] = useState('')
+  const [folderImportTick, setFolderImportTick] = useState(0)
   const [goalSetupOpen, setGoalSetupOpen] = useState(false)
   const [goalModeArmed, setGoalModeArmed] = useState(false)
   const [goalAssessing, setGoalAssessing] = useState(false)
@@ -1917,6 +1919,19 @@ export default function App() {
     showToolNotice(t('notices.spaceRenamed', { space: saved.name }))
   }
 
+  async function deleteSpace(spaceId: string) {
+    const space = projects.find(project => project.id === spaceId)
+    if (!space || spaceId === defaultSpaceId) return
+    try {
+      const state = await window.gllm.deleteProject(spaceId)
+      applyAppState(state, { selectFirstConversation: true })
+      clearSpaceTransientState()
+      showToolNotice(t('notices.spaceDeleted', { space: getSpaceName(space) }))
+    } catch (error) {
+      showToolNotice(error instanceof Error ? error.message : t('spaces.deleteFailed'))
+    }
+  }
+
   function getDistanceToMessageBottom() {
     const list = listRef.current
     if (!list) return 0
@@ -2021,6 +2036,36 @@ export default function App() {
       showToolNotice(t('workspaceFiles.imported', { count: imported.length }))
     } catch (error) { showToolNotice(error instanceof Error ? error.message : String(error)) }
     finally { setIsPickingAttachment(false) }
+  }
+
+  async function pickWorkspaceFolder() {
+    if (isPickingAttachment || isStreaming) return
+    setIsPickingAttachment(true)
+    const session = composerSessionKey
+    try {
+      const source = await window.gllm.chooseImportFolder()
+      if (!source) return
+      const pending = newConversationDraftRef.current
+      const base = activeConversation ?? (pending?.assistantId === activeAssistant.id && pending.projectId === activeProjectId ? pending : createConversation(activeAssistant, assistantDefaultProvider, activeProjectId))
+      if (!activeConversation) newConversationDraftRef.current = base
+      const workspace = currentWorkspace ?? await window.gllm.ensureConversationWorkspace(base.id, base.projectId)
+      if (workspace.permission !== 'read-write') throw new Error(t('workspaceFiles.readOnly'))
+      const result = await window.gllm.importWorkspaceFolder(workspace.rootPath, source)
+      if (composerSessionKeyRef.current !== session) return
+      if (activeConversation && !activeConversation.workspace) {
+        const saved = await window.gllm.saveConversation({ ...activeConversation, workspace })
+        setConversations(current => [saved, ...current.filter(item => item.id === saved.id)])
+      }
+      if (!activeConversation) setDraftWorkspace(workspace)
+      setFilesOpen(true)
+      setFolderFocusPath(result.relativePath)
+      setFolderImportTick(value => value + 1)
+      showToolNotice(t('workspaceFiles.folderImported', { count: result.fileCount, skipped: result.skippedCount }))
+    } catch (error) {
+      showToolNotice(error instanceof Error ? error.message : t('workspaceFiles.folderPickFailed'))
+    } finally {
+      setIsPickingAttachment(false)
+    }
   }
 
   async function referenceWorkspaceFile(path: string) {
@@ -4104,8 +4149,9 @@ export default function App() {
           event.preventDefault(); event.stopPropagation(); void dropComposerFiles(Array.from(event.dataTransfer.files))
         }}>
           {filesOpen && <WorkspaceFilesPanel workspace={currentWorkspace} busy={isPickingAttachment || isStreaming}
-            refreshKey={`${activeConversation?.updatedAt ?? 0}:${pendingAttachments.length}:${workspaceChangedFiles.length}`}
-            onPick={() => void pickComposerAttachments('file')} onAttach={path => void referenceWorkspaceFile(path)} onManage={() => setSpaceCenterOpen(true)} />}
+            refreshKey={`${activeConversation?.updatedAt ?? 0}:${pendingAttachments.length}:${workspaceChangedFiles.length}:${folderImportTick}`}
+            focusPath={folderFocusPath}
+            onPickFolder={() => void pickWorkspaceFolder()} onAttach={path => void referenceWorkspaceFile(path)} onManage={() => setSpaceCenterOpen(true)} />}
           <div className={`message-viewport${showActivityPanel ? ' has-activity-panel' : ''}`}>
           <div className="messages" ref={listRef} onScroll={updateMessageScrollState} onWheel={handleMessageWheel}>
             {isManagedGllmProvider(conversationProvider) && <GllmAccountPanel provider={conversationProvider} onManualConfiguration={() => setSettingsOpen(true)} />}
@@ -5030,6 +5076,7 @@ export default function App() {
           onCreate={createSpace}
           onRename={renameSpace}
           onSwitch={switchSpace}
+          onDelete={deleteSpace}
         />
       )}
       {conversationSearchOpen && (
@@ -5285,7 +5332,8 @@ function SpaceCenterDialog({
   onClose,
   onCreate,
   onRename,
-  onSwitch
+  onSwitch,
+  onDelete
 }: {
   spaces: Project[]
   activeSpaceId: string
@@ -5293,9 +5341,12 @@ function SpaceCenterDialog({
   onCreate: (payload: SpaceFormPayload) => Promise<void>
   onRename: (spaceId: string, payload: SpaceFormPayload) => Promise<void>
   onSwitch: (spaceId: string) => Promise<void>
+  onDelete: (spaceId: string) => Promise<void>
 }) {
   const { t } = useTranslation()
   const [creating, setCreating] = useState(spaces.length <= 1)
+  const [deletingId, setDeletingId] = useState('')
+  const [deleting, setDeleting] = useState(false)
   const [newName, setNewName] = useState(() => t('spaces.initialName'))
   const [newDescription, setNewDescription] = useState('')
   const [newLogoDataUrl, setNewLogoDataUrl] = useState('')
@@ -5319,6 +5370,17 @@ function SpaceCenterDialog({
     setEditLogoDataUrl(space.logoDataUrl ?? '')
     setEditWorkspacePath(space.workspacePath ?? '')
     setError('')
+  }
+
+  async function handleDelete(spaceId: string) {
+    if (spaceId === defaultSpaceId) return
+    setDeleting(true)
+    try {
+      await onDelete(spaceId)
+      setDeletingId('')
+    } finally {
+      setDeleting(false)
+    }
   }
 
   async function chooseWorkspace(target: 'create' | 'edit') {
@@ -5586,7 +5648,31 @@ function SpaceCenterDialog({
                           <button className="icon-button compact" onClick={() => startRename(space)} title={t('spaces.rename')} type="button">
                             <Pencil size={15} />
                           </button>
+                          {space.id !== defaultSpaceId && (
+                            <button
+                              className="icon-button compact danger"
+                              disabled={deleting}
+                              onClick={() => setDeletingId(space.id)}
+                              title={t('spaces.delete')}
+                              type="button"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          )}
                         </div>
+                        {deletingId === space.id && (
+                          <div className="space-delete-confirm">
+                            <p>{t('spaces.deleteWarning')}</p>
+                            <div>
+                              <button className="secondary-action danger" disabled={deleting} onClick={() => void handleDelete(space.id)} type="button">
+                                {t('spaces.deleteConfirm')}
+                              </button>
+                              <button className="secondary-action" disabled={deleting} onClick={() => setDeletingId('')} type="button">
+                                {t('spaces.deleteCancel')}
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </>
                     )}
                   </article>

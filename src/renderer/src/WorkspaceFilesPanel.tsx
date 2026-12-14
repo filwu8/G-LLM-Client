@@ -1,12 +1,12 @@
 /* Copyright (c) 2026 GPROPHET LIMITED — SPDX-License-Identifier: BUSL-1.1  — Change Date: 2030-08-01 */
 import { useEffect, useState } from 'react'
-import { ChevronDown, ChevronRight, FileText, FolderOpen, Paperclip, RefreshCw, Settings, Upload } from 'lucide-react'
+import { ChevronDown, ChevronRight, FileText, FolderOpen, Paperclip, RefreshCw, Settings } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ConversationWorkspace, WorkspaceFileEntry } from '@shared/types'
 
-export function WorkspaceFilesPanel({ workspace, refreshKey, busy, onPick, onAttach, onManage }: {
-  workspace?: ConversationWorkspace; refreshKey: string; busy: boolean
-  onPick: () => void; onAttach: (path: string) => void; onManage: () => void
+export function WorkspaceFilesPanel({ workspace, refreshKey, focusPath, busy, onPickFolder, onAttach, onManage }: {
+  workspace?: ConversationWorkspace; refreshKey: string; focusPath?: string; busy: boolean
+  onPickFolder: () => void; onAttach: (path: string) => void; onManage: () => void
 }) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
@@ -17,6 +17,7 @@ export function WorkspaceFilesPanel({ workspace, refreshKey, busy, onPick, onAtt
   const [refresh, setRefresh] = useState(0)
   const [loading, setLoading] = useState(false)
   useEffect(() => { setPath('.'); setEntries([]) }, [workspace?.rootPath])
+  useEffect(() => { if (focusPath) setPath(focusPath) }, [focusPath])
   useEffect(() => {
     let cancelled = false
     if (!workspace || !expanded) return
@@ -36,7 +37,7 @@ export function WorkspaceFilesPanel({ workspace, refreshKey, busy, onPick, onAtt
         <span>{workspace?.projectId ? t('workspaceFiles.projectFolder') : t('workspaceFiles.sessionFolder')}</span>
       </button>
       {expanded && <>
-        <button type="button" onClick={onPick} disabled={busy} title={t('workspaceFiles.add')}><Upload size={13} /><span>{t('workspaceFiles.add')}</span></button>
+        <button type="button" onClick={onPickFolder} disabled={busy} title={t('workspaceFiles.addFolder')}><FolderOpen size={13} /><span>{t('workspaceFiles.addFolder')}</span></button>
         <button type="button" onClick={() => setRefresh(value => value + 1)} disabled={!workspace || loading} aria-label={t('workspaceFiles.refresh')}><RefreshCw size={13} /></button>
         <button type="button" onClick={onManage} title={t('workspaceFiles.manage')} aria-label={t('workspaceFiles.manage')}><Settings size={13} /></button>
       </>}
@@ -58,6 +59,7 @@ export function WorkspaceFilesPanel({ workspace, refreshKey, busy, onPick, onAtt
         {truncated && <p className="workspace-files-empty">{t('workspaceFiles.truncated')}</p>}
       </>}
       {error && <p className="workspace-files-error" role="alert">{error}</p>}
+      <p className="workspace-files-hint">{t('workspaceFiles.folderHint')}</p>
       <p className="workspace-files-hint">{t('workspaceFiles.dropHint')}</p>
     </>}
   </section>
