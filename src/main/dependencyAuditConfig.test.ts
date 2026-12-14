@@ -54,7 +54,10 @@ test('the release workflow keeps auditing at every severity', async () => {
   assert.match(workflow, /pnpm audit --audit-level low/, 'release must not silently skip dependency advisories')
 })
 
-test('normal CI still installs from a frozen lockfile', async () => {
-  const ci = await readFile(join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8')
-  assert.match(ci, /pnpm install --frozen-lockfile/, 'only the one-off release resolution may float the lockfile')
+test('CI and release both install from a frozen lockfile', async () => {
+  for (const name of ['ci.yml', 'release.yml']) {
+    const workflow = await readFile(join(repoRoot, '.github', 'workflows', name), 'utf8')
+    assert.match(workflow, /pnpm install --frozen-lockfile/, `${name} must install from the committed lockfile`)
+    assert.doesNotMatch(workflow, /--no-frozen-lockfile/, `${name} must not silently resolve different versions than CI audited`)
+  }
 })
