@@ -101,7 +101,9 @@ jobs:
       attestations: write
 
     strategy:
-      fail-fast: true
+      # One platform's packaging must not cancel the others: a Mac user waiting
+      # for the release should still get the macOS build if Linux fails.
+      fail-fast: false
       matrix:
         include:
           - id: windows
