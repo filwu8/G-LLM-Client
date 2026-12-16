@@ -914,7 +914,6 @@ export default function App() {
   const [conversationModelOpen, setConversationModelOpen] = useState(false)
   const [knowledgeOpen, setKnowledgeOpen] = useState(false)
   const [filesOpen, setFilesOpen] = useState(true)
-  const [folderImportTick, setFolderImportTick] = useState(0)
   const [goalSetupOpen, setGoalSetupOpen] = useState(false)
   const [goalModeArmed, setGoalModeArmed] = useState(false)
   const [goalAssessing, setGoalAssessing] = useState(false)
@@ -2118,8 +2117,7 @@ export default function App() {
     } else {
       setDraftWorkspace(workspace)
     }
-    setFolderImportTick(value => value + 1)
-    // Do not expand the file tree after import. Just confirm the access grant:
+    // Do not expand a file tree after import. Just confirm the access grant:
     // who can read/write this folder and everything beneath it.
     const subject = workspaceGrantSubject(workspace, activeAssistant)
     const who = subject.kind === 'assistant'
@@ -2145,18 +2143,6 @@ export default function App() {
     } finally {
       setIsPickingAttachment(false)
     }
-  }
-
-  async function referenceWorkspaceFile(path: string) {
-    if (!currentWorkspace || isPickingAttachment || isStreaming) return
-    setIsPickingAttachment(true)
-    const session = composerSessionKey
-    try {
-      const attachment = await window.gllm.attachWorkspaceFile(currentWorkspace.rootPath, path)
-      if (composerSessionKeyRef.current !== session) return
-      setPendingAttachments(current => [...current.filter(item => item.workspaceRelativePath !== path || item.workspaceRootPath !== currentWorkspace.rootPath), attachment].slice(0, 8))
-    } catch (error) { showToolNotice(error instanceof Error ? error.message : String(error)) }
-    finally { setIsPickingAttachment(false) }
   }
 
   async function pickComposerAttachments(kind: AttachmentKind) {
@@ -3340,7 +3326,6 @@ export default function App() {
     } else {
       setDraftWorkspace(next)
     }
-    setFolderImportTick(value => value + 1)
     showToolNotice(t('workspaceFiles.folderUnlinked', { path: sourcePath }))
   }
 
@@ -4260,8 +4245,7 @@ export default function App() {
           }}>
           {filesOpen && <WorkspaceFilesPanel workspace={currentWorkspace} busy={isPickingAttachment || isStreaming} dragOver={isDragOver}
             conversationId={activeConversationId} running={isStreaming}
-            refreshKey={`${activeConversation?.updatedAt ?? 0}:${pendingAttachments.length}:${workspaceChangedFiles.length}:${folderImportTick}`}
-            onPickFolder={() => void pickWorkspaceFolder()} onAttach={path => void referenceWorkspaceFile(path)} onManage={() => setSpaceCenterOpen(true)}
+            onPickFolder={() => void pickWorkspaceFolder()} onManage={() => setSpaceCenterOpen(true)}
             onOpenDirectory={() => { if (currentWorkspace) void openWorkspaceDirectory(currentWorkspace.rootPath) }}
             onUnbind={() => void unbindConversationWorkspace()}
             onUnlinkFolder={sourcePath => void unlinkSingleFolder(sourcePath)}

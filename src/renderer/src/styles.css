@@ -11155,14 +11155,8 @@ img.space-logo {
 .workspace-files-heading .workspace-files-title { flex: 1; min-width: 0; text-align: left; }
 .workspace-files-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
 .workspace-files-title span { font-size: 10.5px; opacity: .55; white-space: nowrap; }
-.workspace-files-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); align-content: start; gap: 0 6px; padding: 2px 6px 4px; max-height: 196px; overflow: auto; }
-.workspace-files-entry { min-width: 0; }
-.workspace-files-entry button { display: flex; align-items: center; width: 100%; gap: 5px; padding: 3px 5px; border: 0; border-radius: 5px; background: transparent; color: inherit; cursor: pointer; text-align: left; font-size: 12px; line-height: 1.45; }
-.workspace-files-entry button:hover, .workspace-files-heading button:hover { background: rgba(100,130,180,.1); }
-.workspace-files-entry span { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.workspace-files-entry button > svg:last-child { flex: 0 0 auto; margin-inline-start: 3px; opacity: .45; }
+.workspace-files-heading button:hover { background: rgba(100,130,180,.1); }
 .workspace-files-empty, .workspace-files-hint { margin: 4px 9px 6px; font-size: 11px; opacity: .62; }
-.workspace-files-error { margin: 4px 9px 6px; font-size: 11px; color: hsl(var(--destructive)); opacity: 1; }
 /* Authorized folders: the single, clear statement of which directories the
    agent may read and write for this conversation. Full paths stay visible. */
 .workspace-authorized { margin: 4px 7px 6px; padding: 6px 8px; border: 1px solid hsl(var(--border) / .8); border-radius: 7px; background: hsl(var(--muted) / .22); }
@@ -11191,7 +11185,6 @@ img.space-logo {
 .workspace-files-panel.is-drag-over { border-color: hsl(var(--primary)); background: hsl(var(--primary) / .1); }
 .workspace-files-drop-active { margin: 4px 9px 6px; padding: 5px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 600; color: hsl(var(--primary)); background: hsl(var(--primary) / .12); text-align: center; }
 .quick-composer.is-drag-over { outline: 2px dashed hsl(var(--primary)); outline-offset: -2px; background: hsl(var(--primary) / .06); }
-.workspace-files-parent { margin: 0 8px 4px; border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 11px; opacity: .8; }
 .tool-center-modal.tool-center-embedded { width: 100%; max-width: none; max-height: none; box-shadow: none; border: 0; background: transparent; }
 @media(max-width: 700px) { .workspace-files-heading > button > span, .workspace-files-title span { display: none; } .workspace-files-panel { margin: 6px 0 0; } }
 .gllm-account-panel { margin: 8px 0 14px; padding: 18px; border: 1px solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--card)); color: hsl(var(--foreground)); }

@@ -1618,7 +1618,7 @@
     "parent": "Parent folder",
     "empty": "No files here yet. Click Add folder or drop files to begin.",
     "truncated": "Showing the first 300 entries. Open a subfolder to view more.",
-    "dropHint": "Imports keep the originals. Click a file to attach it; folders can be browsed directly here.",
+    "dropHint": "Imports keep the originals. Use the composer attachment button or drop files into the chat to add them; Open working folder shows the complete contents in your file manager.",
     "dropToImport": "Release to import the folder or files into this workspace",
     "imported": "Saved {{count}} files to this workspace",
     "folderImported": "Folder imported: {{count}} files, {{skipped}} skipped",

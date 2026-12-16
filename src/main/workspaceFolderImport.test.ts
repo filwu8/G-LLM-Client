@@ -249,3 +249,30 @@ test('workspace UI is unified at the top and linked folders are recorded for eve
   assert.doesNotMatch(app, /folderConflict/)
   assert.doesNotMatch(quick, /folderConflict/)
 })
+
+test('the workspace panel never enumerates folder contents; browsing uses the OS file manager', async () => {
+  const panel = await readFile(join(repoRoot, 'src/renderer/src/WorkspaceFilesPanel.tsx'), 'utf8')
+  const app = await readFile(join(repoRoot, 'src/renderer/src/App.tsx'), 'utf8')
+  const css = await readFile(join(repoRoot, 'src/renderer/src/styles.css'), 'utf8')
+  const zh = await readFile(join(repoRoot, 'src/shared/locales/zh-CN.json'), 'utf8')
+  const en = await readFile(join(repoRoot, 'src/shared/locales/en-US.json'), 'utf8')
+
+  // A folder with thousands of children must not be listed inline: the panel
+  // never requests a directory listing nor renders entry rows/parent links.
+  assert.doesNotMatch(panel, /listWorkspaceFiles/)
+  assert.doesNotMatch(panel, /workspace-files-list|workspace-files-entry|workspace-files-parent/)
+  assert.doesNotMatch(panel, /onAttach/)
+  assert.match(panel, /onOpenDirectory/)
+  assert.match(app, /openWorkspaceDirectory\(currentWorkspace\.rootPath\)/)
+  assert.doesNotMatch(css, /\.workspace-files-list|\.workspace-files-entry|\.workspace-files-parent/)
+
+  // Adding files to a conversation still works from the composer/drag-and-drop.
+  assert.match(app, /pickComposerAttachments/)
+  assert.match(app, /dropComposerFiles/)
+
+  // No stale promise that folder contents can be browsed inside this panel.
+  assert.doesNotMatch(zh, /点击文件可加入对话/)
+  assert.doesNotMatch(en, /Click a file to attach/)
+  assert.match(zh, /打开工作文件夹/)
+  assert.match(en, /Open working folder/)
+})
