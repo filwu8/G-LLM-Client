@@ -4,8 +4,8 @@
  * Change Date: 2030-08-01
  */
 
-import { readFile, realpath, stat, unlink } from 'node:fs/promises'
-import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { lstat, readFile, readdir, realpath, rm, stat, unlink } from 'node:fs/promises'
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { isProtectedWorkspacePath } from './workspaceAgentPolicy.ts'
 import { runWorkspaceProcess } from './workspaceProcess.ts'
 
@@ -16,11 +16,13 @@ export type GitReadOperation = 'status' | 'log' | 'diff' | 'branch' | 'remote' |
  * only honest answer to "commit this" was "please run it yourself" — after the
  * model had already burned several turns looking for a way. `add` / `commit` /
  * `push` close that gap with the same semantic-only arguments as the rest.
+ * `clone` brings a repository into the workspace so the whole coding loop can
+ * start from a URL instead of requiring a manual folder import first.
  */
-export type GitWriteOperation = 'sync' | 'fetch' | 'pull' | 'reset' | 'checkout' | 'clean' | 'stash' | 'add' | 'commit' | 'push'
+export type GitWriteOperation = 'sync' | 'clone' | 'fetch' | 'pull' | 'reset' | 'checkout' | 'clean' | 'stash' | 'add' | 'commit' | 'push'
 
 const OPERATIONS: GitReadOperation[] = ['status', 'log', 'diff', 'branch', 'remote', 'show']
-const WRITE_OPERATIONS: GitWriteOperation[] = ['sync', 'fetch', 'pull', 'reset', 'checkout', 'clean', 'stash', 'add', 'commit', 'push']
+const WRITE_OPERATIONS: GitWriteOperation[] = ['sync', 'clone', 'fetch', 'pull', 'reset', 'checkout', 'clean', 'stash', 'add', 'commit', 'push']
 /** Operations the model may request; exported so tests and the tool schema stay in step. */
 export const GIT_WRITE_OPERATIONS: readonly GitWriteOperation[] = Object.freeze([...WRITE_OPERATIONS])
 const MAX_OUTPUT_BYTES = 160_000
@@ -329,6 +331,10 @@ function buildWriteArguments(operation: GitWriteOperation, args: Record<string, 
     case 'sync':
       // Handled by runGitSync before this builder is reached.
       throw new Error('sync 由 runGitSync 编排，不经过单条命令构造')
+    case 'clone':
+      // Handled by runGitClone: a fresh target directory and no existing
+      // repository, so this single-command builder does not apply.
+      throw new Error('clone 由 runGitClone 编排，不经过单条命令构造')
     case 'fetch': {
       const remote = safeRemote(args.remote)
       const ref = safeRef(args.ref)
@@ -411,6 +417,9 @@ const IDENTITY_FAILURE = /author identity unknown|please tell me who you are|emp
  * would "fix" the error by doing something we must never do.
  */
 export function gitFailureHint(operation: GitWriteOperation | string, output: string): string {
+  if (operation === 'clone' && /authentication failed|could not read username|terminal prompts disabled|could not read password|permission denied \(publickey\)/i.test(output)) {
+    return '\n提示：远端鉴权失败，本机没有可用于该仓库地址的凭据（客户端不会在后台弹出登录框）。请让用户先在本机用 git 完成一次 clone 或配置凭据助手，之后重试；不要在对话里询问密码或令牌。'
+  }
   if (operation === 'commit' && IDENTITY_FAILURE.test(output)) {
     return '\n提示：本机没有配置 user.name / user.email，且这个仓库没有可沿用的历史作者（空仓库或历史被清空），所以工具无法自行决定提交身份。这是唯一需要用户本人做的一步，只需执行一次（二选一，用仓库内局部配置即可）：\n  git config user.name "<你的名字>"\n  git config user.email "<你的邮箱>"\n完成后回到对话说一声，提交会继续。不要替用户编造身份，也不要改用其他工具绕过；不要把这解释成权限问题。'
   }
@@ -486,6 +495,110 @@ async function runGitCommand(
     outputOverflow: 'truncate'
   })
   return { code: result.exitCode, out: `${result.stdout}${result.stderr ? `\n${result.stderr}` : ''}`.trim() }
+}
+
+/**
+ * A clone URL is data, never a command. Only remote schemes the local git can
+ * authenticate with its own credential helper are accepted; inline secrets and
+ * local paths are refused so the model can never carry a credential in chat or
+ * pull arbitrary host files into the workspace.
+ */
+export function safeCloneUrl(value: unknown): string {
+  const url = String(value ?? '').trim()
+  if (!url) throw new Error('clone 操作需要提供仓库地址 url')
+  if (url.length > 1000 || /[\u0000-\u001f\u007f\s]/.test(url)) throw new Error('仓库地址包含非法字符或过长')
+  if (url.startsWith('-')) throw new Error('仓库地址不能以 - 开头')
+  if (/^https:\/\//i.test(url)) {
+    let parsed: URL
+    try { parsed = new URL(url) } catch { throw new Error('无效的 HTTPS 仓库地址') }
+    if (parsed.username || parsed.password) throw new Error('仓库地址不能包含用户名或密码；请使用本机已配置的凭据')
+    if (!parsed.hostname) throw new Error('仓库地址缺少主机名')
+    return url
+  }
+  if (/^ssh:\/\//i.test(url)) {
+    let parsed: URL
+    try { parsed = new URL(url) } catch { throw new Error('无效的 SSH 仓库地址') }
+    if (parsed.password) throw new Error('仓库地址不能包含密码；请使用本机已配置的凭据')
+    if (!parsed.hostname) throw new Error('仓库地址缺少主机名')
+    return url
+  }
+  const scp = /^git@([A-Za-z0-9._-]+)(:\d+)?:([^\s]+)$/.exec(url)
+  if (scp && !scp[3].startsWith('-')) return url
+  throw new Error('仓库地址必须是 https://、ssh:// 或 git@host:owner/repo.git 形式；不接受本地路径或内联凭据')
+}
+
+/**
+ * Resolve where a clone may write. The target must be a fresh directory inside
+ * the workspace: overwriting an existing tree or following a symlink out of the
+ * workspace would both turn a clone into an arbitrary file write.
+ */
+export async function safeCloneTarget(root: string, value: unknown): Promise<{ rel: string; existedBefore: boolean }> {
+  const rel = safeRelativePath(root, value)
+  const target = resolve(root, rel)
+  let parent = dirname(target)
+  while (parent !== root) {
+    try { if ((await lstat(parent)).isSymbolicLink()) throw new Error('克隆目标的父目录不能是符号链接') }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+    parent = dirname(parent)
+  }
+  try {
+    const info = await lstat(target)
+    if (info.isSymbolicLink()) throw new Error('克隆目标不能是符号链接')
+    if (!info.isDirectory()) throw new Error('克隆目标必须是目录')
+    if ((await readdir(target)).length > 0) throw new Error('克隆目标目录必须不存在或为空')
+    return { rel, existedBefore: true }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    return { rel, existedBefore: false }
+  }
+}
+
+export function buildCloneArguments(url: string, target: string, args: Record<string, unknown>): string[] {
+  let depth: string[] = []
+  if (args.depth !== undefined && args.depth !== null && args.depth !== '') {
+    const n = Math.round(Number(args.depth))
+    if (!Number.isFinite(n) || n < 1 || n > 1000) throw new Error('depth 需要是 1-1000 的数字')
+    depth = ['--depth', String(n)]
+  }
+  const ref = safeRef(args.branch ?? args.ref)
+  return ['clone', ...depth, ...(ref ? ['--branch', ref] : []), '--', url, target]
+}
+
+/**
+ * Run a single,审批-gated clone. Unlike every other git write this does not
+ * need an existing repository: it creates one under the workspace root using
+ * the user's local git and credential helper, with no interactive prompt.
+ */
+export async function runGitClone(root: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<GitWriteResult> {
+  signal?.throwIfAborted()
+  const rootReal = await realpath(root)
+  const url = safeCloneUrl(args.url)
+  const target = await safeCloneTarget(rootReal, args.path ?? args.target)
+  const argv = [...SAFE_GIT_FLAGS, ...buildCloneArguments(url, target.rel, args)]
+  const runOnce = () => runWorkspaceProcess({
+    executable: process.platform === 'win32' ? 'git.exe' : 'git',
+    args: argv,
+    cwd: rootReal,
+    env: writeEnvironment('push'),
+    signal,
+    timeoutMs: gitWriteTimeoutMs('clone'),
+    maxOutputBytes: MAX_OUTPUT_BYTES,
+    outputOverflow: 'truncate'
+  })
+  let result: Awaited<ReturnType<typeof runWorkspaceProcess>>
+  try {
+    result = await runOnce()
+  } catch (error) {
+    if (!target.existedBefore) await rm(resolve(rootReal, target.rel), { recursive: true, force: true }).catch(() => undefined)
+    throw error
+  }
+  if (result.exitCode !== 0 && !target.existedBefore) {
+    await rm(resolve(rootReal, target.rel), { recursive: true, force: true }).catch(() => undefined)
+  }
+  const maxCharacters = Math.max(2000, Math.min(20_000, Math.round(Number(args.maxCharacters)) || 8000))
+  const raw = `Exit code: ${result.exitCode}\nrepo: ${target.rel}\ngit clone ${url} ${target.rel}\n${result.stdout}${result.stderr ? `\n${result.stderr}` : ''}`
+  const failureHint = result.exitCode === 0 ? '' : gitFailureHint('clone', raw)
+  return { output: redactGitOutput(`${raw}${failureHint}`).slice(0, maxCharacters), exitCode: result.exitCode }
 }
 
 /**
@@ -606,7 +719,7 @@ export async function runGitSync(root: string, args: Record<string, unknown>, si
  * value here cannot make a run exceed its configured limit.
  */
 export function gitWriteTimeoutMs(operation: GitWriteOperation): number {
-  if (operation === 'sync') return 600_000
+  if (operation === 'sync' || operation === 'clone') return 600_000
   if (operation === 'reset' || operation === 'checkout' || operation === 'clean') return 600_000
   if (operation === 'fetch' || operation === 'pull') return 180_000
   return 180_000 // stash
@@ -624,6 +737,7 @@ export async function runGitWrite(root: string, args: Record<string, unknown>, s
   // `sync` orchestrates several commands per repository, so it cannot go
   // through the single-command builder below.
   if (operation === 'sync') return runGitSync(root, args, signal)
+  if (operation === 'clone') return runGitClone(root, args, signal)
   const rootReal = await realpath(root)
   const { cwd, repo } = await resolveGitCwd(rootReal, args)
   const argv = buildWriteArguments(operation, args, rootReal)

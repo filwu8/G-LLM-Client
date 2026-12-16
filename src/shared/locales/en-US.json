@@ -186,16 +186,18 @@
     "namePlaceholder": "For example: Client proposals",
     "description": "Space description",
     "optional": "Optional",
-    "workspace": "Local workspace folder",
-    "notBound": "Not linked",
-    "workspaceOptional": "Create a workspace folder automatically",
-    "chooseDirectory": "Bind existing folder",
-    "unbind": "Unlink",
-    "workspaceDescription": "A workspace binds one folder shared by its chats. A folder is created automatically if none is selected.",
-    "localPathDescription": "A workspace binds one folder shared by its chats. A folder is created automatically if none is selected.",
+    "workspace": "Space folder",
+    "dataDirectory": "Current data directory",
+    "workspaceOptional": "Created automatically",
+    "workspaceDescription": "The space folder is created automatically under agent-workspaces in the data directory. No manual setup needed.",
+    "localPathDescription": "A dedicated folder is created automatically in the data directory when the space is created.",
     "switch": "Switch",
     "rename": "Rename space",
     "delete": "Delete space",
+    "deleteTitle": "Delete space",
+    "deleteConfirmNamed": "Delete space “{{space}}”?",
+    "deleteTypeHint": "Type the space name “{{space}}” to confirm deletion",
+    "deleting": "Deleting...",
     "deleteConfirm": "Confirm delete",
     "deleteCancel": "Cancel",
     "deleteWarning": "This also deletes the conversations, assistants, knowledge and memories in this space. This cannot be undone. The linked folder and its files are left untouched.",
@@ -204,7 +206,6 @@
     "creating": "Creating...",
     "create": "Create space",
     "errors": {
-      "chooseWorkspace": "Could not choose a workspace folder",
       "imageOnly": "Choose an image file for the space logo",
       "imageTooLarge": "The space logo must be no larger than 8 MB",
       "imageRead": "Could not read the space logo",
@@ -1541,7 +1542,13 @@
         "git_write": "Modify Git repository",
         "run_project_check": "Run project check"
       },
-      "scriptProtectedGitHint": "Note: for security, the script sandbox cannot access protected paths such as .git (list/stat treat them as missing or throw; that does not mean the repository is absent). Use the git_read tool to inspect repository status, history, or remotes."
+      "scriptProtectedGitHint": "Note: for security, the script sandbox cannot access protected paths such as .git (list/stat treat them as missing or throw; that does not mean the repository is absent). Use the git_read tool to inspect repository status, history, or remotes.",
+      "notify": {
+        "title": "G-LLM task",
+        "succeeded": "Task completed, {{files}} files changed",
+        "failed": "Task failed: {{detail}}",
+        "waiting": "Task needs your answer: {{detail}}"
+      }
     }
   },
   "native": {
@@ -1612,9 +1619,22 @@
     "empty": "No files here yet. Click Add folder or drop files to begin.",
     "truncated": "Showing the first 300 entries. Open a subfolder to view more.",
     "dropHint": "Imports keep the originals. Click a file to attach it; folders can be browsed directly here.",
+    "dropToImport": "Release to import the folder or files into this workspace",
     "imported": "Saved {{count}} files to this workspace",
     "folderImported": "Folder imported: {{count}} files, {{skipped}} skipped",
+    "folderAuthorized": "{{who}} now has read-write access to {{path}} and all files and subfolders beneath it ({{count}} files included, {{skipped}} skipped).",
+    "authorizedFolders": "Authorized folders",
+    "authorizedCount": "{{count}} total",
+    "authorizationNote": "The agent only reads and writes within these folders and their subdirectories; nothing else is touched.",
+    "unlinkFolder": "Revoke this folder only",
+    "folderUnlinked": "Revoked access to {{path}}. Other authorized folders are unaffected.",
+    "unlinkFailed": "Could not revoke this folder",
+    "noLinkedFolders": "No folders linked yet. Click \"Add folder\" above or drag a folder here.",
+    "grantAssistant": "Assistant \"{{name}}\"",
+    "grantConversation": "This conversation",
     "folderPickFailed": "Could not add the folder",
+    "dropRejected": "Ignored {{count}} item(s) that could not be read (shortcuts or broken files)",
+    "dropUnreadable": "Could not read the dropped item. Make sure the original file still exists, then try again.",
     "readOnly": "This folder is read-only; files cannot be imported."
   },
   "account": {
@@ -1651,5 +1671,23 @@
       "storage": "System encryption is unavailable. The new credential was not saved as plaintext. Unlock your OS account and retry.",
       "models": "Your credential is saved securely, but available chat models could not be loaded. Retry without copying a key or registering again."
     }
+  },
+  "agentRuns": {
+    "title": "Task run history",
+    "status": {
+      "queued": "Queued",
+      "planning": "Planning",
+      "running_model": "Calling model",
+      "running_tool": "Running tool",
+      "waiting_approval": "Awaiting approval",
+      "verifying": "Verifying",
+      "retrying": "Retrying",
+      "stopped": "Stopped",
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "interrupted": "Interrupted"
+    },
+    "changedFiles": "{{count}} files changed",
+    "error": "Error: {{category}}"
   }
 }

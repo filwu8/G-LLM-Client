@@ -186,16 +186,18 @@
     "namePlaceholder": "例如：客户方案空间",
     "description": "空间说明",
     "optional": "可选",
-    "workspace": "本地工作目录",
-    "notBound": "未绑定",
-    "workspaceOptional": "自动创建空间文件夹",
-    "chooseDirectory": "绑定已有文件夹",
-    "unbind": "解除绑定",
-    "workspaceDescription": "空间绑定一个文件夹，多场对话共享文件。不选择时自动创建。",
-    "localPathDescription": "空间绑定一个文件夹，多场对话共享文件。不选择时自动创建。",
+    "workspace": "空间文件夹",
+    "dataDirectory": "当前数据目录",
+    "workspaceOptional": "创建后自动生成",
+    "workspaceDescription": "空间文件夹由软件统一创建在数据目录下的 agent-workspaces 子目录中，无需手动设置。",
+    "localPathDescription": "空间创建后，软件会自动在数据目录下生成专用文件夹。",
     "switch": "切换",
     "rename": "重命名空间",
     "delete": "删除空间",
+    "deleteTitle": "删除空间",
+    "deleteConfirmNamed": "确定要删除空间「{{space}}」吗？",
+    "deleteTypeHint": "请输入空间名称「{{space}}」以确认删除",
+    "deleting": "删除中...",
     "deleteConfirm": "确认删除",
     "deleteCancel": "取消",
     "deleteWarning": "将同时删除该空间内的会话、助手、知识库和记忆，无法恢复。绑定的文件夹及其中的文件不会被删除。",
@@ -204,7 +206,6 @@
     "creating": "创建中...",
     "create": "创建空间",
     "errors": {
-      "chooseWorkspace": "工作目录选择失败",
       "imageOnly": "请选择图片文件作为空间 Logo",
       "imageTooLarge": "空间 Logo 图片不能超过 8 MB",
       "imageRead": "空间 Logo 读取失败",
@@ -1541,7 +1542,13 @@
         "git_write": "修改 Git 仓库",
         "run_project_check": "运行项目检查"
       },
-      "scriptProtectedGitHint": "提示：脚本沙箱出于安全设计无法访问 .git 等受保护路径（list/stat 会当作不存在或直接报错，这并不代表仓库不存在）；如需查看仓库状态、历史或远端，请改用 git_read 工具。"
+      "scriptProtectedGitHint": "提示：脚本沙箱出于安全设计无法访问 .git 等受保护路径（list/stat 会当作不存在或直接报错，这并不代表仓库不存在）；如需查看仓库状态、历史或远端，请改用 git_read 工具。",
+      "notify": {
+        "title": "G-LLM 任务",
+        "succeeded": "任务已完成，改动 {{files}} 个文件",
+        "failed": "任务失败：{{detail}}",
+        "waiting": "任务等待你的回答：{{detail}}"
+      }
     }
   },
   "native": {
@@ -1612,9 +1619,22 @@
     "empty": "这里还没有文件，点击「添加文件夹」或拖入文件即可开始。",
     "truncated": "仅显示前 300 项，请进入子文件夹查看。",
     "dropHint": "导入会保留原件副本；点击文件可加入对话，文件夹内的内容可直接浏览。",
+    "dropToImport": "松开即可将文件夹或文件导入当前工作空间",
     "imported": "已将 {{count}} 个文件保存到当前工作空间",
     "folderImported": "已导入文件夹，共 {{count}} 个文件，跳过 {{skipped}} 项",
+    "folderAuthorized": "{{who}} 已获得目录 {{path}} 及其下全部文件和子文件夹的读写权限（已纳入 {{count}} 个文件，跳过 {{skipped}} 项）。",
+    "authorizedFolders": "已授权的文件夹",
+    "authorizedCount": "共 {{count}} 个",
+    "authorizationNote": "智能体仅在这些文件夹及其子目录内读写，不会触碰其他位置。",
+    "unlinkFolder": "仅解除该文件夹授权",
+    "folderUnlinked": "已解除 {{path}} 的授权，其它已授权文件夹不受影响。",
+    "unlinkFailed": "解除该文件夹授权失败",
+    "noLinkedFolders": "尚未关联文件夹，点击右上角「添加文件夹」或把文件夹拖入这里。",
+    "grantAssistant": "助手「{{name}}」",
+    "grantConversation": "当前会话",
     "folderPickFailed": "添加文件夹失败",
+    "dropRejected": "已忽略 {{count}} 个无法读取的项目（快捷方式或失效文件）",
+    "dropUnreadable": "无法读取拖入的项目，请确认源文件仍然存在后重试。",
     "readOnly": "当前文件夹为只读，无法导入文件。"
   },
   "account": {
@@ -1651,5 +1671,23 @@
       "storage": "系统加密存储暂不可用，未以明文保存新凭据。请解锁系统后重试。",
       "models": "账号凭据已安全保存，但未能获取可用对话模型。请重试；无需再次复制密钥或重新注册。"
     }
+  },
+  "agentRuns": {
+    "title": "任务运行记录",
+    "status": {
+      "queued": "排队中",
+      "planning": "规划中",
+      "running_model": "调用模型中",
+      "running_tool": "执行工具中",
+      "waiting_approval": "等待审批",
+      "verifying": "验收中",
+      "retrying": "重试中",
+      "stopped": "已停止",
+      "succeeded": "已完成",
+      "failed": "失败",
+      "interrupted": "已中断"
+    },
+    "changedFiles": "改动 {{count}} 个文件",
+    "error": "错误：{{category}}"
   }
 }

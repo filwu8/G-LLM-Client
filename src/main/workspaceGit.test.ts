@@ -43,7 +43,7 @@ test('the git write allowlist covers committing without accepting arbitrary verb
   // takes raw flags or shell text, and adding a verb is a reviewable change.
   assert.deepEqual(
     [...GIT_WRITE_OPERATIONS].sort(),
-    ['add', 'checkout', 'clean', 'commit', 'fetch', 'pull', 'push', 'reset', 'stash', 'sync']
+    ['add', 'checkout', 'clean', 'clone', 'commit', 'fetch', 'pull', 'push', 'reset', 'stash', 'sync']
   )
 })
 

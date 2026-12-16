@@ -76,6 +76,96 @@ export function folderName(path: string): string {
 }
 
 /**
+ * Normalize a path for comparison only: trim trailing separators and fold case.
+ * This runs in both main and renderer (no Node globals available in the
+ * renderer), so the key is deterministic everywhere. It is used purely for
+ * deduplication; the original path is kept untouched for display.
+ */
+export function canonicalFolderKey(path: string): string {
+  return path.trim().replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase()
+}
+
+/**
+ * Merge newly linked folders into the existing list, deduplicating by canonical
+ * key and keeping the newest entry at the front. Non-strings and empties are
+ * dropped and the result is capped so a stale/corrupt conversation cannot grow
+ * the list without bound.
+ */
+export function mergeLinkedFolders(existing: string[] | undefined, incoming: string[] | string | undefined): string[] {
+  const additions = typeof incoming === 'string' ? [incoming] : (incoming ?? [])
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const raw of [...additions, ...(existing ?? [])]) {
+    if (typeof raw !== 'string') continue
+    const value = raw.trim()
+    if (!value) continue
+    const key = canonicalFolderKey(value)
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push(value)
+    if (result.length >= 100) break
+  }
+  return result
+}
+
+/**
+ * Revoke a single linked folder without touching the others. Returns the
+ * workspace with that folder removed and the relative path of its in-workspace
+ * copy (when known), so the caller can delete only that copy.
+ */
+export function unlinkFolder(
+  workspace: ConversationWorkspace,
+  sourcePath: string
+): { workspace: ConversationWorkspace; copyRelativePath: string | undefined } {
+  const key = canonicalFolderKey(sourcePath)
+  const copies = { ...(workspace.linkedFolderCopies ?? {}) }
+  const copyRelativePath = copies[key]
+  delete copies[key]
+  return {
+    workspace: {
+      ...workspace,
+      linkedFolders: (workspace.linkedFolders ?? []).filter((folder) => canonicalFolderKey(folder) !== key),
+      linkedFolderCopies: copies
+    },
+    copyRelativePath
+  }
+}
+
+/**
+ * Record the copy location for an imported folder so it can be revoked later.
+ */
+export function withLinkedFolderCopy(
+  workspace: ConversationWorkspace,
+  sourcePath: string,
+  relativePath: string
+): ConversationWorkspace {
+  if (!sourcePath || !relativePath) return workspace
+  return {
+    ...workspace,
+    linkedFolderCopies: {
+      ...(workspace.linkedFolderCopies ?? {}),
+      [canonicalFolderKey(sourcePath)]: relativePath
+    }
+  }
+}
+
+/**
+ * Who owns the access grant for a workspace, for the post-import confirmation.
+ * An assistant default folder is attributed to the assistant; explicit
+ * conversation bindings (and managed workspaces) are attributed to the
+ * current conversation. The caller turns the returned kind into a label.
+ */
+export function workspaceGrantSubject(
+  workspace: ConversationWorkspace | undefined | null,
+  assistant: Pick<Assistant, 'workspacePath' | 'name'> | undefined | null
+): { kind: 'assistant' | 'conversation'; name: string } {
+  if (workspace && assistant?.workspacePath && assistant.workspacePath === workspace.rootPath) {
+    return { kind: 'assistant', name: assistant.name }
+  }
+  return { kind: 'conversation', name: '' }
+}
+
+/**
  * Resolve which folder a new conversation starts in.
  *
  * Precedence: an explicit conversation binding wins; then the assistant's

@@ -4,7 +4,7 @@
  * Change Date: 2030-08-01
  */
 
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
 import type {
   ApiProvider,
@@ -57,6 +57,8 @@ let pendingDeepLinkHandoffStatus: DeepLinkHandoffStatusEvent | null = null
 const deepLinkHandoffStatusListeners = new Set<(status: DeepLinkHandoffStatusEvent) => void>()
 let pendingMainConversationOpenRequest: MainConversationOpenRequest | null = null
 const mainConversationOpenListeners = new Set<(request: MainConversationOpenRequest) => void>()
+let pendingAutoResumeIds: string[] | null = null
+const autoResumeListeners = new Set<(conversationIds: string[]) => void>()
 let pendingQuickComposerTarget: ComposerSessionTarget | null = null
 let pendingMainComposerTarget: ComposerSessionTarget | null = null
 const quickComposerTargetListeners = new Set<(target: ComposerSessionTarget) => void>()
@@ -76,6 +78,14 @@ ipcRenderer.on('conversation:open-in-main', (_event, request: MainConversationOp
     return
   }
   for (const listener of mainConversationOpenListeners) listener(request)
+})
+
+ipcRenderer.on('workspace-agent:auto-resume', (_event, conversationIds: string[]) => {
+  if (autoResumeListeners.size === 0) {
+    pendingAutoResumeIds = conversationIds
+    return
+  }
+  for (const listener of autoResumeListeners) listener(conversationIds)
 })
 
 ipcRenderer.on('composer:open-in-quick', (_event, target: ComposerSessionTarget) => {
@@ -125,10 +135,13 @@ const api = {
   chooseImportFolder: (): Promise<string | null> => ipcRenderer.invoke('workspace:choose-import-folder'),
   createAgentWorkspace: (): Promise<string> => ipcRenderer.invoke('desktop:create-workspace'),
   ensureConversationWorkspace: (conversationId: string, projectId?: string): Promise<ConversationWorkspace> => ipcRenderer.invoke('workspace:ensure-conversation', conversationId, projectId),
+  pathForFile: (file: File): string => webUtils.getPathForFile(file),
+  describeDroppedPath: (path: string): Promise<import('../shared/types').DroppedPathInfo> => ipcRenderer.invoke('workspace:describe-dropped-path', path),
   listWorkspaceFiles: (root: string, path = '.'): Promise<{ entries: import('../shared/types').WorkspaceFileEntry[]; truncated: boolean }> => ipcRenderer.invoke('workspace:list-files', root, path),
   attachWorkspaceFile: (root: string, path: string): Promise<PreparedAttachment> => ipcRenderer.invoke('workspace:attach-file', root, path),
   importWorkspaceAttachments: (root: string, attachments: PreparedAttachment[]): Promise<PreparedAttachment[]> => ipcRenderer.invoke('workspace:import-attachments', root, attachments),
   importWorkspaceFolder: (root: string, source: string): Promise<import('../shared/types').WorkspaceFolderImportResult> => ipcRenderer.invoke('workspace:import-folder', root, source),
+  unlinkWorkspaceFolder: (root: string, sourcePath: string, relativePath?: string): Promise<void> => ipcRenderer.invoke('workspace:unlink-folder', root, sourcePath, relativePath),
   onStorageLocationChanged: (listener: (state: AppStateSnapshot, previousRoot: string) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, state: AppStateSnapshot, previousRoot: string) => listener(state, previousRoot)
     ipcRenderer.on('storage:location-changed', handler)
@@ -152,6 +165,7 @@ const api = {
   saveWorkspaceVariables: (rootPath: string, updates: Array<{ name: string; description: string; value?: string; remove?: boolean }>): Promise<void> => ipcRenderer.invoke('workspace:save-variables', rootPath, updates),
   openWorkspaceDirectory: (rootPath: string): Promise<void> =>
     ipcRenderer.invoke('workspace:open-directory', rootPath),
+  getAgentRuns: (): Promise<import('../shared/types').AgentRunSnapshot> => ipcRenderer.invoke('agent:get-runs'),
   removeWorkspaceCheckpoint: (conversationId: string): Promise<void> =>
     ipcRenderer.invoke('workspace:remove-checkpoint', conversationId),
   respondWorkspaceApproval: (id: string, approved: boolean, remember?: boolean): void =>
@@ -358,6 +372,15 @@ const api = {
     const handler = (_event: Electron.IpcRendererEvent, change: import('../shared/types').AgentPermissionModeChange) => listener(change)
     ipcRenderer.on('workspace-agent:permission-mode', handler)
     return () => ipcRenderer.removeListener('workspace-agent:permission-mode', handler)
+  },
+  onAutoResume: (listener: (conversationIds: string[]) => void): (() => void) => {
+    autoResumeListeners.add(listener)
+    if (pendingAutoResumeIds) {
+      const pending = pendingAutoResumeIds
+      pendingAutoResumeIds = null
+      for (const item of autoResumeListeners) item(pending)
+    }
+    return () => autoResumeListeners.delete(listener)
   },
   onConversationChanged: (listener: (event: ConversationChangeEvent) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, change: ConversationChangeEvent) => listener(change)

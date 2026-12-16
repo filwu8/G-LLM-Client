@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-当前代码版本：[V2.0.36](docs/releases/v2.0.36.md)
+当前代码版本：[V2.0.37](docs/releases/v2.0.37.md)
 
 Microsoft Store 当前公开版：[V2.0.36](https://apps.microsoft.com/detail/9MVD547V4ZN9)，发布于 2026-12-08。最近 GitHub 稳定发布：[V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23)，发布于 2026-10-09。
 
@@ -23,6 +23,14 @@ Microsoft Store 当前公开版：[V2.0.36](https://apps.microsoft.com/detail/9M
 | 暗色主题 | 亮色主题 |
 | --- | --- |
 | ![暗色主题中的 PDF 压缩任务](./docs/images/gllm-dark-file-tools.png) | ![亮色主题中的 PDF 压缩任务](./docs/images/gllm-light-file-tools.png) |
+
+## V2.0.37 工作区授权体验、无人值守与释放模型能力
+
+- 文件夹授权改为按助手或会话绑定：支持多个授权目录、从资源管理器拖入文件夹导入、在顶部工作区面板逐个解除授权；「完全访问」默认安静生效，不再反复弹窗打断。
+- 空间设置不再手动绑定外部目录，改由统一的数据目录管理；界面显示当前数据目录并可一键打开。删除空间需要输入空间名确认，避免误删。
+- 支持受控 `git clone`：只允许 https/ssh 地址和工作区内的空目录，拒绝内联凭据、本地路径与非空目标；host 模式保留本机 PATH，让 git 等工具可用。
+- 无人值守第一阶段：任务快照脱敏落盘、重启后自动续跑、关键节点系统通知、设置里新增运行记录面板。
+- 释放模型能力：模型服务失败或步骤停滞时先注入「换一条路」提示自动续跑（同一阻塞最多 2 次），不再立刻弹窗；提问预算耗尽时把指令回环给模型继续，而不是掐断任务；停滞、失败、自检与每轮工具调用上限同步放宽。
 
 ## V2.0.36 重试路由与任务进度保护
 

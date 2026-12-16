@@ -23,6 +23,18 @@ export interface NativeCommand {
   sandboxNetwork?: boolean
 }
 
+/**
+ * PATH handed to a native child. The sandbox must keep a minimal, trusted PATH
+ * so a workspace script cannot reach arbitrary host binaries; host mode is an
+ * explicit, separately-approved capability whose whole point is to use the
+ * locally installed toolchain (git, node, pnpm, ssh), so it keeps the real PATH.
+ * This function changes PATH only — never business variables or credentials.
+ */
+export function nativeCommandPath(executionMode: 'sandbox' | 'host' | undefined, pythonDirectory?: string, hostPath = process.env.PATH): string {
+  if (executionMode === 'host') return hostPath ?? ''
+  return sandboxRuntimeEnv(pythonDirectory).PATH ?? ''
+}
+
 export async function prepareNativeCommand(root: string, tool: string, args: Record<string, unknown>, allowedEnvNames: unknown, settings: { executionMode?: 'sandbox' | 'host'; sandboxNetwork?: boolean } = {}): Promise<NativeCommand> {
   if (tool !== 'run_python' && tool !== 'run_shell') throw new Error('Unknown native execution tool')
   const code = String(args.code ?? '')
@@ -79,7 +91,12 @@ export async function runNativeCommand(command: NativeCommand, values: Record<st
   // Built by the same helper the sandbox pre-flight uses, so a probe can never
   // pass under conditions this real command would not have. Only OS runtime
   // paths plus explicitly selected variables; never the host's business env.
-  const env: NodeJS.ProcessEnv = { ...sandboxRuntimeEnv(python ? dirname(python) : undefined), HOME: command.cwd, ...selected }
+  const env: NodeJS.ProcessEnv = {
+    ...sandboxRuntimeEnv(python ? dirname(python) : undefined),
+    PATH: nativeCommandPath(command.executionMode, python ? dirname(python) : undefined),
+    HOME: command.cwd,
+    ...selected
+  }
   const options = { ...execution, executable, args, cwd: command.cwd, env, signal }
   let result: Awaited<ReturnType<typeof runWorkspaceProcess>>
   if (windows && command.language === 'shell' && command.executionMode === 'host') {

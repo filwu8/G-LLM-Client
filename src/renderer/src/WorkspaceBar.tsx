@@ -167,13 +167,14 @@ export function WorkspaceOperationApprovalDialog({ prompt, onRespond }: {
   )
 }
 
-export function WorkspaceBar({ workspace, conversationId, onOpen, onUnbind, onAgentSettingsChange, running = false }: {
+export function WorkspaceBar({ workspace, conversationId, onOpen, onUnbind, onUnlinkFolder, onAgentSettingsChange, running = false }: {
   workspace: ConversationWorkspace
   conversationId?: string | null
   running?: boolean
   onAgentSettingsChange?: (settings: WorkspaceAgentSettings) => Promise<void>
   onOpen?: () => void
   onUnbind: () => void
+  onUnlinkFolder?: (sourcePath: string) => void
 }) {
   const { t } = useTranslation()
   // Collapsed by default: the bar is only a quiet reminder of the bound folder.
@@ -229,7 +230,6 @@ export function WorkspaceBar({ workspace, conversationId, onOpen, onUnbind, onAg
                 {workspace.computerWindowAccess && <small>{t('workspace.computerWindowAccess')}</small>}
                 {workspace.browserWindowAccess && <small>{t('workspace.browserWindowAccess')}</small>}
               </div>}
-              {!workspace.projectId && <button className="workspace-unbind-button" aria-label={t('workspace.unbind')} title={t('workspace.unbind')} type="button" onClick={onUnbind}><Unplug size={14} /></button>}
             </div>
           )}
           <button
@@ -242,6 +242,31 @@ export function WorkspaceBar({ workspace, conversationId, onOpen, onUnbind, onAg
             <ChevronDown size={13} className={collapsed ? '' : 'is-open'} />
           </button>
         </div>
+        {!collapsed && (
+          <div className="workspace-authorized">
+            <div className="workspace-authorized-heading">
+              <ShieldCheck size={14} />
+              <strong>{t('workspaceFiles.authorizedFolders')}</strong>
+              <small>{t('workspaceFiles.authorizedCount', { count: workspace.linkedFolders?.length || 1 })}</small>
+            </div>
+            <ul className="workspace-authorized-list">
+              {(workspace.linkedFolders?.length ? workspace.linkedFolders : [workspace.rootPath]).map((folder) => (
+                <li key={folder} title={folder}>
+                  <FolderOpen size={13} />
+                  <span>{folder}</span>
+                  <button
+                    className="workspace-authorized-remove"
+                    type="button"
+                    disabled={running}
+                    aria-label={workspace.linkedFolders?.length ? t('workspaceFiles.unlinkFolder') : t('workspace.unbind')}
+                    title={workspace.linkedFolders?.length ? t('workspaceFiles.unlinkFolder') : t('workspace.unbind')}
+                    onClick={() => workspace.linkedFolders?.length ? onUnlinkFolder?.(folder) : onUnbind()}
+                  ><Unplug size={12} /></button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {browserError && <small role="alert">{t('workspace.showBrowserFailed')}</small>}
       </section>
       {agentSettingsOpen && onAgentSettingsChange && <WorkspaceAgentSettingsDialog workspace={workspace} onSave={onAgentSettingsChange} onClose={() => setAgentSettingsOpen(false)} />}

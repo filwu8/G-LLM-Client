@@ -24,6 +24,7 @@ test('imports a whole folder tree into incoming and leaves the original untouche
     const result = await importWorkspaceFolder(root, source)
 
     assert.equal(result.relativePath, 'incoming/合同资料')
+    assert.equal(result.sourcePath, source)
     assert.equal(result.fileCount, 2)
     assert.equal(result.skippedCount, 1)
     assert.equal(await readFile(join(root, result.relativePath, '合同.txt'), 'utf8'), 'original contract')
@@ -61,6 +62,7 @@ test('a folder already inside the workspace is referenced instead of duplicated'
     await writeFile(join(root, '已有资料', 'a.txt'), 'a')
     const result = await importWorkspaceFolder(root, join(root, '已有资料'))
     assert.equal(result.relativePath, '已有资料')
+    assert.equal(result.sourcePath, '')
     assert.equal(result.fileCount, 0)
     assert.equal(existsSync(join(root, 'incoming')), false)
   } finally {
@@ -133,7 +135,7 @@ test('the workspace panel and space center are wired to folder import and space 
   assert.match(panel, /workspaceFiles\.addFolder/, 'panel entry must say Add folder')
   assert.match(app, /onPickFolder=\{\(\) => void pickWorkspaceFolder\(\)\}/, 'panel pick must import a folder')
   assert.match(app, /window\.gllm\.chooseImportFolder\(\)/)
-  assert.match(app, /window\.gllm\.importWorkspaceFolder\(workspace\.rootPath, source\)/)
+  assert.match(app, /window\.gllm\.importWorkspaceFolder\(baseWorkspace\.rootPath, source\)/)
   assert.match(preload, /importWorkspaceFolder:/)
   assert.match(zh, /"addFolder": "添加文件夹"/)
   assert.match(en, /"addFolder": "Add folder"/)
@@ -143,4 +145,104 @@ test('the workspace panel and space center are wired to folder import and space 
   assert.match(app, /spaces\.deleteWarning/)
   assert.match(zh, /"spaceDeleted"/)
   assert.match(en, /"spaceDeleted"/)
+})
+
+test('dragging a folder into the chat area is accepted and gives visible feedback', async () => {
+  const app = await readFile(join(repoRoot, 'src/renderer/src/App.tsx'), 'utf8')
+  const panel = await readFile(join(repoRoot, 'src/renderer/src/WorkspaceFilesPanel.tsx'), 'utf8')
+  const helpers = await readFile(join(repoRoot, 'src/renderer/src/droppedFiles.ts'), 'utf8')
+  const css = await readFile(join(repoRoot, 'src/renderer/src/styles.css'), 'utf8')
+  const zh = await readFile(join(repoRoot, 'src/shared/locales/zh-CN.json'), 'utf8')
+  const en = await readFile(join(repoRoot, 'src/shared/locales/en-US.json'), 'utf8')
+
+  // dragover must call preventDefault (otherwise drop never fires on Windows)
+  assert.match(app, /onDragOver=\{event => \{[\s\S]*?event\.preventDefault\(\)/)
+  // folders may arrive via items while files is empty
+  assert.match(helpers, /droppedFilesFromTransfer/)
+  assert.match(helpers, /item\.kind === 'file'/)
+  assert.match(app, /droppedFilesFromTransfer\(event\.dataTransfer\)/)
+  // visual feedback on both the chat area and the file panel
+  assert.match(app, /is-drag-over/)
+  assert.match(panel, /dragOver/)
+  assert.match(css, /\.chat-panel\.is-drag-over/)
+  assert.match(zh, /"dropToImport"/)
+  assert.match(en, /"dropToImport"/)
+})
+
+test('importing a folder confirms the access grant instead of expanding the file tree', async () => {
+  const app = await readFile(join(repoRoot, 'src/renderer/src/App.tsx'), 'utf8')
+  const quick = await readFile(join(repoRoot, 'src/renderer/src/QuickChat.tsx'), 'utf8')
+  const shared = await readFile(join(repoRoot, 'src/shared/workspaceDefaults.ts'), 'utf8')
+  const zh = await readFile(join(repoRoot, 'src/shared/locales/zh-CN.json'), 'utf8')
+  const en = await readFile(join(repoRoot, 'src/shared/locales/en-US.json'), 'utf8')
+
+  // A shared helper decides whether the grant is the assistant's or the conversation's.
+  assert.match(shared, /export function workspaceGrantSubject/)
+  assert.match(app, /workspaceGrantSubject\(workspace, activeAssistant\)/)
+  assert.match(quick, /workspaceGrantSubject\(workspace, assistant\)/)
+  // Both entry points show the authorization confirmation.
+  assert.match(app, /folderAuthorized/)
+  assert.match(quick, /folderAuthorized/)
+  // The confirmation names who, the path, and full read-write coverage.
+  const zhFolderAuthorized = zh.match(/"folderAuthorized": "([^"]+)"/)?.[1] ?? ''
+  const enFolderAuthorized = en.match(/"folderAuthorized": "([^"]+)"/)?.[1] ?? ''
+  for (const text of [zhFolderAuthorized, enFolderAuthorized]) {
+    assert.match(text, /\{\{who\}\}/)
+    assert.match(text, /\{\{path\}\}/)
+    assert.match(text, /\{\{count\}\}/)
+  }
+  assert.match(zhFolderAuthorized, /读写权限/)
+  assert.match(enFolderAuthorized, /read-write/)
+  assert.match(zh, /"grantAssistant"/)
+  assert.match(zh, /"grantConversation"/)
+  assert.match(en, /"grantAssistant"/)
+  assert.match(en, /"grantConversation"/)
+  // No auto-expand + focus into the imported directory.
+  assert.doesNotMatch(app, /setFolderFocusPath\(lastRelativePath\)/)
+  assert.doesNotMatch(app, /setFilesOpen\(true\)\s*\n\s*setFolderFocusPath/)
+})
+
+test('workspace UI is unified at the top and linked folders are recorded for every session', async () => {
+  const app = await readFile(join(repoRoot, 'src/renderer/src/App.tsx'), 'utf8')
+  const quick = await readFile(join(repoRoot, 'src/renderer/src/QuickChat.tsx'), 'utf8')
+  const panel = await readFile(join(repoRoot, 'src/renderer/src/WorkspaceFilesPanel.tsx'), 'utf8')
+  const storage = await readFile(join(repoRoot, 'src/main/storage.ts'), 'utf8')
+  const zh = await readFile(join(repoRoot, 'src/shared/locales/zh-CN.json'), 'utf8')
+  const en = await readFile(join(repoRoot, 'src/shared/locales/en-US.json'), 'utf8')
+
+  // Both entry points record the original source path of imported folders.
+  assert.match(app, /linkedFolders: mergeLinkedFolders\(baseWorkspace\.linkedFolders, importedSources\)/)
+  assert.match(quick, /linkedFolders: mergeLinkedFolders\(baseWorkspace\.linkedFolders, importedSources\)/)
+  assert.match(storage, /linkedFolders: Array\.isArray\(conversation\.workspace\.linkedFolders\)/)
+  // The single top panel renders the authorized-folder list and the controls
+  // that used to live in the bottom bar; the bottom bar is gone from the main window.
+  assert.match(panel, /workspace\.linkedFolders/)
+  assert.match(panel, /workspace-authorized-list/)
+  assert.match(panel, /onAgentSettingsChange/)
+  assert.match(panel, /onUnbind/)
+  assert.doesNotMatch(app, /<WorkspaceBar\b/)
+  // Every authorized folder carries its own revoke button; the old global
+  // "unlink everything" button is gone from the top panel.
+  assert.match(panel, /onUnlinkFolder/)
+  assert.match(panel, /workspace-authorized-remove/)
+  assert.doesNotMatch(panel, /workspace-unbind-button/)
+  assert.match(app, /unlinkSingleFolder/)
+  assert.match(quick, /unlinkSingleQuickFolder/)
+  // Imports record the in-workspace copy so revoking one folder deletes only
+  // that copy and leaves the other authorized folders intact.
+  assert.match(app, /withLinkedFolderCopy\(workspace, sourcePath, relativePath\)/)
+  assert.match(quick, /withLinkedFolderCopy\(workspace, sourcePath, relativePath\)/)
+  assert.match(storage, /linkedFolderCopies/)
+  for (const locale of [zh, en]) {
+    assert.match(locale, /"unlinkFolder"/)
+    assert.match(locale, /"folderUnlinked"/)
+  }
+  // Both locales spell out that the agent stays inside the authorized folders.
+  for (const locale of [zh, en]) {
+    assert.match(locale, /"authorizedFolders"/)
+    assert.match(locale, /"authorizationNote"/)
+  }
+  // No unique-folder conflict blocks a second session from using the same path.
+  assert.doesNotMatch(app, /folderConflict/)
+  assert.doesNotMatch(quick, /folderConflict/)
 })

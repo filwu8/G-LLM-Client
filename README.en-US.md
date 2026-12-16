@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-Current code version: [V2.0.36](docs/releases/v2.0.36.md)
+Current code version: [V2.0.37](docs/releases/v2.0.37.md)
 
 Current public Microsoft Store version: [V2.0.36](https://apps.microsoft.com/detail/9MVD547V4ZN9), released on 2026-12-08. Latest GitHub stable release: [V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23), released on 2026-10-09.
 
@@ -23,6 +23,14 @@ Local file tools can generate, modify, and compress files in a conversation. Lig
 | Dark theme | Light theme |
 | --- | --- |
 | ![PDF compression task in the dark theme](./docs/images/gllm-dark-file-tools.png) | ![PDF compression task in the light theme](./docs/images/gllm-light-file-tools.png) |
+
+## V2.0.37 Workspace Grants, Unattended Runs and Model Autonomy
+
+- Folder grants are now bound to an assistant or conversation: multiple authorised directories, drag-and-drop folder import from File Explorer, and per-folder unlink from the workspace panel. Full access is quiet by default instead of raising repeated dialogs.
+- Space settings no longer bind external directories by hand; data lives in one managed directory, shown in the UI with a button to open it. Deleting a space requires typing its name to confirm.
+- Controlled `git clone` is available: only https/ssh URLs and empty targets inside the workspace are accepted; inline credentials, local paths and non-empty targets are rejected. Host mode keeps the local PATH so git and similar tools work.
+- Unattended phase 1: redacted resume snapshots, automatic continuation after a restart, system notifications at key points, and a run-history panel in settings.
+- Model autonomy: provider failures and stalled steps now inject a "change route" instruction and continue on their own (at most twice per blocker) instead of opening a dialog. When the question budget is exhausted the instruction is fed back to the model instead of ending the run. Stall, failure, self-check and per-turn tool-call limits were relaxed accordingly.
 
 ## V2.0.36 Retry Routing and Task Progress
 

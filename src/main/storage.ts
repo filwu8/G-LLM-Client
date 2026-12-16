@@ -66,7 +66,7 @@ import type {
   WorkspaceAgentResult,
   WorkspaceCapabilityDefaults
 } from '../shared/types'
-import { resolveWorkspaceFolder, withNewWorkspaceCapabilities } from '../shared/workspaceDefaults.ts'
+import { mergeLinkedFolders, resolveWorkspaceFolder, withNewWorkspaceCapabilities } from '../shared/workspaceDefaults.ts'
 import {
   GOLD_THEME_REVIEW_REQUEST_COUNT,
   evaluateGoldThemeEligibility
@@ -1267,6 +1267,19 @@ function sanitizeConversation(conversation: Conversation, fallbackProjectId = ge
           projectId: conversation.workspace.projectId === conversation.projectId ? conversation.workspace.projectId : undefined,
           kind: isPathInside(conversation.workspace.rootPath, join(activeDataRoot, 'agent-workspaces')) ? 'managed' as const : 'external' as const,
           displayName: conversation.workspace.displayName?.trim() || basename(conversation.workspace.rootPath),
+          linkedFolders: Array.isArray(conversation.workspace.linkedFolders)
+            ? mergeLinkedFolders(conversation.workspace.linkedFolders, undefined)
+            : undefined,
+          linkedFolderCopies: (() => {
+            const copies = conversation.workspace.linkedFolderCopies
+            if (!copies || typeof copies !== 'object') return undefined
+            const wsRoot = conversation.workspace.rootPath
+            return Object.fromEntries(
+              Object.entries(copies).filter(([, value]) =>
+                typeof value === 'string' && isPathInside(wsRoot, resolve(wsRoot, value))
+              )
+            )
+          })(),
           permission: conversation.workspace.permission === 'read' ? 'read' as const : 'read-write' as const,
           approvalMode: ['ask', 'auto', 'full'].includes(conversation.workspace.approvalMode ?? '')
             ? conversation.workspace.approvalMode

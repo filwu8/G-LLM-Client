@@ -19,6 +19,7 @@ import {
   net,
   nativeImage,
   nativeTheme,
+  Notification,
   powerSaveBlocker,
   protocol,
   screen,
@@ -85,6 +86,8 @@ import {
 import { ActiveResponseRegistry } from './activeResponse'
 import { AgentRunLedger } from './agentRunLedger'
 import { WorkspaceCheckpointStore, workspaceTaskId } from './workspaceCheckpoint'
+import { buildResumeSnapshot, loadResumeSnapshot, removeResumeSnapshot, rebuildRequestFromSnapshot, saveResumeSnapshot } from './workspaceResume'
+import { buildRunNotification, type RunNotificationStatus } from './runNotification'
 import { WorkspaceInteractionStore, persistInteractionAnswer } from './workspaceInteractions'
 import { interactionAnswerMessage, latestUserRequestMessage } from '../shared/interactionTranscript'
 import { WORKSPACE_ACTIVITY_HISTORY, WORKSPACE_ALREADY_RUNNING } from '../shared/goalMode'
@@ -484,9 +487,54 @@ function getAgentRunLedger(): AgentRunLedger {
   return agentRunLedger
 }
 
+/**
+ * Find workspace tasks interrupted by a restart that are safe to auto-resume.
+ * A task qualifies only when its credential-free snapshot still rebuilds (the
+ * provider/assistant still exist) and it was running unattended (approvalMode
+ * full). Interactive modes stay manual so no approval prompt is ever orphaned.
+ */
+function findAutoResumableConversations(): string[] {
+  const interrupted = getAgentRunLedger().list(100).filter((run) => run.status === 'interrupted')
+  const dataRoot = getDataLocationInfo().activePath
+  const providers = getProviders()
+  const assistants = getAssistants()
+  const skills = getSkills()
+  const tools = getTools()
+  const settings = getSettings()
+  const ids = new Set<string>()
+  for (const run of interrupted) {
+    if (run.kind !== 'workspace' || activeResponses.activeConversationIds.includes(run.conversationId)) continue
+    const snapshot = loadResumeSnapshot(dataRoot, run.conversationId)
+    if (!snapshot) continue
+    // A snapshot whose workspace needs interactive approval is not unattended-safe.
+    if (snapshot.workspace.approvalMode !== 'full' && resolveAgentPermissionMode(run.conversationId, snapshot.workspace) !== 'full') continue
+    const rebuilt = rebuildRequestFromSnapshot(snapshot, { providers, assistants, skills, tools, settings })
+    if (!rebuilt) continue
+    ids.add(run.conversationId)
+  }
+  return [...ids]
+}
+
 function removeWorkspaceCheckpoint(conversationId: string, taskId?: string): void {
   try { new WorkspaceCheckpointStore(getDataLocationInfo().activePath, conversationId).remove(taskId) }
   catch (error) { writeMainLog('Could not remove a workspace checkpoint', error) }
+}
+
+function notifyRunOutcome(kind: RunNotificationStatus, language: import('../shared/types.ts').AppSettings['language'], detail?: string, changedFiles = 0): void {
+  if (!Notification.isSupported()) return
+  try {
+    const base = 'main.workspace.notify.'
+    const text = {
+      title: mainT(base + 'title', language),
+      succeeded: mainT(base + 'succeeded', language),
+      failed: mainT(base + 'failed', language),
+      waiting: mainT(base + 'waiting', language)
+    }
+    const notification = buildRunNotification(kind, text, detail, changedFiles)
+    new Notification({ title: notification.title, body: notification.body, silent: false }).show()
+  } catch (error) {
+    writeMainLog('Could not show task notification', error)
+  }
 }
 
 function writeMainLog(message: string, error?: unknown): void {
@@ -1774,6 +1822,17 @@ app.whenReady().then(() => {
     writeMainLog(`Recovered ${interruptedRuns.length} interrupted agent run(s) from the previous app session.`)
   }
 
+  // Unattended tasks: re-launch full-mode workspace tasks that were interrupted
+  // by a restart. The renderer rebuilds the request from the saved conversation;
+  // the snapshot above only gates which conversations are safe to resume.
+  const autoResumeIds = findAutoResumableConversations()
+  if (autoResumeIds.length > 0) {
+    writeMainLog(`Auto-resuming ${autoResumeIds.length} interrupted workspace task(s): ${autoResumeIds.join(', ')}`)
+    for (const window of [mainWindow, quickWindow]) {
+      if (window && !window.isDestroyed() && !window.webContents.isCrashed()) window.webContents.send('workspace-agent:auto-resume', autoResumeIds)
+    }
+  }
+
   if (startupDeepLinkResult.kind === 'invalid') {
     writeMainLog('Rejected invalid G-LLM deep link from startup arguments.')
   }
@@ -2262,6 +2321,10 @@ app.whenReady().then(() => {
     return root
   })
   ipcMain.handle('workspace:ensure-conversation', (_event, conversationId: string, projectId?: string) => ensureConversationWorkspace(conversationId, projectId))
+  ipcMain.handle('workspace:describe-dropped-path', async (_event, path: string) => {
+    const { describeDroppedPath } = await import('./droppedPaths')
+    return describeDroppedPath(path)
+  })
   ipcMain.handle('workspace:list-files', async (_event, root: string, path: string) => {
     const { listWorkspaceFiles } = await import('./workspaceFiles')
     return listWorkspaceFiles(resolveCurrentDataPath(root), path)
@@ -2269,6 +2332,10 @@ app.whenReady().then(() => {
   ipcMain.handle('workspace:import-folder', async (_event, root: string, source: string) => {
     const { importWorkspaceFolder } = await import('./workspaceFolderImport')
     return importWorkspaceFolder(resolveCurrentDataPath(root), source)
+  })
+  ipcMain.handle('workspace:unlink-folder', async (_event, root: string, sourcePath: string, relativePath?: string) => {
+    const { unlinkLinkedFolder } = await import('./workspaceFolderUnlink')
+    await unlinkLinkedFolder(resolveCurrentDataPath(root), sourcePath, relativePath)
   })
   ipcMain.handle('workspace:attach-file', async (_event, root: string, path: string) => {
     const { prepareWorkspaceFileAttachment } = await import('./attachments')
@@ -2398,6 +2465,11 @@ app.whenReady().then(() => {
         webSearchMode: request.webSearchMode ?? 'legacy'
       }
     })
+    // Persist a credential-free resume snapshot so the task can be rebuilt after a restart.
+    try {
+      const origin = latestUserRequestMessage(request.messages)
+      if (origin) saveResumeSnapshot(getDataLocationInfo().activePath, buildResumeSnapshot(request, workspaceTaskId(origin.id, request.goalId)))
+    } catch (error) { writeMainLog('Could not save workspace resume snapshot', error) }
     const active = registerActiveResponse('workspace', request.conversationId)
     const snapshot: WorkspaceRunSnapshot = { conversationId: request.conversationId, startedAt: requestStartedAt, activities: [], changedFiles: [] }
     activeWorkspaceRuns.set(request.conversationId, snapshot)
@@ -2651,6 +2723,7 @@ app.whenReady().then(() => {
       if (result.plan.status === 'succeeded') {
         const userMessage = latestUserRequestMessage(request.messages)
         if (userMessage) removeWorkspaceCheckpoint(saved.id, workspaceTaskId(userMessage.id, request.goalId))
+        try { removeResumeSnapshot(getDataLocationInfo().activePath, saved.id) } catch (error) { writeMainLog('Could not remove workspace resume snapshot', error) }
         writeMainLog(
           `Workspace request completed: conversation=${request.conversationId}, durationMs=${durationMs}, changedFiles=${result.changedFiles.length}.`
         )
@@ -2659,6 +2732,7 @@ app.whenReady().then(() => {
           changedFiles: result.changedFiles.length,
           savedCharacters: result.contextSavings?.savedCharacters ?? 0
         })
+        notifyRunOutcome('succeeded', request.settings.language, undefined, result.changedFiles.length)
       } else {
         const reason = result.plan.verification || 'Workspace goal did not pass completion verification'
         writeMainLog(
@@ -2670,6 +2744,7 @@ app.whenReady().then(() => {
           errorCategory: 'goal_incomplete',
           error: reason
         })
+        notifyRunOutcome(result.plan.status === 'waiting' ? 'waiting' : 'failed', request.settings.language, reason, result.changedFiles.length)
       }
       return saved
     } catch (error) {
@@ -2696,6 +2771,7 @@ app.whenReady().then(() => {
         errorCategory: getErrorCategory(error),
         error: message
       })
+      notifyRunOutcome('failed', request.settings.language, message)
       throw error
     } finally {
       activeWorkspaceRuns.delete(request.conversationId)
@@ -2743,6 +2819,7 @@ app.whenReady().then(() => {
     const error = await shell.openPath(directoryPath)
     if (error) throw new Error(error)
   })
+  ipcMain.handle('agent:get-runs', () => getAgentRunLedger().snapshot())
   ipcMain.handle('workspace:remove-checkpoint', (_, conversationId: string) => {
     removeWorkspaceCheckpoint(conversationId)
   })

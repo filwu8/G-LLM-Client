@@ -85,9 +85,9 @@ import { WorkspaceInteractionDialog } from './WorkspaceInteractionDialog'
 import { GllmAccountPanel, isManagedGllmProvider } from './GllmAccountPanel'
 import { DesktopAccessSetupDialog, type WorkspaceAgentSettings } from './WorkspaceAgentSettings'
 import { goalTaskForWorkspaceRetry, hasUnfinishedWorkspaceTask, relocateWorkspaceLocation, shouldRegenerateWithWorkspace, usesWorkspaceAgent } from '@shared/workspaceRouting'
-import { resolveWorkspaceFolder, withNewWorkspaceCapabilities } from '@shared/workspaceDefaults'
+import { mergeLinkedFolders, resolveWorkspaceFolder, unlinkFolder, withLinkedFolderCopy, withNewWorkspaceCapabilities, workspaceGrantSubject } from '@shared/workspaceDefaults'
 import { canEditTranscriptMessage, interactionAnswerMessage, isInteractionAnswerMessageId, messagesForRegeneration } from '@shared/interactionTranscript'
-import { droppedFileInputs } from './droppedFiles'
+import { classifyDroppedFiles, droppedFileInputs, droppedFilesFromTransfer, transferHasFiles } from './droppedFiles'
 import { WebSearchModePicker } from './WebSearchModePicker'
 import { WebSearchActivityCard } from './WebSearchActivityCard'
 import { DEFAULT_ASSISTANTS, getAssistantById } from '@shared/assistants'
@@ -376,6 +376,8 @@ export default function QuickChat() {
   const [pendingQuoteRefs, setPendingQuoteRefs] = useState<KnowledgeReference[]>([])
   const [pendingAttachments, setPendingAttachments] = useState<PreparedAttachment[]>([])
   const [isPickingAttachment, setIsPickingAttachment] = useState(false)
+  const [isDragOver, setIsDragOver] = useState(false)
+  const dragDepthRef = useRef(0)
   const [draftWorkspace, setDraftWorkspace] = useState<ConversationWorkspace | undefined>()
   const preparingWorkspaceRef = useRef(false)
   const [pendingWorkspaceRoot, setPendingWorkspaceRoot] = useState<string | null>(null)
@@ -1007,6 +1009,51 @@ export default function QuickChat() {
     if (!workspace.browserAccess) await window.gllm.closeAgentBrowser(saved.id)
   }
 
+  function quickDropErrorText(error: unknown): string {
+    const message = error instanceof Error ? error.message : String(error)
+    if (/could not be found at the time an operation was processed/i.test(message)) {
+      return t('workspaceFiles.dropUnreadable')
+    }
+    return message
+  }
+
+  async function importQuickDroppedFolders(sources: string[]) {
+    if (!sources.length) return
+    const base = conversation ?? createQuickConversation(assistant, t('workspaceFiles.title'), activeProjectId || undefined)
+    const baseWorkspace = currentWorkspace ?? await window.gllm.ensureConversationWorkspace(base.id, base.projectId)
+    if (baseWorkspace.permission !== 'read-write') throw new Error(t('workspaceFiles.readOnly'))
+    let totalFiles = 0
+    let totalSkipped = 0
+    const importedSources: string[] = []
+    const importedCopies: Array<[string, string]> = []
+    for (const source of sources) {
+      const result = await window.gllm.importWorkspaceFolder(baseWorkspace.rootPath, source)
+      totalFiles += result.fileCount
+      totalSkipped += result.skippedCount
+      if (result.sourcePath) {
+        importedSources.push(result.sourcePath)
+        importedCopies.push([result.sourcePath, result.relativePath])
+      }
+    }
+    let workspace: ConversationWorkspace = {
+      ...baseWorkspace,
+      linkedFolders: mergeLinkedFolders(baseWorkspace.linkedFolders, importedSources)
+    }
+    for (const [sourcePath, relativePath] of importedCopies) workspace = withLinkedFolderCopy(workspace, sourcePath, relativePath)
+    if (!conversation) setDraftWorkspace(workspace)
+    else await saveDesktopWorkspace(workspace)
+    const subject = workspaceGrantSubject(workspace, assistant)
+    const who = subject.kind === 'assistant'
+      ? t('workspaceFiles.grantAssistant', { name: subject.name })
+      : t('workspaceFiles.grantConversation')
+    setStatus(t('workspaceFiles.folderAuthorized', {
+      who,
+      path: workspace.rootPath,
+      count: totalFiles,
+      skipped: totalSkipped
+    }))
+  }
+
   async function changeQuickWorkspaceApproval(approvalMode: NonNullable<ConversationWorkspace['approvalMode']>, agentSettings?: WorkspaceAgentSettings) {
     if (!currentWorkspace) return
     const workspace = { ...currentWorkspace, ...agentSettings, approvalMode, lastVerifiedAt: Date.now() }
@@ -1040,6 +1087,22 @@ export default function QuickChat() {
     } catch {
       /* The acknowledgement is a convenience flag; a failure must not block the switch. */
     }
+  }
+
+  async function unlinkSingleQuickFolder(sourcePath: string) {
+    if (!currentWorkspace) return
+    const { workspace: next, copyRelativePath } = unlinkFolder(currentWorkspace, sourcePath)
+    if (copyRelativePath) {
+      try {
+        await window.gllm.unlinkWorkspaceFolder(currentWorkspace.rootPath, sourcePath, copyRelativePath)
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : t('workspaceFiles.unlinkFailed'))
+        return
+      }
+    }
+    if (!conversation) setDraftWorkspace(next)
+    else await saveDesktopWorkspace(next)
+    setStatus(t('workspaceFiles.folderUnlinked', { path: sourcePath }))
   }
 
   async function unbindQuickWorkspace() {
@@ -1086,21 +1149,6 @@ export default function QuickChat() {
       setStatus(missingProviderMessage)
       return
     }
-    const normalizePath = (path: string) => {
-      const normalized = path.replace(/[\\/]+$/, '').replace(/\\/g, '/')
-      return window.gllm.platform === 'linux' ? normalized : normalized.toLocaleLowerCase()
-    }
-    const conflict = conversations.find((item) =>
-      item.id !== conversation?.id &&
-      item.workspace?.permission === 'read-write' &&
-      normalizePath(item.workspace.rootPath) === normalizePath(value.rootPath)
-    )
-    if (conflict) {
-      setGoalSetupOpen(false)
-      setStatus(t('workspace.folderConflict', { conversation: conflict.title }))
-      return
-    }
-
     const now = Date.now()
     const workspace: ConversationWorkspace = {
       ...(currentWorkspace?.rootPath === value.rootPath ? currentWorkspace : {}),
@@ -2532,17 +2580,47 @@ export default function QuickChat() {
       )}
 
       <form
-        className="quick-composer"
-        onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy' } }}
+        className={`quick-composer${isDragOver ? ' is-drag-over' : ''}`}
+        onDragEnter={event => {
+          if (!transferHasFiles(event.dataTransfer)) return
+          event.preventDefault()
+          dragDepthRef.current += 1
+          setIsDragOver(true)
+        }}
+        onDragOver={event => {
+          if (!transferHasFiles(event.dataTransfer)) return
+          event.preventDefault()
+          event.dataTransfer.dropEffect = isStreaming ? 'none' : 'copy'
+          if (!isDragOver) setIsDragOver(true)
+        }}
+        onDragLeave={event => {
+          if (!transferHasFiles(event.dataTransfer)) return
+          dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+          if (dragDepthRef.current === 0) setIsDragOver(false)
+        }}
         onDrop={event => {
-          const files = Array.from(event.dataTransfer.files)
+          const files = droppedFilesFromTransfer(event.dataTransfer)
+          dragDepthRef.current = 0
+          setIsDragOver(false)
           if (!files.length) return
           event.preventDefault(); event.stopPropagation()
           if (isPickingAttachment || isStreaming) return
           setIsPickingAttachment(true)
-          void droppedFileInputs(files).then(inputs => window.gllm.preparePastedAttachments(inputs))
-            .then(attachments => setPendingAttachments(current => [...current, ...attachments].slice(0, 8)))
-            .catch(error => setStatus(String(error.message ?? error)))
+          void (async () => {
+            const entries = await classifyDroppedFiles(files)
+            const folders = entries.filter((entry): entry is { kind: 'directory'; path: string; name: string } => entry.kind === 'directory')
+            const regularFiles = entries.filter((entry): entry is { kind: 'file'; file: File } => entry.kind === 'file').map(entry => entry.file)
+            const rejected = entries.filter(entry => entry.kind === 'unsupported').length
+            if (folders.length) await importQuickDroppedFolders(folders.map(folder => folder.path))
+            if (regularFiles.length) {
+              const inputs = await droppedFileInputs(regularFiles)
+              const attachments = await window.gllm.preparePastedAttachments(inputs)
+              setPendingAttachments(current => [...current, ...attachments].slice(0, 8))
+              setStatus(t('workspaceFiles.imported', { count: attachments.length }))
+            }
+            if (rejected) setStatus(t('workspaceFiles.dropRejected', { count: rejected }))
+          })()
+            .catch(error => setStatus(quickDropErrorText(error)))
             .finally(() => setIsPickingAttachment(false))
         }}
         onSubmit={(event) => {
@@ -2608,6 +2686,7 @@ export default function QuickChat() {
             onAgentSettingsChange={(settings) => changeQuickWorkspaceApproval(currentWorkspace.approvalMode ?? 'ask', settings)}
             running={isStreaming}
             onUnbind={() => void unbindQuickWorkspace()}
+            onUnlinkFolder={sourcePath => void unlinkSingleQuickFolder(sourcePath)}
           />
         )}
         {pendingQuoteRefs.length > 0 && (

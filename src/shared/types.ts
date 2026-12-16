@@ -90,6 +90,16 @@ export interface WorkspaceFolderImportResult {
   relativePath: string
   fileCount: number
   skippedCount: number
+  /** Original absolute folder path the user selected; used for the linked-folders list. */
+  sourcePath: string
+}
+
+export type DroppedPathKind = 'file' | 'directory' | 'symlink' | 'missing' | 'other'
+
+export interface DroppedPathInfo {
+  kind: DroppedPathKind
+  name: string
+  size: number
 }
 
 export interface ImageSaveRequest {
@@ -762,6 +772,10 @@ export interface ConversationWorkspace {
   kind?: 'managed' | 'external'
   rootPath: string
   displayName: string
+  /** Original folders the user linked to this conversation, shown in the workspace panel. */
+  linkedFolders?: string[]
+  /** Maps a canonical linked-folder source path to its copy inside the workspace, so a single link can be revoked precisely. */
+  linkedFolderCopies?: Record<string, string>
   permission: 'read' | 'read-write'
   approvalMode?: AgentPermissionMode
   executionMode?: 'sandbox' | 'host'

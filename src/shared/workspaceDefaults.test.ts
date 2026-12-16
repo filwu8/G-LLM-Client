@@ -15,9 +15,13 @@ import {
   capabilitiesForNewWorkspace,
   capabilitiesOf,
   EMPTY_WORKSPACE_CAPABILITIES,
+  mergeLinkedFolders,
   rememberCapabilities,
   resolveWorkspaceFolder,
-  withNewWorkspaceCapabilities
+  unlinkFolder,
+  withLinkedFolderCopy,
+  withNewWorkspaceCapabilities,
+  workspaceGrantSubject
 } from './workspaceDefaults.ts'
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
@@ -133,6 +137,70 @@ test('capability dialog has select-all/clear and settings expose the opt-in', as
   assert.match(dialog, /allWorkspaceCapabilities\(false\)/)
   assert.match(app, /rememberCapabilitiesTitle/)
   assert.match(app, /rememberCapabilities\(settings, workspace\)/)
+})
+
+test('an assistant default folder is attributed to the assistant in the access confirmation', () => {
+  const assistantWorkspace = workspace({ rootPath: '/assistant-default', kind: 'external' })
+  const assistant = { name: 'Analyst', workspacePath: '/assistant-default' }
+
+  assert.deepEqual(
+    workspaceGrantSubject(assistantWorkspace, assistant),
+    { kind: 'assistant', name: 'Analyst' }
+  )
+})
+
+test('a conversation or managed workspace is attributed to the current conversation', () => {
+  const conversationWorkspace = workspace({ rootPath: '/conversation-folder', kind: 'external' })
+  const managedWorkspace = workspace({ rootPath: '/managed', kind: 'managed' })
+  const assistant = { name: 'Analyst', workspacePath: '/assistant-default' }
+
+  assert.deepEqual(workspaceGrantSubject(conversationWorkspace, assistant), { kind: 'conversation', name: '' })
+  assert.deepEqual(workspaceGrantSubject(managedWorkspace, assistant), { kind: 'conversation', name: '' })
+  assert.deepEqual(workspaceGrantSubject(undefined, assistant), { kind: 'conversation', name: '' })
+})
+
+test('mergeLinkedFolders adds new folders in front and keeps original paths', () => {
+  assert.deepEqual(
+    mergeLinkedFolders(['C:\\old\\a'], ['C:\\new\\b', 'C:\\new\\c']),
+    ['C:\\new\\b', 'C:\\new\\c', 'C:\\old\\a']
+  )
+})
+
+test('mergeLinkedFolders dedupes by canonical key and drops empty values', () => {
+  // trailing separator / slash direction / case differences must not create
+  // duplicates; the newest (incoming) path wins and stays at the front.
+  assert.deepEqual(
+    mergeLinkedFolders(['C:\\Data\\Proj'], ['c:/data/proj/', '', '   ', 'D:\\Work']),
+    ['c:/data/proj/', 'D:\\Work']
+  )
+})
+
+test('mergeLinkedFolders accepts a single string and caps the list', () => {
+  assert.deepEqual(mergeLinkedFolders(undefined, 'C:\\Only'), ['C:\\Only'])
+  const many = Array.from({ length: 150 }, (_, index) => `C:\\f${index}`)
+  assert.equal(mergeLinkedFolders(undefined, many).length, 100)
+})
+
+test('withLinkedFolderCopy records where an imported folder lives, using canonical keys', () => {
+  const first = withLinkedFolderCopy(workspace(), 'C:\\Data\\Proj', 'incoming/Proj')
+  const second = withLinkedFolderCopy(first, 'c:/data/proj/', 'incoming/Proj (1)')
+  assert.equal(second.linkedFolderCopies?.['c:/data/proj'], 'incoming/Proj (1)')
+  assert.equal(Object.keys(second.linkedFolderCopies ?? {}).length, 1)
+  // In-place references have no copy and must not add a mapping.
+  assert.equal(withLinkedFolderCopy(second, 'C:\\Other', ''), second)
+})
+
+test('unlinkFolder removes only the requested folder and its copy', () => {
+  const linked = withLinkedFolderCopy(
+    withLinkedFolderCopy(workspace({ linkedFolders: ['C:\\A', 'C:\\B'] }), 'C:\\A', 'incoming/A'),
+    'C:\\B', 'incoming/B'
+  )
+  const result = unlinkFolder(linked, 'c:/a/')
+  assert.deepEqual(result.workspace.linkedFolders, ['C:\\B'])
+  assert.equal(result.copyRelativePath, 'incoming/A')
+  assert.deepEqual(result.workspace.linkedFolderCopies, { 'c:/b': 'incoming/B' })
+  // Removing a folder that is not linked is a no-op for the rest.
+  assert.deepEqual(unlinkFolder(result.workspace, 'C:\\Missing').workspace.linkedFolders, ['C:\\B'])
 })
 
 test('the shared defaults are registered in the test suite', async () => {

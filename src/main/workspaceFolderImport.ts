@@ -29,7 +29,8 @@ export async function importWorkspaceFolder(root: string, source: string): Promi
   if (isInside(canonicalRoot, canonicalSource)) {
     const diff = relative(canonicalRoot, canonicalSource).split(sep).join('/')
     assertWorkspacePathAllowed(diff)
-    return { relativePath: diff, fileCount: 0, skippedCount: 0 }
+    // Already inside the workspace: this is not a new external folder link.
+    return { relativePath: diff, fileCount: 0, skippedCount: 0, sourcePath: '' }
   }
 
   const name = basename(canonicalSource)
@@ -92,6 +93,7 @@ export async function importWorkspaceFolder(root: string, source: string): Promi
   return {
     relativePath: relative(canonicalRoot, target).split(sep).join('/'),
     fileCount,
-    skippedCount
+    skippedCount,
+    sourcePath: canonicalSource
   }
 }

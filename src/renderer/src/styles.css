@@ -4087,28 +4087,109 @@ img.space-logo {
   color: var(--danger-color, #d64545);
 }
 
-.space-delete-confirm {
-  margin-top: 10px;
-  padding: 10px 12px;
+.space-delete-backdrop {
+  z-index: 110;
+}
+
+.space-delete-modal {
+  display: flex;
+  width: min(430px, calc(100vw - 48px));
+  flex-direction: column;
+  gap: 14px;
+  border: 1px solid var(--danger-color, #d64545);
+  border-radius: 10px;
+  background: hsl(var(--card));
+  box-shadow: 0 24px 70px hsl(var(--shadow-color) / 0.3);
+  padding: 16px 18px;
+}
+
+.space-delete-modal header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.space-delete-modal header p {
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+  margin: 0;
+}
+
+.space-delete-modal header h2 {
+  font-size: 18px;
+  line-height: 1.2;
+  margin: 3px 0 0;
+}
+
+.space-delete-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   border: 1px solid var(--danger-color, #d64545);
   border-radius: 8px;
   background: var(--danger-surface, rgba(214, 69, 69, 0.08));
+  padding: 12px;
 }
 
-.space-delete-confirm p {
-  margin: 0 0 8px;
+.space-delete-modal-body strong {
+  color: var(--danger-color, #d64545);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.space-delete-modal-body p {
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 0;
+}
+
+.space-delete-input {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.space-delete-input span {
+  color: hsl(var(--muted-foreground));
   font-size: 12px;
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
-.space-delete-confirm > div {
+.space-delete-input input {
+  width: 100%;
+  height: 32px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 6px;
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.space-delete-input input:focus {
+  outline: none;
+  border-color: var(--danger-color, #d64545);
+}
+
+.space-delete-modal-actions {
   display: flex;
+  justify-content: flex-end;
   gap: 8px;
 }
 
-.space-delete-confirm .danger {
-  color: var(--danger-color, #d64545);
+.space-delete-modal .danger {
+  color: #fff;
+  background: var(--danger-color, #d64545);
   border-color: var(--danger-color, #d64545);
+}
+
+.space-delete-modal .danger:disabled {
+  opacity: 0.6;
 }
 
 .space-active-badge {
@@ -6776,6 +6857,17 @@ img.space-logo {
   overflow-y: auto;
   padding-right: 2px;
 }
+.agent-runs-panel h3 { margin: 16px 0 10px; font-size: 14px; font-weight: 500; }
+.agent-runs-list { display: flex; flex-direction: column; gap: 6px; }
+.agent-run-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 11px; border: 1px solid hsl(var(--border)); border-radius: 8px; min-width: 0; }
+.agent-run-status { flex: none; font-size: 12px; font-weight: 500; min-width: 76px; }
+.agent-run-status.succeeded { color: hsl(var(--status-success, var(--primary))); }
+.agent-run-status.failed { color: hsl(var(--status-danger, var(--destructive))); }
+.agent-run-status.interrupted { color: hsl(var(--muted-foreground)); }
+.agent-run-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.agent-run-main strong { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-run-main small { font-size: 11px; color: hsl(var(--muted-foreground)); }
+.agent-run-error { flex: 0 1 40%; font-size: 11px; color: hsl(var(--muted-foreground)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .personalization-settings-panel,
 .analytics-settings-panel,
@@ -10010,6 +10102,11 @@ img.space-logo {
 .space-workspace-field > div { display: flex; gap: 8px; flex-wrap: wrap; }
 .space-workspace-field button { display: inline-flex; align-items: center; gap: 6px; }
 
+.space-data-directory { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.space-data-directory > span { flex: none; color: hsl(var(--muted-foreground)); font-size: 12px; }
+.space-data-directory > strong { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.space-data-directory > button { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+
 .workspace-bar { margin: 0 0 9px; border: 1px solid hsl(var(--border)); border-radius: 10px; background: hsl(var(--muted) / .38); overflow: hidden; }
 .workspace-bar-head { display: flex; min-width: 0; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 5px 9px; }
 .workspace-bar-location { display: flex; min-width: 0; max-width: 100%; align-items: center; gap: 7px; }
@@ -11066,6 +11163,34 @@ img.space-logo {
 .workspace-files-entry button > svg:last-child { flex: 0 0 auto; margin-inline-start: 3px; opacity: .45; }
 .workspace-files-empty, .workspace-files-hint { margin: 4px 9px 6px; font-size: 11px; opacity: .62; }
 .workspace-files-error { margin: 4px 9px 6px; font-size: 11px; color: hsl(var(--destructive)); opacity: 1; }
+/* Authorized folders: the single, clear statement of which directories the
+   agent may read and write for this conversation. Full paths stay visible. */
+.workspace-authorized { margin: 4px 7px 6px; padding: 6px 8px; border: 1px solid hsl(var(--border) / .8); border-radius: 7px; background: hsl(var(--muted) / .22); }
+.workspace-authorized-heading { display: flex; min-width: 0; align-items: center; gap: 6px; }
+.workspace-authorized-heading > svg { flex: 0 0 auto; color: hsl(var(--primary)); }
+.workspace-authorized-heading strong { font-size: 11.5px; font-weight: 600; }
+.workspace-authorized-heading small { margin-inline-start: auto; font-size: 10px; opacity: .6; }
+.workspace-authorized .workspace-files-hint { margin: 3px 0 5px; }
+.workspace-authorized-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.workspace-authorized-list li { display: flex; min-width: 0; align-items: center; gap: 6px; padding: 3px 5px; border-radius: 5px; background: hsl(var(--card) / .7); }
+.workspace-authorized-list li > svg { flex: 0 0 auto; opacity: .7; }
+.workspace-authorized-list li span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; direction: ltr; text-align: left; }
+.workspace-authorized-remove { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; margin-inline-start: auto; padding: 2px; border: 0; border-radius: 4px; background: transparent; color: hsl(var(--muted-foreground)); cursor: pointer; }
+.workspace-authorized-remove:hover:not(:disabled) { color: hsl(var(--destructive)); background: hsl(var(--destructive) / .1); }
+.workspace-authorized-remove:disabled { opacity: .5; cursor: default; }
+.workspace-files-controls { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 5px 9px; }
+.workspace-files-controls button { display: inline-flex; min-width: 0; align-items: center; gap: 5px; padding: 2px 2px; border: 0; background: transparent; color: hsl(var(--muted-foreground)); cursor: pointer; font-size: 11px; line-height: 1.4; }
+.workspace-files-controls button svg { flex: 0 0 auto; }
+.workspace-files-controls button:disabled { opacity: .5; cursor: default; }
+.workspace-files-controls button:hover:not(:disabled) { color: hsl(var(--primary)); }
+.workspace-files-controls > button.workspace-unbind-button { margin-inline-start: auto; }
+.workspace-files-controls .workspace-capabilities > small { font-size: 10px; }
+/* Drag-over feedback: the whole drop target and the file panel both light up
+   so it is obvious that releasing will import the folder. */
+.chat-panel.is-drag-over { outline: 2px dashed hsl(var(--primary)); outline-offset: -3px; border-radius: 10px; background: hsl(var(--primary) / .06); }
+.workspace-files-panel.is-drag-over { border-color: hsl(var(--primary)); background: hsl(var(--primary) / .1); }
+.workspace-files-drop-active { margin: 4px 9px 6px; padding: 5px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 600; color: hsl(var(--primary)); background: hsl(var(--primary) / .12); text-align: center; }
+.quick-composer.is-drag-over { outline: 2px dashed hsl(var(--primary)); outline-offset: -2px; background: hsl(var(--primary) / .06); }
 .workspace-files-parent { margin: 0 8px 4px; border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 11px; opacity: .8; }
 .tool-center-modal.tool-center-embedded { width: 100%; max-width: none; max-height: none; box-shadow: none; border: 0; background: transparent; }
 @media(max-width: 700px) { .workspace-files-heading > button > span, .workspace-files-title span { display: none; } .workspace-files-panel { margin: 6px 0 0; } }
