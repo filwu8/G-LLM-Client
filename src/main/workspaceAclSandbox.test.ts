@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { resolve } from 'node:path'
+import { resolve, sep } from 'node:path'
 import {
   ACL_MODE,
   ACL_RUNNER_FAILURE_EXIT,
@@ -14,6 +14,7 @@ import {
   aclInsideWorkspace,
   aclLaunchArgs,
   aclNodeExecutable,
+  aclRuntimeCandidates,
   aclRunnerArgs,
   aclRunnerFailed,
   parseAclRunnerFailure,
@@ -71,7 +72,17 @@ test('node discovery prefers runtime binary then PATH, ignoring empty entries', 
   const found = aclNodeExecutable(`${process.cwd()}${delimiterForTest()}${''}`)
   // Whatever the host has, the result must be a path to the platform's node name or absent.
   if (found) assert.ok(found.endsWith(name), `${found} must end with ${name}`)
-  assert.equal(aclNodeExecutable(''), undefined)
+  // With an empty PATH the only legitimate answer is the runtime's own binary,
+  // which exists on CI/packaged builds but not on every dev machine. Asserting
+  // `undefined` here would be environment-dependent and failed all three CI
+  // platforms. What must never happen is finding a host PATH binary anyway.
+  const runtimeOnly = aclNodeExecutable('')
+  if (runtimeOnly) {
+    assert.ok(
+      aclRuntimeCandidates().some(dir => runtimeOnly.startsWith(resolve(dir) + sep)),
+      `${runtimeOnly} must come from the prepared runtime, not from PATH`
+    )
+  }
 })
 
 function delimiterForTest(): string {
