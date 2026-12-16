@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-当前代码版本：[V2.0.37](docs/releases/v2.0.37.md)
+当前代码版本：[V2.0.38](docs/releases/v2.0.38.md)
 
 Microsoft Store 当前公开版：[V2.0.36](https://apps.microsoft.com/detail/9MVD547V4ZN9)，发布于 2026-12-08。最近 GitHub 稳定发布：[V2.0.37](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.37)，发布于 2026-12-16。
 
@@ -23,6 +23,12 @@ Microsoft Store 当前公开版：[V2.0.36](https://apps.microsoft.com/detail/9M
 | 暗色主题 | 亮色主题 |
 | --- | --- |
 | ![暗色主题中的 PDF 压缩任务](./docs/images/gllm-dark-file-tools.png) | ![亮色主题中的 PDF 压缩任务](./docs/images/gllm-light-file-tools.png) |
+
+## V2.0.38 Codex 级 Windows 沙箱底座
+
+- Windows 工作区沙箱从裸 AppContainer 换成写入受限令牌 + ACL：内置 Agent 与 Harness 委派引擎走同一条 OS 强制的写入边界，工作区外写入由系统拒绝。
+- 沙箱启动失败会明确阻断并给出原因，不会静默退回本机执行。诊断与界面文案如实区分能力：Windows 后端强制写隔离，沿用调用者的读取权限，且不声称网络隔离。
+- 补齐 CI 运行时准备、超时进程清理和跨平台回归断言，避免旧后端在部分 Windows 版本上起不来却被误报成用户命令失败。
 
 ## V2.0.37 工作区授权体验、无人值守与释放模型能力
 
