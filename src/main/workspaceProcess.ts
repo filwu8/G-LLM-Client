@@ -39,16 +39,39 @@ export function runWorkspaceProcess(options: WorkspaceProcessOptions): Promise<{
     let bytes = 0
     let failure: Error | undefined
     let finished = false
+    let cleanupTimer: ReturnType<typeof setTimeout> | undefined
     const killTree = () => {
       if (!child.pid) return
       if (process.platform === 'win32') {
         const killer = spawn(resolve(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
         killer.on('error', () => child.kill('SIGKILL'))
+        killer.unref?.() // fire-and-forget; must not hold the event loop open
       } else {
         try { process.kill(-child.pid, 'SIGKILL') } catch { /* process group already exited */ }
       }
     }
-    const stop = (error: Error) => { failure ??= error; killTree() }
+    const stop = (error: Error) => {
+      failure ??= error
+      killTree()
+      // A killed privileged/descendant process can keep the inherited stdio pipe
+      // open, so 'close' may never fire and the promise would hang. Force a settle
+      // and release the handles shortly after killing. Normal exits clear this.
+      if (cleanupTimer === undefined) {
+        cleanupTimer = setTimeout(() => {
+          for (const stream of [child.stdout, child.stderr]) {
+            if (!stream) continue
+            // Child stdio pipes are sockets at runtime, but the ChildProcess type
+            // exposes them only as Readable, which has no unref in its declaration.
+            try { (stream as unknown as { unref?: () => void }).unref?.() } catch { /* already closed */ }
+            try { stream.destroy() } catch { /* already closed */ }
+          }
+          try { child.kill('SIGKILL') } catch { /* already gone */ }
+          try { child.unref?.() } catch { /* already gone */ }
+          finish(undefined, -1)
+        }, 2000)
+        cleanupTimer.unref?.()
+      }
+    }
     const abort = () => stop(new DOMException('Execution cancelled', 'AbortError'))
     const timer = setTimeout(() => stop(new Error('Execution timed out')), options.timeoutMs ?? 120_000)
     const collect = (stream: 'stdout' | 'stderr', chunks: Buffer[], chunk: Buffer) => {
@@ -67,6 +90,7 @@ export function runWorkspaceProcess(options: WorkspaceProcessOptions): Promise<{
       if (finished) return
       finished = true
       clearTimeout(timer)
+      if (cleanupTimer !== undefined) clearTimeout(cleanupTimer)
       options.signal?.removeEventListener('abort', abort)
       if (error || failure) reject(error ?? failure)
       else resolvePromise({ stdout: Buffer.concat(stdout).toString('utf8'), stderr: Buffer.concat(stderr).toString('utf8'), exitCode })

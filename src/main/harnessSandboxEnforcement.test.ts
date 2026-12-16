@@ -29,7 +29,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { inspectHarnessRuntime } from './workspaceHarness.ts'
+import { aclNodeExecutable, aclRunnerPath } from './workspaceAclSandbox.ts'
 
 const enabled = process.env.GLLM_SANDBOX_PROBE === '1'
 const skip = !enabled
@@ -38,24 +38,11 @@ const skip = !enabled
     ? 'the windows-acl runner only exists on Windows; other platforms use bwrap or Seatbelt'
     : false
 
-function runnerPath(): string | undefined {
-  const runtime = inspectHarnessRuntime()
-  if (!runtime.available || !runtime.runtimeDir) return undefined
-  // Both separators: the runtime dir is reported with the host's own, and the
-  // path is assembled here rather than resolved through package exports so the
-  // check works without importing the dsh package graph.
-  for (const sep of ['/', '\\']) {
-    const candidate = join(runtime.runtimeDir, 'node_modules', '@deepseek-ai', 'dsh-sandbox-windows-acl', 'lib', 'runner.js')
-    if (existsSync(candidate)) return candidate
-    void sep
-  }
-  return undefined
-}
-
-function nodePath(): string {
-  const runtime = inspectHarnessRuntime()
-  return runtime.nodePath ?? process.execPath
-}
+// Locate the same runner and launcher the built-in Agent uses. A prepared
+// runtime may have the package tree without its bundled Node (dev machines and
+// CI caches do), in which case the runner still works under the host Node.
+const runnerPath = () => aclRunnerPath()
+const nodePath = () => aclNodeExecutable() ?? process.execPath
 
 /**
  * Run one snippet inside the real runner under the given mode.

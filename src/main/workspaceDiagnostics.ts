@@ -25,7 +25,7 @@ export async function diagnoseWorkspaceExecution(root: string, options: Workspac
     const pythonAvailable = await probeNativePython(settings)
     if (!pythonAvailable) {
       add('python', 'failed', mode === 'sandbox'
-        ? 'Python 3 could not start in the selected OS sandbox. On Windows, its runtime directory may not be readable by AppContainer. The client does not change runtime ACLs or fall back to host execution.'
+        ? 'Python 3 could not start in the selected OS sandbox. The sandbox must be able to launch it; the client does not change runtime ACLs or fall back to host execution.'
         : 'Python 3 was not found or could not start in the selected host environment.')
       add('writeback', 'skipped', 'Python runtime is unavailable in this execution mode')
       add('isolation', 'skipped', 'Python runtime is unavailable in this execution mode')
@@ -38,7 +38,14 @@ export async function diagnoseWorkspaceExecution(root: string, options: Workspac
       const report = JSON.parse(result.output.split('GLLM_CHECK:')[1].split('\n')[0])
       add('python', 'passed', `${report.python} · ${report.executable}`)
       add('writeback', (await readFile(join(work, 'health.txt'), 'utf8')) === 'ok' ? 'passed' : 'failed')
-      add('isolation', mode === 'host' ? 'skipped' : report.outsideBlocked && report.outsideWriteBlocked && (await readFile(outside, 'utf8')) === 'outside-probe' ? 'passed' : 'failed')
+      // The Windows write-restricted token confines writes but deliberately keeps
+      // the caller's read access so SDKs and toolchains work. Reporting a read
+      // probe as a failure there would mark a healthy sandbox as broken.
+      const outsideUntouched = (await readFile(outside, 'utf8')) === 'outside-probe'
+      const expectsReadBlock = process.platform !== 'win32'
+      const isolationPassed = report.outsideWriteBlocked && outsideUntouched && (!expectsReadBlock || report.outsideBlocked)
+      add('isolation', mode === 'host' ? 'skipped' : isolationPassed ? 'passed' : 'failed',
+        mode === 'sandbox' && !expectsReadBlock ? `Windows restricted-token sandbox confines writes; reads keep the caller's access.` : '')
       add('dns', mode === 'sandbox' && !network ? 'skipped' : report.dns === true ? 'passed' : 'failed', typeof report.dns === 'string' ? report.dns : '')
       add('network', mode === 'sandbox' && !network ? 'skipped' : report.network === true ? 'passed' : 'failed', typeof report.network === 'string' ? report.network : '')
     } catch (error) { add('python', 'failed', String(error)) }

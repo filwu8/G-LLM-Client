@@ -118,8 +118,8 @@ export async function runNativeCommand(command: NativeCommand, values: Record<st
 
 /**
  * Verify Python using the same boundary the agent will use. In particular,
- * finding python.exe on the host PATH is not enough for Windows AppContainer:
- * a per-user runtime may be unreadable from the restricted token.
+ * finding python.exe on the host PATH is not enough for a sandboxed run:
+ * the selected backend must be able to launch it inside the snapshot.
  */
 export function probeNativePython(settings: { executionMode?: 'sandbox' | 'host'; sandboxNetwork?: boolean } = {}): Promise<boolean> {
   const executionMode = settings.executionMode === 'host' ? 'host' : 'sandbox'
@@ -147,7 +147,7 @@ export function probeNativePython(settings: { executionMode?: 'sandbox' | 'host'
 /**
  * Verify that the sandbox backend can start a child process at all. Availability
  * on disk is not the same thing: a host can ship the backend and still refuse to
- * launch an AppContainer child, in which case every sandboxed command reports a
+ * launch a sandboxed child, in which case every sandboxed command reports a
  * bare non-zero exit code that is indistinguishable from a failing command.
  * Callers must never treat this probe as permission to run without isolation.
  */

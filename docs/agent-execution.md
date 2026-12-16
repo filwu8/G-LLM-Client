@@ -55,13 +55,13 @@ Python 工具和 Shell 的 PATH 优先使用同一套已发现的 Python 安装�
 | --- | --- | --- |
 | macOS | 系统 `sandbox-exec` / Seatbelt，默认拒绝策略 | 读取必要的系统及 Python 运行库、写入临时工作区；阻止其他用户目录、Unix socket、Apple Events 及非允许的 Mach 服务。接口已弃用，需持续兼容性测试。 |
 | Linux | `/usr/bin/bwrap` + seccomp | x64/arm64；需 Bubblewrap 和系统允许的非特权用户命名空间。独立 PID/挂载等命名空间、丢弃 capabilities；seccomp 阻止 Unix socket、ptrace、setns 等操作。Python 使用 `/usr` 下系统安装。 |
-| Windows | AppContainer + Job Object | Windows 10/11；Shell 使用系统 CMD 批处理语法，受信启动器使用 Windows PowerShell/.NET Framework。受信 C# 启动器创建临时 AppContainer，检查进程 token 后才恢复执行；只对临时副本授予目录 ACL。Job 限制 64 个进程、1 GiB 总内存并在关闭时终止子进程。Python 安装须可被 AppContainer 读取，客户端不会修改其安装目录 ACL。 |
+| Windows | write-restricted token + ACL（随 Harness 运行时提供） | Windows 10/11；使用随 Harness 运行时附带的 `dsh-sandbox-windows-acl` 启动器。它从调用者令牌派生带 `WRITE_RESTRICTED` 的受限令牌，只对工作区快照与私有临时目录授予能力 SID 的写 ACL，工作区外的写入由操作系统拒绝；Setup 失败即阻断，绝不退回宿主。与旧 AppContainer 不同，不需要 Python 安装目录对容器可读，也不因系统拒绝 AppContainer 子进程而失效。该后端只隔离写入：不隔离读取（沿用调用者对 SDK、工具链的读取权限），也不过滤网络；网络开关在 Windows 后端不产生强制隔离，界面与配置不应声称其提供网络隔离。 |
 
 缺少后端、系统策略不允许或启动失败时明确报错，**不退回宿主执行**。设置中的“后端已找到”是依赖检查，不表示通过了当前系统的执行验证。
 
 每次工作区任务会按用户选定的执行模式实际探测一次 Python 启动能力，并在当前客户端进程内缓存结果。探测失败时本轮不向模型提供 Python 工具，仍可使用 Shell、受限 JavaScript 和专用文件工具；不会自动改为本机执行。安装/修复 Python 或调整运行时可读权限后需重启客户端重新探测。用户也可以主动切换到本机执行，但该模式没有 OS 沙箱。
 
-网络是明确的二选一权限：默认关闭；开启后允许互联网及局域网访问，**不是域名白名单**。Windows 不创建回环豁免，不修改机器防火墙。无法靠这个开关限制某个 ERP 账号可修改哪些业务对象。系统自身可读取的公共运行库/Windows AppContainer 公共资源仍然可见。
+网络是明确的二选一权限：默认关闭；开启后允许互联网及局域网访问，**不是域名白名单**。Windows 后端不创建回环豁免，不修改机器防火墙，也不强制过滤网络流量：开启后命令按调用者的正常网络权限运行，并会明确提示该后端不提供网络隔离。无法靠这个开关限制某个 ERP 账号可修改哪些业务对象。系统自身可读取的公共运行库仍然可见。
 
 ## 临时工作区与回写
 
@@ -69,7 +69,7 @@ Python 工具和 Shell 的 PATH 优先使用同一套已发现的 Python 安装�
 
 成功退出后按内容哈希检查文件差异并回写；运行期间发生的用户并发编辑会阻止覆盖。失败或在执行完成前取消不会回写。产物中的链接和特殊文件被拒绝。回写是逐文件操作，不是跨文件事务；磁盘故障可能导致部分回写。当前同步普通文件的创建、修改与删除，不同步目录权限、所有者或空目录变化。
 
-系统隔离约束被启动的 Python/Shell 及其子进程。macOS 停止采用进程组，刻意脱离进程组的后台进程不能保证立即清理，但仍受其继承的 Seatbelt 权限限制；Linux PID 命名空间和 Windows Job 提供更强的子进程收尾。所有平台都不能撤销已完成的远程业务写入。POSIX 后端没有额外内存/CPU配额；单次执行限制 120 秒、128 KB 输出。
+系统隔离约束被启动的 Python/Shell 及其子进程。macOS 停止采用进程组，刻意脱离进程组的后台进程不能保证立即清理，但仍受其继承的 Seatbelt 权限限制；Linux PID 命名空间提供更强的子进程收尾，Windows ACL 后端把写限制传给子进程并在超时时终止进程树，但不提供命名空间级隔离。所有平台都不能撤销已完成的远程业务写入。POSIX 后端没有额外内存/CPU配额；单次执行限制 120 秒、128 KB 输出。
 
 用户可明确选择 **完全授权本机执行**。该模式没有 OS 沙箱，可访问用户本机文件、凭据及网络；默认和旧会话未指定模式时均采用沙箱。原 JavaScript 工具继续使用已有受限 runner，不应把其 VM 当作此处的 OS 原生隔离。
 
@@ -85,7 +85,7 @@ Python 工具和 Shell 的 PATH 优先使用同一套已发现的 Python 安装�
 
 `pnpm test:sandbox` 覆盖真实 Python/Shell、越界文件访问、凭据副本排除、子进程越界、网络开关、回写冲突和加密存储协议。macOS 已在本机运行；Linux/Windows 加入独立 CI job，未在这台 macOS 上实测，须观察 CI 结果后再认定发布就绪。完整检查为 `pnpm test` 与 `pnpm build`。
 
-参考：[Apple sandbox-exec 手册](https://man.freebsd.org/cgi/man.cgi?manpath=macOS+26.4&query=sandbox-exec&sektion=1)、[Bubblewrap](https://github.com/containers/bubblewrap)、[Microsoft AppContainer 启动属性](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-updateprocthreadattribute)、[Electron safeStorage](https://github.com/electron/electron/blob/main/docs/api/safe-storage.md)。
+参考：[Apple sandbox-exec 手册](https://man.freebsd.org/cgi/man.cgi?manpath=macOS+26.4&query=sandbox-exec&sektion=1)、[Bubblewrap](https://github.com/containers/bubblewrap)、[CreateRestrictedToken](https://learn.microsoft.com/en-us/windows/win32/api/securitybaseapi/nf-securitybaseapi-createrestrictedtoken)、[Electron safeStorage](https://github.com/electron/electron/blob/main/docs/api/safe-storage.md)。
 
 ## English
 
@@ -95,12 +95,12 @@ Unbound conversations do not show workspace approval/execution settings or inher
 
 Approval modes are conversation-scoped and take effect on the next request. Ask for approval prompts for writes, scripts and HTTP extensions; reads run directly. Approve for me automatically allows workspace tools, restricted JavaScript and configured sandbox Python/Shell, including background jobs and already-enabled networking/variables; host execution, HTTP extensions and local MCP processes still prompt. Full authorization runs all enabled tools without per-operation prompts. These modes never expand workspace, network, variable or execution permissions. Batch replacements always require a preview and version checks. Automatic approval is based on enforced boundaries, not script-text heuristics or an additional model call, and is recorded in activity logs. Missing/unknown modes ask; existing selections are preserved. A mode change does not answer an already pending approval dialog.
 
-Backends: macOS Seatbelt (deprecated system interface); Linux Bubblewrap plus seccomp on x64/arm64 with user namespaces; Windows AppContainer plus a kill-on-close Job Object (64 processes, 1 GiB). Windows requires an AppContainer-readable Python installation; the client never grants runtime-installation ACLs or loopback exemptions. Availability is verified once per process by launching a real sandboxed child; a backend that is present but cannot launch one blocks execution with an explicit reason rather than failing commands with an indistinct exit code. A check that never returns in time is reported as unverified rather than broken and is not cached, because a slow first launch is not evidence about the host; the next command retries it. macOS cleanup cannot guarantee immediate termination of deliberately detached descendants, though they retain sandbox restrictions. External side effects cannot be rolled back.
+Backends: macOS Seatbelt (deprecated system interface); Linux Bubblewrap plus seccomp on x64/arm64 with user namespaces; Windows a write-restricted token plus ACLs, launched by the `dsh-sandbox-windows-acl` runner shipped with the harness runtime. The Windows backend confines writes to the workspace snapshot and a private scratch directory by OS ACL; reads follow the caller's rights so SDKs and toolchains remain usable, and network traffic is not filtered even when the network switch is on. Setup failures fail closed instead of falling back to the host; no runtime-installation ACLs or loopback exemptions are granted. Availability is verified once per process by launching a real sandboxed child; a backend that is present but cannot launch one blocks execution with an explicit reason rather than failing commands with an indistinct exit code. A check that never returns in time is reported as unverified rather than broken and is not cached, because a slow first launch is not evidence about the host; the next command retries it. macOS cleanup cannot guarantee immediate termination of deliberately detached descendants, though they retain sandbox restrictions. External side effects cannot be rolled back.
 
 Each command runs in a filtered snapshot excluding known credential paths and links, bounded to 128 MiB / 10000 entries. Successful regular-file changes are checked against concurrent edits before writeback. Failure/cancellation before completion discards changes. Writeback is not a multi-file transaction and does not synchronize empty directories or file ownership. POSIX memory/CPU quotas are not supplied. Foreground execution is bounded to 120 seconds and 128 KB output. Approved background execution defaults to 120 seconds and accepts an explicit limit up to 600 seconds, subject to the overall Agent deadline. Background logs retain at most 1 MiB; overflow is reported and drained without killing the job. Jobs are scoped to the active run, with one active job at a time, incremental redacted stdout/stderr, and cancellation on run exit. See `fastctx-integration.md` for completion collection, tail reads, and batch replacement previews.
 
 The model declares variable names/purposes; users enter values locally and choose which may be injected. Values are encrypted through Electron safeStorage, scoped to a canonical workspace path, and never returned to the renderer, chat or templates. Plaintext/basic_text fallback is refused. Existing .env remains supported; encrypted values take precedence. Encryption protects stored data, not approved code that receives credentials or an attacker controlling the OS account. Literal output redaction cannot prevent encoded or network exfiltration. JavaScript retains its existing runner and does not acquire these Python/Shell OS isolation guarantees.
 
-Validation: `pnpm test:sandbox`, `pnpm test`, `pnpm build`. macOS has been exercised locally; Linux and Windows have CI jobs and still need native execution results before being considered release-ready.
+Validation: `pnpm test:sandbox`, `pnpm test`, `pnpm build`. macOS and the Windows ACL backend have been exercised locally; Linux has a CI job and still needs native execution results before being considered release-ready.
 
-Windows 的 Shell 使用 CMD（`/d` 禁用 AutoRun），多行代码在临时批处理文件中执行。受信启动器通过 UTF-8 标准流和进程级 `-ExecutionPolicy Bypass` 调用随包 helper；它不会修改用户或机器策略，组织强制策略仍可能拒绝启动。旧版 Windows PowerShell 在 AppContainer 中存在磁盘驱动器发现缺陷，不能作为可靠的默认沙箱 Shell；参见 [PowerShell #27253](https://github.com/PowerShell/PowerShell/issues/27253)。这不会授予磁盘根目录访问权限或改动系统 ACL。
+Windows 的 Shell 使用 CMD（`/d` 禁用 AutoRun），多行代码写入私有临时目录的批处理文件执行，避免 inline 参数中的引号被 CMD 破坏。受限令牌由随 Harness 运行时提供的 `dsh-sandbox-windows-acl` runner 派生；它沿用调用者的读取权限，不修改系统 ACL、用户或机器策略，也不添加防火墙豁免。Setup 失败会明确阻断；旧版 Windows PowerShell 在 AppContainer 中的磁盘发现缺陷不适用于该后端。

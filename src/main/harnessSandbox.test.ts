@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { harnessHomeFor } from './workspaceHarness.ts'
@@ -47,6 +48,36 @@ test('the bridge pins a confined sandbox instead of inheriting the profile defau
   assert.match(bridgeSource, /SANDBOX_MODES\.includes\(sandboxMode\) \? sandboxMode : DEFAULT_SANDBOX_MODE/, 'an unrecognised mode must fall back to the confined default')
   assert.match(bridgeSource, /- id: sandbox-policy/, 'the patch must override the profile policy')
   assert.match(bridgeSource, /mode: \$\{mode\}/, 'the patch must carry the resolved mode')
+})
+
+test('the delegated engine stays on the Codex-grade Windows sandbox, never an unconfined backend', async () => {
+  // Harness delegation runs model-written shell commands. On Windows the only
+  // acceptable backend is the write-restricted-token ACL runner; AppContainer
+  // dead-ends on some builds and danger-full-access is no sandbox at all. Two
+  // independent seams have to hold: the host bridge must never pick the open
+  // mode, and dsh's local provider must map win32 to windows-acl only.
+  const openModePatterns = [
+    /DEFAULT_SANDBOX_MODE\s*=\s*'danger-full-access'/,
+    /sandboxMode\s*=\s*'danger-full-access'/,
+  ]
+  for (const pattern of openModePatterns) {
+    assert.doesNotMatch(bridgeSource, pattern, `the bridge must default to a confined sandbox, not ${pattern}`)
+  }
+
+  // The runtime tree is generated (gitignored) and absent from the plain CI test
+  // job, so validate the provider chain only when it is prepared. When present,
+  // a drift away from windows-acl is a regression that must fail the build.
+  const provider = new URL('../../resources/harness-runtime/node_modules/@deepseek-ai/dsh-sandbox-local/lib/index.js', import.meta.url)
+  if (existsSync(provider)) {
+    const source = await readFile(provider, 'utf8')
+    const chain = source.match(/win32:\s*\[([^\]]*)\]/)
+    assert.ok(chain, 'dsh-sandbox-local must declare an explicit win32 runner chain')
+    assert.deepEqual(
+      chain[1].split(',').map(s => s.trim().replace(/['"]/g, '')).filter(Boolean),
+      ['windows-acl'],
+      'Windows delegation must map only to the write-restricted-token ACL runner'
+    )
+  }
 })
 
 test('the bridge mounts an approval seam because the profile ships without one', () => {

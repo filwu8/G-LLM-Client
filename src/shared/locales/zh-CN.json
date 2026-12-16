@@ -715,13 +715,13 @@
     "checkPassed": "所选执行环境检查通过",
     "checkDetails": "技术详情",
     "checkAgain": "重新检查",
-    "checkRepair": "Python 失败：确认 Python 3 在所选执行模式中可启动；Windows 沙箱下，运行时目录还需允许 AppContainer 读取，客户端不会更改运行时权限或回退到本机执行。Shell 失败：检查命令解释器。DNS / 网络失败：检查系统网络、代理和沙箱联网设置，不能仅据此认定业务地址或密钥有误。",
+    "checkRepair": "Python 失败：确认 Python 3 在所选执行模式中可启动；Windows 沙箱使用写入受限令牌，无法启动时需检查运行时或沙箱启动条件，客户端不会更改运行时权限或回退到本机执行。Shell 失败：检查命令解释器。DNS / 网络失败：检查系统网络、代理和沙箱联网设置，不能仅据此认定业务地址或密钥有误。",
     "checkItems": {
       "folder": "所选目录读写权限",
       "python": "Python 运行时",
       "shell": "Shell 命令执行",
       "writeback": "临时文件写入与回写",
-      "isolation": "沙箱外测试文件读写被阻止",
+      "isolation": "沙箱外测试文件隔离（写入强制，读取视后端）",
       "dns": "DNS 解析",
       "network": "TCP 联网"
     },

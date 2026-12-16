@@ -55,7 +55,7 @@ test('an unusable backend blocks commands with its own reason instead of running
       // check times out every probe is retried and reports a different elapsed time, so
       // that snapshot never matches the refusal the command actually produced. Match the
       // stable skeleton instead -- backend name, both reason shapes, and the refusal.
-      assert.match(message, /(AppContainer \+ Job Object|Seatbelt|Bubblewrap \+ seccomp) is present but could not (start|verify) a sandboxed process/, message)
+      assert.match(message, /(Windows restricted token \(ACL\)|Seatbelt|Bubblewrap \+ seccomp) is present but could not (start|verify) a sandboxed process/, message)
       assert.match(message, /blocked rather than run without isolation/, message)
       return true
     })
@@ -133,9 +133,10 @@ test('the pre-flight command is not reachable through runSandboxCommand', { skip
   // Guards the anti-recursion property: the gate depends on the probe, so the probe
   // must never call back into the gate. A regression here hangs instead of failing.
   resetSandboxStatus()
+  let guard: ReturnType<typeof setTimeout> | undefined
   const status = await Promise.race([
     sandboxStatus(),
-    new Promise((_, reject) => setTimeout(() => reject(new Error('sandboxStatus recursed or hung')), 120000))
-  ])
+    new Promise((_, reject) => { guard = setTimeout(() => reject(new Error('sandboxStatus recursed or hung')), 120000) })
+  ]).finally(() => { if (guard !== undefined) clearTimeout(guard) })
   assert.equal(typeof (status as { available: boolean }).available, 'boolean')
 })

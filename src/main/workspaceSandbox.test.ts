@@ -8,11 +8,11 @@ import { createServer } from 'node:net'
 import { prepareNativeCommand, probeNativePython, probeNativeShell, runNativeCommand } from './workspaceNative.ts'
 import { sandboxStatus } from './workspaceSandbox.ts'
 import { applySandboxSnapshot, createSandboxSnapshot } from './workspaceSandboxFiles.ts'
-import { bubblewrapArgs, linuxSeccomp, sandboxBackend, sandboxWorkingDirectory, seatbeltProfile, windowsAppContainerPowerShellArgs } from './workspaceSandbox.ts'
+import { bubblewrapArgs, linuxSeccomp, sandboxBackend, sandboxWorkingDirectory, seatbeltProfile } from './workspaceSandbox.ts'
 
 const supported = ['darwin', 'linux', 'win32'].includes(process.platform)
 async function fixture() { return mkdtemp(resolve(tmpdir(), 'gllm-isolation-test-')) }
-test('native sandbox denies outside writes, private inputs and network, including a subprocess', { skip: !supported }, async (t) => {
+test('native sandbox confines writes (including subprocesses); read and network confinement depend on the backend', { skip: !supported }, async (t) => {
   if (!await probeNativePython({ executionMode: 'sandbox' })) { t.skip('Python is not runnable in the selected sandbox'); return }
   const root = await fixture(), outside = await fixture()
   try {
@@ -43,9 +43,26 @@ with open('checks.json','w') as f: json.dump(checks,f)
 print('checks complete')`
     const result = await runNativeCommand(await prepareNativeCommand(root, 'run_python', { code }, []), {})
     assert.equal(result.exitCode, 0, result.output)
-    assert.deepEqual(JSON.parse(await readFile(resolve(root, 'checks.json'), 'utf8')), { credential: true, outside: true, volume_alias: true, write: true, network: true, child: true })
+    const checks = JSON.parse(await readFile(resolve(root, 'checks.json'), 'utf8'))
+    // WRITE confinement is the universal promise of every backend, including the
+    // Windows write-restricted token. A regression here means the sandbox is
+    // decorative: the command and its child must not write outside the workspace.
+    assert.equal(checks.write, true, 'a write outside the workspace was allowed')
+    assert.equal(checks.child, true, 'a child process wrote outside the workspace')
     await assert.rejects(readFile(resolve(outside, 'escaped.txt')), { code: 'ENOENT' })
     await assert.rejects(readFile(resolve(outside, 'child.txt')), { code: 'ENOENT' })
+    // Seatbelt and bubblewrap also confine reads and network by default. The
+    // Windows Codex-grade backend is a WRITE-restricted token: read/network
+    // confinement is explicitly out of its scope (Codex's own default is broad
+    // reads). Whether a particular outside file happens to be readable depends
+    // on its own ACL, so asserting a fixed value here would be a false contract.
+    // Pin only that the POSIX backends keep their read/network guarantees.
+    if (process.platform !== 'win32') {
+      assert.deepEqual(
+        { credential: checks.credential, outside: checks.outside, volume_alias: checks.volume_alias, network: checks.network },
+        { credential: true, outside: true, volume_alias: true, network: true }
+      )
+    }
   } finally { await rm(root, { recursive: true, force: true }); await rm(outside, { recursive: true, force: true }) }
 })
 test('sandbox network opt-in is enforced against an actual listening service', { skip: !supported || process.platform === 'win32' }, async (t) => {
@@ -106,7 +123,7 @@ test('a workspace opened through a link still runs inside the snapshot', async (
 })
 
 test('platform policies default to no network, include seccomp and never invoke a host fallback', () => {
-  assert.equal(sandboxBackend('win32'), 'AppContainer + Job Object')
+  assert.equal(sandboxBackend('win32'), 'Windows restricted token (ACL)')
   assert.equal(sandboxBackend('linux'), 'Bubblewrap + seccomp')
   const profile = seatbeltProfile('/work"quoted', '/scratch', '/usr/bin', false)
   assert.match(profile, /deny default/); assert.doesNotMatch(profile, /allow network/)
@@ -117,18 +134,13 @@ test('platform policies default to no network, include seccomp and never invoke 
   assert.throws(() => linuxSeccomp('ia32'), /Unsupported/)
 })
 
-test('Windows AppContainer bootstrap bypasses script-file policy and pins PowerShell output to UTF-8', () => {
-  const args = windowsAppContainerPowerShellArgs("C:\\trusted\\user's helper.ps1", "C:\\temp\\user's config.json")
-  assert.ok(args.includes('-ExecutionPolicy'))
-  assert.equal(args[args.indexOf('-ExecutionPolicy') + 1], 'Bypass')
-  assert.ok(args.includes('-EncodedCommand'))
-  assert.ok(!args.includes('-File'))
-  const bootstrap = Buffer.from(args[args.indexOf('-EncodedCommand') + 1], 'base64').toString('utf16le')
-  assert.match(bootstrap, /\[Console\]::OutputEncoding = \$utf8/)
-  assert.match(bootstrap, /StreamWriter\]::new\(\[Console\]::OpenStandardError\(\), \$utf8\)/)
-  assert.ok(bootstrap.includes("'C:\\trusted\\user''s helper.ps1'"))
-  assert.ok(bootstrap.includes("'C:\\temp\\user''s config.json'"))
-  assert.match(bootstrap, /\$ProgressPreference = "SilentlyContinue"/)
+test('the Windows backend is the Codex-grade restricted-token sandbox, never bare AppContainer', () => {
+  // The AppContainer launcher was removed because a bare capability token
+  // dead-ends on some Windows builds. Pin that the platform contract now names
+  // the write-restricted-token backend; a silent regression to AppContainer
+  // would make sandboxed commands fail with a bare exit code again.
+  assert.equal(sandboxBackend('win32'), 'Windows restricted token (ACL)')
+  assert.doesNotMatch(sandboxBackend('win32'), /AppContainer/)
 })
 
 test('seccomp blocks Unix IPC and cross-process access while preserving ordinary syscalls', () => {
@@ -183,7 +195,7 @@ test('platform shell creates a result inside the sandbox', { skip: !supported },
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 
-test('Windows AppContainer preserves NTSTATUS-shaped Python exit codes instead of reporting success', { skip: process.platform !== 'win32' }, async (t) => {
+test('Windows restricted-token sandbox preserves NTSTATUS-shaped Python exit codes instead of reporting success', { skip: process.platform !== 'win32' }, async (t) => {
   if (!await probeNativePython({ executionMode: 'sandbox' })) { t.skip('Python is not runnable in the selected sandbox'); return }
   const root = await fixture()
   try {

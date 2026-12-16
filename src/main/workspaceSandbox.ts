@@ -2,11 +2,18 @@
 import { access, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { basename, delimiter, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { runWorkspaceProcess, type WorkspaceProcessOptions } from './workspaceProcess.ts'
 import { applySandboxSnapshot, createSandboxSnapshot } from './workspaceSandboxFiles.ts'
 import { windowsBatchScript } from './workspaceWindowsShell.ts'
+import {
+  ACL_MODE,
+  aclLaunchArgs,
+  aclRunnerArgs,
+  aclRunnerFailed,
+  parseAclRunnerFailure,
+  requireAclLauncher,
+} from './workspaceAclSandbox.ts'
 
 export type SandboxPlatform = 'darwin' | 'linux' | 'win32'
 export interface SandboxStatus {
@@ -22,11 +29,7 @@ export interface SandboxStatus {
   reason?: 'missing' | 'unverified' | 'timeout'
 }
 export function sandboxBackend(platform: string = process.platform): string {
-  return ({ darwin: 'Seatbelt', linux: 'Bubblewrap + seccomp', win32: 'AppContainer + Job Object' } as Record<string, string>)[platform] ?? 'Unsupported'
-}
-function resourcePath(name: string) {
-  const packaged = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath
-  return packaged && !process.defaultApp ? resolve(packaged, 'resources', name) : fileURLToPath(new URL(`../../resources/${name}`, import.meta.url))
+  return ({ darwin: 'Seatbelt', linux: 'Bubblewrap + seccomp', win32: 'Windows restricted token (ACL)' } as Record<string, string>)[platform] ?? 'Unsupported'
 }
 /**
  * OS runtime environment a sandboxed child needs. Shared with the pre-flight so a
@@ -40,7 +43,7 @@ export function sandboxRuntimeEnv(pythonDirectory?: string): NodeJS.ProcessEnv {
     PATH: [...(pythonDirectory ? [pythonDirectory] : []), ...(windows ? [resolve(systemRoot, 'System32'), systemRoot] : ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'])].join(delimiter),
     LANG: 'en_US.UTF-8',
     ...(windows
-      // Windows requires LOCALAPPDATA when creating an AppContainer process.
+      // Windows tools and the ACL runner expect these variables to be present.
       ? { SystemRoot: systemRoot, windir: systemRoot, SystemDrive: systemRoot.slice(0, 2), LOCALAPPDATA: process.env.LOCALAPPDATA, PATHEXT: '.COM;.EXE;.BAT;.CMD', PSModulePath: resolve(systemRoot, 'System32/WindowsPowerShell/v1.0/Modules'), TEMP: process.env.TEMP, TMP: process.env.TMP }
       : { TMPDIR: process.env.TMPDIR || '/tmp' })
   }
@@ -51,8 +54,9 @@ async function requireLauncher(): Promise<void> {
     await access('/usr/bin/bwrap', constants.X_OK)
     if (!['x64', 'arm64'].includes(process.arch)) throw new Error('seccomp backend requires x64 or arm64')
   } else if (process.platform === 'win32') {
-    await access(resourcePath('workspace-appcontainer.ps1'))
-    await access(resourcePath('workspace-appcontainer.cs'))
+    // The Codex-grade backend is a write-restricted token driven by the ACL
+    // runner shipped with the harness runtime.
+    await requireAclLauncher()
   } else throw new Error('This OS has no supported native sandbox')
 }
 const PREFLIGHT_MARKER = '__GLLM_SANDBOX_PREFLIGHT_OK__'
@@ -62,8 +66,8 @@ interface SandboxProbeResult {
   failure?: string
   /**
    * A check that never finished is not evidence that the host is broken: the first
-   * launch on a machine pays for PowerShell startup and an antivirus scan of the
-   * generated bootstrap, which can exceed the budget on a slow or busy host.
+   * launch on a machine pays for runtime startup and an antivirus scan of the
+   * sandbox runner, which can exceed the budget on a slow or busy host.
    */
   timedOut?: boolean
 }
@@ -97,9 +101,8 @@ async function probeSandboxLaunch(): Promise<SandboxProbeResult> {
     const stderr = result.stderr.replace(/Sandbox execution failed; temporary workspace changes were not applied\. No host fallback was attempted\./g, '').trim().slice(0, 300)
     const failure = `the probe exited with code ${result.exitCode}${stderr ? `: ${stderr}` : ''}`
     if (!expired()) return { ok: false, failure }
-    // On Windows the helper clamps its own wait to one second and then reads a stale
-    // exit code, so an answer that arrives after the budget means the check never
-    // completed: that is a timeout, not a verdict about the host.
+    // A result that only arrives after the budget means the check never completed
+    // in time: that is a timeout, not a verdict about the host.
     return { ok: false, failure: `the check returned no result within ${budget}ms; ${failure} after ${Date.now() - startedAt}ms`, timedOut: true }
   } catch (error) {
     const message = (error as Error).message
@@ -118,7 +121,11 @@ async function resolveSandboxStatus(): Promise<SandboxStatus> {
       backend,
       available: false,
       reason: 'missing',
-      detail: process.platform === 'linux' ? 'Install bubblewrap (/usr/bin/bwrap); enable unprivileged user namespaces according to your system policy. x64/arm64 required. No host fallback.' : 'Native sandbox backend unavailable. No host fallback.'
+      detail: process.platform === 'linux'
+        ? 'Install bubblewrap (/usr/bin/bwrap); enable unprivileged user namespaces according to your system policy. x64/arm64 required. No host fallback.'
+        : process.platform === 'win32'
+          ? 'The Codex-grade ACL runner is missing from the harness runtime. Run scripts/prepare-harness-runtime.mjs and restart. No host fallback.'
+          : 'Native sandbox backend unavailable. No host fallback.'
     }
   }
   const probe = await probeSandboxLaunch()
@@ -163,32 +170,6 @@ export function resetSandboxStatus(): void {
   sandboxStatusProbe = undefined
 }
 const q = (path: string) => JSON.stringify(path)
-const powershellLiteral = (value: string) => `'${value.replace(/'/g, "''")}'`
-export function windowsAppContainerPowerShellArgs(helper: string, config: string): string[] {
-  const bootstrap = [
-    '$ProgressPreference = "SilentlyContinue"',
-    '$ErrorActionPreference = "Stop"',
-    '$utf8 = [System.Text.UTF8Encoding]::new($false)',
-    '[Console]::OutputEncoding = $utf8',
-    '[Console]::InputEncoding = $utf8',
-    '$OutputEncoding = $utf8',
-    '$stdout = [System.IO.StreamWriter]::new([Console]::OpenStandardOutput(), $utf8)',
-    '$stderr = [System.IO.StreamWriter]::new([Console]::OpenStandardError(), $utf8)',
-    '$stdout.AutoFlush = $true',
-    '$stderr.AutoFlush = $true',
-    '[Console]::SetOut($stdout)',
-    '[Console]::SetError($stderr)',
-    'try {',
-    `  $code = & ${powershellLiteral(helper)} -Config ${powershellLiteral(config)}`,
-    '  if ($null -eq $code) { throw "AppContainer helper did not return an exit code" }',
-    '  exit [int]$code',
-    '} catch {',
-    '  [Console]::Error.WriteLine("AppContainer helper was blocked or failed to start: " + $_.Exception.Message)',
-    '  exit 125',
-    '}',
-  ].join('\n')
-  return ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(bootstrap, 'utf16le').toString('base64')]
-}
 export function seatbeltProfile(work: string, scratch: string, runtime: string, network: boolean) {
   // Default deny includes Mach IPC, Apple Events, launchd, keychain and Unix sockets.
   return `(version 1)
@@ -245,7 +226,7 @@ export async function runSandboxCommand(options: WorkspaceProcessOptions, root: 
  * always how the OS spells them: %TEMP% on Windows returns short names
  * (C:\Users\RUNNER~1\...) and macOS temporary directories are symlinks under /var. A
  * relative path built from one real path and one literal path then climbs out with '..',
- * so the child started outside the snapshot, where the AppContainer has no grant and the
+ * so the child started outside the snapshot, where the sandbox has no write grant and the
  * Seatbelt profile has no binding. Windows answered "The current directory is invalid."
  * and the backend looked broken on that host. Both sides are normalised here, and a path
  * that still leaves the workspace is refused rather than executed where nothing covers it.
@@ -290,33 +271,45 @@ async function executeSandboxed(options: WorkspaceProcessOptions, root: string, 
       await writeFile(policy, linuxSeccomp(process.arch), { mode: 0o600 })
       result = await runWorkspaceProcess({ ...options, executable: '/usr/bin/bwrap', args: bubblewrapArgs(snapshot.work, snapshot.scratch, options.executable, options.args, cwd, network, paths), cwd, env, extraInputFile: policy })
     } else {
-      // Only the trusted helper reads this config. Selected credentials remain in the
-      // inherited clean environment, never in this file or command line.
-      // PowerShell's module analysis cache must also stay in writable scratch.
-      Object.assign(env, { PSModuleAnalysisCachePath: resolve(snapshot.scratch, 'ModuleAnalysisCache') })
-      const config = resolve(snapshot.directory, 'launch.json')
-      let args = options.args
-      if (options.executable.toLowerCase().endsWith('\\cmd.exe')) {
+      // Codex-grade Windows backend: a write-restricted token launched by the
+      // ACL runner shipped with the harness runtime. Unlike the old bare
+      // AppContainer token, this starts reliably and confines writes by OS ACL.
+      // The runner spawns the wrapped command with inherited stdio, so bytes flow
+      // straight through runWorkspaceProcess's pipes; the child's cwd is the
+      // runner's cwd, which we pin to the snapshot directory below.
+      const launcher = await requireAclLauncher()
+      // CMD mangles quoted inline code passed through argv (a redirect like
+      // >"shell.txt" loses its quotes and becomes "directory name invalid").
+      // Write multiline shell code to a batch file in the writable scratch dir
+      // and execute that, exactly as the previous launcher did. Python and other
+      // executables keep their argv untouched.
+      let executable = options.executable
+      let passArgs = options.args
+      if (basename(executable).toLowerCase() === 'cmd.exe') {
         const script = resolve(snapshot.scratch, 'command.cmd')
-        await writeFile(script, windowsBatchScript(options.args[3]))
-        args = ['/d', '/s', '/c', script]
+        await writeFile(script, windowsBatchScript(options.args[3] ?? ''))
+        passArgs = ['/d', '/s', '/c', script]
       }
-      await writeFile(config, JSON.stringify({ executable: options.executable, args, cwd, work: snapshot.work, scratch: snapshot.scratch, network, timeoutMs: options.timeoutMs ?? 120000 }), { mode: 0o600 })
-      // The trusted .NET compiler must use the host temp location. Its protected
-      // compilation directories must never be relabelled as AppContainer scratch.
-      // The helper switches TEMP/TMP before creating the restricted child.
-      const helper = resourcePath('workspace-appcontainer.ps1')
+      const runnerArgs = aclRunnerArgs(snapshot.work, snapshot.scratch, ACL_MODE, executable, passArgs)
       result = await runWorkspaceProcess({
         ...options,
-        timeoutMs: (options.timeoutMs ?? 120000) + 60000,
-        executable: resolve(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'),
-        // Bypass applies only to this child process so the bundled, trusted helper
-        // can run; it does not change the user's or machine's execution policy.
-        // A UTF-8 bootstrap also keeps PowerShell's own policy errors readable.
-        args: windowsAppContainerPowerShellArgs(helper, config),
+        executable: launcher.node,
+        args: aclLaunchArgs(launcher, runnerArgs),
         cwd,
-        env: { ...env, TEMP: process.env.TEMP, TMP: process.env.TMP }
+        env,
       })
+      // Setup failures are fail-closed: the runner exits 127 and prints a fixed
+      // signature before ever spawning the command. Surface that as a sandbox
+      // fault, not as if the user's command had failed.
+      if (aclRunnerFailed(result)) {
+        const detail = parseAclRunnerFailure(result.stderr) ?? `runner exited with reserved code ${result.exitCode}`
+        throw new Error(`Windows restricted-token sandbox could not start the command: ${detail}. No host fallback was attempted.`)
+      }
+      // The restricted token does not filter network traffic. Never let a caller
+      // believe the network switch confined anything on this backend.
+      if (network) {
+        result = { ...result, stderr: result.stderr + '\nWindows restricted-token sandbox does not enforce network isolation; the command ran with normal network access.' }
+      }
     }
     options.signal?.throwIfAborted()
     if (result.exitCode === 0) await applySandboxSnapshot(snapshot)

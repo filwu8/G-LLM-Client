@@ -715,13 +715,13 @@
     "checkPassed": "Selected execution environment checks passed",
     "checkDetails": "Technical details",
     "checkAgain": "Check again",
-    "checkRepair": "Python failure: make sure Python 3 can start in the selected execution mode. In the Windows sandbox, AppContainer must be able to read the runtime directory; the client does not change runtime permissions or fall back to host execution. Shell failure: check the command interpreter. DNS / network failures: check system networking, proxy and sandbox networking settings; these failures alone do not prove a business URL or key is incorrect.",
+    "checkRepair": "Python failure: make sure Python 3 can start in the selected execution mode. The Windows sandbox uses a write-restricted token; if it cannot start, the runtime or sandbox launch is blocked, and the client does not change runtime permissions or fall back to host execution. Shell failure: check the command interpreter. DNS / network failures: check system networking, proxy and sandbox networking settings; these failures alone do not prove a business URL or key is incorrect.",
     "checkItems": {
       "folder": "Selected folder read/write access",
       "python": "Python runtime",
       "shell": "Shell command execution",
       "writeback": "Temporary file write and writeback",
-      "isolation": "Outside fixture read/write blocked",
+      "isolation": "Outside-fixture isolation (writes; reads where enforced)",
       "dns": "DNS resolution",
       "network": "TCP connection"
     },
