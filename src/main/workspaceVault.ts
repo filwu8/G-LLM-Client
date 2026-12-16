@@ -104,7 +104,7 @@ export class WorkspaceVault {
       if (!Object.hasOwn(data.values, name)) continue
       if (!this.crypto.available()) throw new Error('OS credential encryption is unavailable')
       try { result[name] = this.crypto.decrypt(Buffer.from(data.values[name], 'base64')) }
-      catch { throw new Error(`Stored variable ${name} could not be decrypted; enter it again in Agent settings`) }
+      catch { throw new Error(`Stored variable ${name} could not be decrypted; enter it again in Agent settings (the encryption backend may have changed)`) }
     }
     return result
   }

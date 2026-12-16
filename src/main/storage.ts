@@ -7,7 +7,8 @@
 import { normalizeEnvNames } from './workspaceAgentPolicy'
 import { withStoreWriteRetry } from './storageWriteRetry'
 import { app } from 'electron'
-import { openProviderKey, PROVIDER_SECRET_PREFIX, sealProviderKey } from './providerCredentials'
+import { isSealedProviderKey, openProviderKey, sealProviderKey } from './providerCredentials'
+import { isLocalSecretKeyArchiveEntry } from './localSecretCrypto.ts'
 import Store from 'electron-store'
 import type { TOptions } from 'i18next'
 import type JSZip from 'jszip'
@@ -603,6 +604,10 @@ function addDirectoryToZip(zip: JSZip, rootPath: string, currentPath = rootPath)
     const sourcePath = join(currentPath, entry)
     const relativePath = normalizeArchivePath(relative(rootPath, sourcePath))
     if (shouldSkipArchiveEntry(relativePath)) continue
+    // The macOS local secret key is tied to this machine/user directory. An
+    // exported archive must never carry both ciphertext and its key; those
+    // credentials are re-entered after import instead.
+    if (isLocalSecretKeyArchiveEntry(relativePath)) continue
 
     const stat = lstatSync(sourcePath)
     if (stat.isSymbolicLink()) continue
@@ -1517,13 +1522,15 @@ function getMigratedDefaultProvider(): ApiProvider {
 export function getProviders(): ApiProvider[] {
   let providers = store.get('providers', [])
   if (!providers.some(provider => provider.id === DEFAULT_PROVIDER_ID)) providers = [getMigratedDefaultProvider(), ...providers]
-  // Upgrade legacy plaintext only when the OS keyring is available; never write
-  // decrypted credentials back during metadata saves, directory moves or export.
+  // Upgrade legacy plaintext only when the current backend is available; never
+  // write decrypted credentials back during metadata saves, directory moves or
+  // export. Sealed values from a retired backend (e.g. the macOS keychain
+  // format) are reported as unavailable instead of being read without consent.
   const crypto = systemSecretCrypto()
   let migrated = false
   const unavailable = new Set<string>()
   const secured = providers.map(provider => {
-    if (!provider.apiKey || provider.apiKey.startsWith(PROVIDER_SECRET_PREFIX) || !crypto.available()) return provider
+    if (!provider.apiKey || isSealedProviderKey(provider.apiKey) || !crypto.available()) return provider
     try {
       const apiKey = sealProviderKey(provider.apiKey, crypto)
       migrated = true
@@ -1533,9 +1540,9 @@ export function getProviders(): ApiProvider[] {
   if (migrated) {
     const legacy = store.get('settings') as LegacySettings
     const { apiKey: _removed, ...settings } = legacy
-    const upgradedDefault = secured.some(provider => provider.id === DEFAULT_PROVIDER_ID && provider.apiKey.startsWith(PROVIDER_SECRET_PREFIX))
+    const upgradedDefault = secured.some(provider => provider.id === DEFAULT_PROVIDER_ID && isSealedProviderKey(provider.apiKey))
     try { store.store = { ...store.store, providers: secured, settings: upgradedDefault ? settings : legacy } }
-    catch { for (const provider of providers) if (provider.apiKey && !provider.apiKey.startsWith(PROVIDER_SECRET_PREFIX)) unavailable.add(provider.id) }
+    catch { for (const provider of providers) if (provider.apiKey && !isSealedProviderKey(provider.apiKey)) unavailable.add(provider.id) }
   }
   return secured.map(provider => {
     const opened = unavailable.has(provider.id) ? { key: '', unavailable: true } : openProviderKey(provider.apiKey, crypto)
