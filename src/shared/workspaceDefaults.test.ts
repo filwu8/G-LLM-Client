@@ -12,13 +12,16 @@ import { join } from 'node:path'
 import type { AppSettings, ConversationWorkspace } from './types'
 import {
   allWorkspaceCapabilities,
+  bulkWorkspaceAgentSettings,
   capabilitiesForNewWorkspace,
   capabilitiesOf,
   EMPTY_WORKSPACE_CAPABILITIES,
   mergeLinkedFolders,
   rememberCapabilities,
   resolveWorkspaceFolder,
+  sanitizeWorkspaceAgentSettings,
   unlinkFolder,
+  withAssistantWorkspaceDefaults,
   withLinkedFolderCopy,
   withNewWorkspaceCapabilities,
   workspaceGrantSubject
@@ -128,15 +131,80 @@ test('assistant settings expose a default folder and the dialog saves it', async
   assert.match(app, /\(workspacePath \|\| undefined\) !== \(assistant\.workspacePath \|\| undefined\)/)
 })
 
-test('capability dialog has select-all/clear and settings expose the opt-in', async () => {
+test('select all covers every checkbox, including variable injection', () => {
+  const current = { executionMode: 'host' as const, harness: { sandboxMode: 'read-only' as const, delegateAll: false, enabled: false } }
+  const all = bulkWorkspaceAgentSettings(true, ['ERP_KEY', 'ERP_KEY', ''], current)
+  assert.deepEqual(
+    { ...all, envNames: undefined, harness: undefined },
+    {
+      nativeExecution: true, loadAgentsMd: true, envNames: undefined, executionMode: 'host', sandboxNetwork: true,
+      computerAccess: true, browserAccess: true, computerWindowAccess: true, browserWindowAccess: true, harness: undefined
+    }
+  )
+  assert.deepEqual(all.envNames, ['ERP_KEY'])
+  assert.deepEqual(all.harness, { sandboxMode: 'read-only', delegateAll: true, enabled: true })
+  const none = bulkWorkspaceAgentSettings(false, ['ERP_KEY'], current)
+  assert.deepEqual(none.envNames, [])
+  assert.equal(none.nativeExecution, false)
+  assert.equal(none.loadAgentsMd, false)
+  assert.equal(none.sandboxNetwork, false)
+  assert.equal(none.computerAccess, false)
+  assert.equal(none.browserAccess, false)
+  assert.equal(none.computerWindowAccess, false)
+  assert.equal(none.browserWindowAccess, false)
+  assert.equal(none.harness?.delegateAll, false)
+  assert.equal(none.executionMode, 'host')
+})
+
+test('assistant defaults apply to derived workspaces but never to an explicit grant', () => {
+  const defaults = bulkWorkspaceAgentSettings(true, ['ERP_KEY'])
+  const assistant = { name: 'Analyst', workspacePath: '/assistant', workspaceAgentDefaults: defaults }
+  const derived = resolveWorkspaceFolder(undefined, assistant, undefined, 'ask', 9)
+  assert.ok(derived)
+  assert.equal(derived.nativeExecution, true)
+  assert.equal(derived.loadAgentsMd, true)
+  assert.deepEqual(derived.envNames, ['ERP_KEY'])
+  assert.equal(derived.sandboxNetwork, true)
+  assert.equal(derived.harness?.delegateAll, true)
+  const explicit = workspace({ rootPath: '/chosen', nativeExecution: false })
+  assert.equal(resolveWorkspaceFolder(explicit, assistant, undefined), explicit)
+  const managed = withAssistantWorkspaceDefaults(workspace({ rootPath: '/managed' }), assistant)
+  assert.equal(managed.computerAccess, true)
+})
+
+test('assistant defaults are sanitized instead of trusting persisted values', () => {
+  assert.equal(sanitizeWorkspaceAgentSettings(null), undefined)
+  assert.equal(sanitizeWorkspaceAgentSettings({ nativeExecution: 'yes' }), undefined)
+  const saved = sanitizeWorkspaceAgentSettings({
+    nativeExecution: true,
+    envNames: ['GOOD', '1BAD', 'GOOD'],
+    executionMode: 'host',
+    harness: { enabled: true, delegateAll: true, sandboxMode: 'danger-full-access', provider: 'x' }
+  })
+  assert.ok(saved)
+  assert.deepEqual(saved.envNames, ['GOOD'])
+  assert.equal(saved.executionMode, 'host')
+  assert.deepEqual(saved.harness, { enabled: true, delegateAll: true, sandboxMode: 'danger-full-access', provider: 'x' })
+  const invalidMode = sanitizeWorkspaceAgentSettings({ harness: { sandboxMode: 'anything' } })
+  assert.equal(invalidMode?.harness?.sandboxMode, undefined)
+})
+
+test('capability dialog has select-all/clear and settings are saved to the assistant', async () => {
   const dialog = await readFile(join(repoRoot, 'src/renderer/src/WorkspaceAgentSettings.tsx'), 'utf8')
+  const panel = await readFile(join(repoRoot, 'src/renderer/src/WorkspaceFilesPanel.tsx'), 'utf8')
   const app = await readFile(join(repoRoot, 'src/renderer/src/App.tsx'), 'utf8')
   assert.match(dialog, /capabilitiesSelectAll/)
   assert.match(dialog, /capabilitiesClearAll/)
-  assert.match(dialog, /allWorkspaceCapabilities\(true\)/)
-  assert.match(dialog, /allWorkspaceCapabilities\(false\)/)
-  assert.match(app, /rememberCapabilitiesTitle/)
-  assert.match(app, /rememberCapabilities\(settings, workspace\)/)
+  assert.match(dialog, /bulkWorkspaceAgentSettings\(true/)
+  assert.match(dialog, /bulkWorkspaceAgentSettings\(false/)
+  assert.match(dialog, /setRows\(current => current\.map\(row => \(\{ \.\.\.row, enabled: all\.envNames\.includes\(row\.name\) \}\)\)\)/)
+  assert.match(dialog, /agentSettingsAssistantScope/)
+  assert.match(panel, /assistantName=\{assistantName\}/)
+  assert.match(app, /workspaceAgentDefaults: settings/)
+  assert.match(app, /changeConversationWorkspaceApproval\(currentWorkspace\?\.approvalMode \?\? 'ask', settings, false\)/)
+  assert.match(app, /withAssistantWorkspaceDefaults\(withNewWorkspaceCapabilities/)
+  const storage = await readFile(join(repoRoot, 'src/main/storage.ts'), 'utf8')
+  assert.match(storage, /workspaceAgentDefaults: sanitizeWorkspaceAgentSettings/)
 })
 
 test('an assistant default folder is attributed to the assistant in the access confirmation', () => {

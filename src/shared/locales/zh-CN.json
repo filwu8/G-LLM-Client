@@ -734,6 +734,7 @@
     "desktopAccess": "电脑与浏览器",
     "capabilitiesSelectAll": "全选",
     "capabilitiesClearAll": "全部取消",
+    "agentSettingsAssistantScope": "保存后对助手「{{name}}」生效：该助手新开会话会沿用这些选择，其他助手不受影响。",
     "managedDirectory": "会话工作空间",
     "computerAccess": "运行本机命令",
     "computerAccessDescription": "允许通过本机命令检查环境、安装软件和自动化应用。命令可访问工作区以外的文件和网络；macOS 可能另行请求自动化或辅助功能权限，系统提权由你手动完成。",

@@ -2,7 +2,7 @@
 
 ## 职责与使用
 
-客户端提供通用工具、系统隔离、审批与本地变量存储。模型根据 `AGENTS.md` / `SKILL.md` 决定业务配置需求及认证步骤；客户端不内置 ERP 账号或业务 API 字段。
+客户端提供通用工具、系统隔离、审批与本地变量存储。模型根据 `AGENTS.md` / `SKILL.md` 决定业务配置需求及认证步骤；客户端不内置 ERP 账号或业务 API 字段。Agent 设置中的「全选／全部取消」覆盖弹窗内所有勾选项（包括变量注入）；保存时整份设置写入当前助手，该助手新开会话会继承，其他助手不受影响。变量的具体值仍按工作区加密保存，换工作区后可能需要重新填写。
 
 专用浏览器窗口沿用主程序的品牌图标，开发版和安装版分别从项目资源及安装资源读取同一张图。当前每个会话只有一个浏览器页面，`navigate` 会替换当前页面；尚无标签栏或新建／切换／关闭标签工具，网站弹窗及新窗口仍被阻止。
 
@@ -89,7 +89,7 @@ Python 工具和 Shell 的 PATH 优先使用同一套已发现的 Python 安装�
 
 ## English
 
-The client supplies generic execution, permissions and local credentials; the model uses AGENTS.md/SKILL.md for business onboarding. Enable Python/Shell in Agent settings. OS sandboxing is the default, including older conversations without an explicit mode. Networking defaults to off; enabling it permits general Internet/LAN access, not a domain allowlist. Host execution is a separate explicit opt-in, never an automatic fallback.
+The client supplies generic execution, permissions and local credentials; the model uses AGENTS.md/SKILL.md for business onboarding. Enable Python/Shell in Agent settings. Select all / clear all in the dialog covers every checkbox, including variable injection; saving stores the whole setting set on the current assistant, which new conversations inherit while other assistants stay unchanged. Variable values remain encrypted per workspace and may need re-entry in a different workspace. OS sandboxing is the default, including older conversations without an explicit mode. Networking defaults to off; enabling it permits general Internet/LAN access, not a domain allowlist. Host execution is a separate explicit opt-in, never an automatic fallback.
 
 Unbound conversations do not show workspace approval/execution settings or inherit a draft folder grant. Unbinding cancels execution and pending approvals. Agent settings automatically exercise the selected runtime configuration using isolated temporary fixtures: folder access, Python, Python from Shell, file writeback, outside-file isolation, and (when enabled) example.com DNS/TCP. Checks never use business files, credentials or business APIs; passing does not validate authentication, optional packages or the full workspace snapshot size. Shell PATH prioritizes the same discovered Python as the Python tool. macOS network-enabled profiles permit only the additional DNS service/socket access required by the system resolver; network-disabled profiles do not include it.
 

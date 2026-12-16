@@ -734,6 +734,7 @@
     "desktopAccess": "Computer & browser",
     "capabilitiesSelectAll": "Select all",
     "capabilitiesClearAll": "Clear all",
+    "agentSettingsAssistantScope": "Saving applies to assistant \"{{name}}\": new conversations with this assistant inherit these choices; other assistants are unaffected.",
     "managedDirectory": "Conversation workspace",
     "computerAccess": "Run host commands",
     "computerAccessDescription": "Allow host commands to inspect the environment, install software and automate applications. Commands can access files and networks outside the workspace. macOS may also require Automation or Accessibility permission; handle OS elevation manually.",

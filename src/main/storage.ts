@@ -67,7 +67,7 @@ import type {
   WorkspaceAgentResult,
   WorkspaceCapabilityDefaults
 } from '../shared/types'
-import { mergeLinkedFolders, resolveWorkspaceFolder, withNewWorkspaceCapabilities } from '../shared/workspaceDefaults.ts'
+import { mergeLinkedFolders, resolveWorkspaceFolder, sanitizeWorkspaceAgentSettings, withAssistantWorkspaceDefaults, withNewWorkspaceCapabilities } from '../shared/workspaceDefaults.ts'
 import {
   GOLD_THEME_REVIEW_REQUEST_COUNT,
   evaluateGoldThemeEligibility
@@ -378,13 +378,13 @@ function createDefaultConversationWorkspace(conversationId: string, projectId = 
   const assistant = getAssistants(conversation?.projectId ?? projectId).find(item => item.id === conversation?.assistantId)
   const resolved = resolveWorkspaceFolder(conversation?.workspace, assistant, project, approvalMode)
   if (resolved) {
-    return withNewWorkspaceCapabilities({
+    return withAssistantWorkspaceDefaults(withNewWorkspaceCapabilities({
       ...resolved,
       kind: isPathInside(resolved.rootPath, join(activeDataRoot, 'agent-workspaces')) ? 'managed' as const : 'external' as const,
-      nativeExecution: false
-    }, settings)
+      nativeExecution: resolved.nativeExecution ?? false
+    }, settings), assistant)
   }
-  return withNewWorkspaceCapabilities({ ...createManagedWorkspace(activeDataRoot, conversationId, storageT('workspace.managedDirectory')), approvalMode }, settings)
+  return withAssistantWorkspaceDefaults(withNewWorkspaceCapabilities({ ...createManagedWorkspace(activeDataRoot, conversationId, storageT('workspace.managedDirectory')), approvalMode }, settings), assistant)
 }
 
 function switchDataRoot(targetPath: string, customRoot?: string): void {
@@ -1592,6 +1592,7 @@ function sanitizeAssistant(assistant: Assistant, fallbackProjectId = getActivePr
     pinnedAt: Number.isFinite(assistant.pinnedAt) && Number(assistant.pinnedAt) > 0
       ? Number(assistant.pinnedAt)
       : undefined,
+    workspaceAgentDefaults: sanitizeWorkspaceAgentSettings(assistant.workspaceAgentDefaults),
     name: assistant.name.trim() || '未命名助手',
     title: assistant.title.trim() || '自定义助手',
     tone: assistant.tone.trim() || '专属助手',

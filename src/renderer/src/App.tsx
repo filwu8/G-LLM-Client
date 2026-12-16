@@ -138,7 +138,7 @@ import { ModelResponseWait, WorkspaceActivityLog, WorkspaceApprovalDialog, Works
 import { WorkspaceInteractionDialog } from './WorkspaceInteractionDialog'
 import { DesktopAccessSetupDialog, prefetchWorkspaceAgentSettings, prefetchWorkspaceExecutionCheck, type WorkspaceAgentSettings } from './WorkspaceAgentSettings'
 import { goalTaskForWorkspaceRetry, hasUnfinishedWorkspaceTask, relocateWorkspaceLocation, shouldRegenerateWithWorkspace, usesWorkspaceAgent } from '@shared/workspaceRouting'
-import { mergeLinkedFolders, rememberCapabilities, resolveWorkspaceFolder, unlinkFolder, withLinkedFolderCopy, withNewWorkspaceCapabilities, workspaceGrantSubject } from '@shared/workspaceDefaults'
+import { mergeLinkedFolders, rememberCapabilities, resolveWorkspaceFolder, unlinkFolder, withAssistantWorkspaceDefaults, withLinkedFolderCopy, withNewWorkspaceCapabilities, workspaceGrantSubject } from '@shared/workspaceDefaults'
 import { WorkspaceFilesPanel } from './WorkspaceFilesPanel'
 import { classifyDroppedFiles, droppedFileInputs, droppedFilesFromTransfer, transferHasFiles } from './droppedFiles'
 import { getModelDisplayLabel, getModelOptions, ModelAccessTierBadge, ModelPickerMenu } from './ModelPicker'
@@ -1141,7 +1141,7 @@ export default function App() {
   // Only a freshly derived folder may inherit remembered capabilities; an
   // explicit conversation grant keeps the choices the user made for it.
   const currentWorkspace = conversationWorkspace(activeConversation, draftWorkspace)
-    ?? (resolvedFolder ? withNewWorkspaceCapabilities(resolvedFolder, settings) : undefined)
+    ?? (resolvedFolder ? withAssistantWorkspaceDefaults(withNewWorkspaceCapabilities(resolvedFolder, settings), activeAssistant) : undefined)
 
   // Fetch the workspace-agent settings before the user opens the dialog, so the
   // first paint there carries real data instead of repainting ~120ms later.
@@ -3246,10 +3246,12 @@ export default function App() {
     if (!workspace.browserAccess) await window.gllm.closeAgentBrowser(activeConversation.id)
   }
 
-  async function changeConversationWorkspaceApproval(approvalMode: NonNullable<ConversationWorkspace['approvalMode']>, agentSettings?: WorkspaceAgentSettings) {
+  async function changeConversationWorkspaceApproval(approvalMode: NonNullable<ConversationWorkspace['approvalMode']>, agentSettings?: WorkspaceAgentSettings, rememberGlobally = true) {
     if (!currentWorkspace) return
     const workspace = { ...currentWorkspace, ...agentSettings, approvalMode, lastVerifiedAt: Date.now() }
-    if (settings) {
+    // Assistant-level defaults are scoped to that assistant. Do not also write
+    // the global capability fallback, which would leak the choice to others.
+    if (rememberGlobally && settings) {
       const remembered = rememberCapabilities(settings, workspace)
       if (remembered !== settings) await saveSettings(remembered)
     }
@@ -4243,13 +4245,16 @@ export default function App() {
             if (!files.length) return
             event.preventDefault(); event.stopPropagation(); void dropComposerFiles(files)
           }}>
-          {filesOpen && <WorkspaceFilesPanel workspace={currentWorkspace} busy={isPickingAttachment || isStreaming} dragOver={isDragOver}
+          {filesOpen && <WorkspaceFilesPanel workspace={currentWorkspace} assistantName={activeAssistant?.name} busy={isPickingAttachment || isStreaming} dragOver={isDragOver}
             conversationId={activeConversationId} running={isStreaming}
             onPickFolder={() => void pickWorkspaceFolder()} onManage={() => setSpaceCenterOpen(true)}
             onOpenDirectory={() => { if (currentWorkspace) void openWorkspaceDirectory(currentWorkspace.rootPath) }}
             onUnbind={() => void unbindConversationWorkspace()}
             onUnlinkFolder={sourcePath => void unlinkSingleFolder(sourcePath)}
-            onAgentSettingsChange={(settings) => changeConversationWorkspaceApproval(currentWorkspace?.approvalMode ?? 'ask', settings)} />}
+            onAgentSettingsChange={async (settings) => {
+              await changeConversationWorkspaceApproval(currentWorkspace?.approvalMode ?? 'ask', settings, false)
+              if (activeAssistant) await saveAssistant({ ...activeAssistant, workspaceAgentDefaults: settings })
+            }} />}
           <div className={`message-viewport${showActivityPanel ? ' has-activity-panel' : ''}`}>
           <div className="messages" ref={listRef} onScroll={updateMessageScrollState} onWheel={handleMessageWheel}>
             {isManagedGllmProvider(conversationProvider) && <GllmAccountPanel provider={conversationProvider} onManualConfiguration={() => setSettingsOpen(true)} />}

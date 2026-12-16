@@ -277,6 +277,8 @@ export interface Assistant {
   delegateAssistantIds?: string[]
   /** Default working folder inherited by new conversations of this assistant. */
   workspacePath?: string
+  /** Agent settings inherited by new workspaces of this assistant. */
+  workspaceAgentDefaults?: WorkspaceAgentSettings
   modelProviderId?: string
   modelId?: string
   builtIn?: boolean
@@ -790,6 +792,21 @@ export interface ConversationWorkspace {
   harness?: WorkspaceHarnessConfig
   grantedAt: number
   lastVerifiedAt: number
+}
+
+/** Workspace-level agent settings, also stored per assistant as its defaults. */
+export interface WorkspaceAgentSettings {
+  nativeExecution: boolean
+  loadAgentsMd: boolean
+  /** Variable names allowed for injection; secrets stay in the workspace vault. */
+  envNames: string[]
+  executionMode: 'sandbox' | 'host'
+  sandboxNetwork: boolean
+  computerAccess: boolean
+  browserAccess: boolean
+  computerWindowAccess: boolean
+  browserWindowAccess: boolean
+  harness?: WorkspaceHarnessConfig
 }
 
 /** Status of the embedded DeepSeek Harness runtime, surfaced to the UI. */

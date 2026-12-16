@@ -2,9 +2,9 @@
 import { startTransition, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { X, Plus, Trash2 } from 'lucide-react'
-import type { ConversationWorkspace } from '@shared/types'
-import { allWorkspaceCapabilities } from '@shared/workspaceDefaults'
-export type WorkspaceAgentSettings = Pick<ConversationWorkspace, 'nativeExecution' | 'loadAgentsMd' | 'envNames' | 'executionMode' | 'sandboxNetwork' | 'computerAccess' | 'browserAccess' | 'computerWindowAccess' | 'browserWindowAccess' | 'harness'>
+import type { ConversationWorkspace, WorkspaceAgentSettings } from '@shared/types'
+import { bulkWorkspaceAgentSettings } from '@shared/workspaceDefaults'
+export type { WorkspaceAgentSettings } from '@shared/types'
 interface VariableRow { name: string; description: string; configured: boolean; value: string; enabled: boolean }
 
 type WorkspaceAgentSettingsPayload = Awaited<ReturnType<typeof window.gllm.getWorkspaceAgentSettings>>
@@ -104,8 +104,8 @@ export function DesktopAccessSetupDialog({ workspace, onSave, onClose }: { works
   return <WorkspaceAgentSettingsDialog workspace={candidate} onClose={onClose} onSave={settings => onSave({ ...candidate, ...settings, lastVerifiedAt: Date.now() })} />
 }
 
-export function WorkspaceAgentSettingsDialog({ workspace, onSave, onClose }: {
-  workspace: ConversationWorkspace; onSave: (settings: WorkspaceAgentSettings) => Promise<void>; onClose: () => void
+export function WorkspaceAgentSettingsDialog({ workspace, assistantName, onSave, onClose }: {
+  workspace: ConversationWorkspace; assistantName?: string; onSave: (settings: WorkspaceAgentSettings) => Promise<void>; onClose: () => void
 }) {
   const { t } = useTranslation()
   const prefetched = settingsPrefetch.get(workspace.rootPath)
@@ -203,20 +203,33 @@ export function WorkspaceAgentSettingsDialog({ workspace, onSave, onClose }: {
       <p><strong>{t('workspace.desktopAccess')}</strong> · {window.gllm.platform === 'darwin' ? 'macOS' : window.gllm.platform === 'win32' ? 'Windows' : 'Linux'}</p>
       <div className="workspace-capability-bulk">
         <button className="secondary-action" type="button" onClick={() => {
-          const all = allWorkspaceCapabilities(true)
+          const all = bulkWorkspaceAgentSettings(true, rows.map(row => row.name), { executionMode, harness: { ...(workspace.harness ?? {}), enabled: harnessEnabled, delegateAll: harnessDelegateAll, sandboxMode: harnessSandboxMode } })
           setBrowserWindowAccess(all.browserWindowAccess)
           setComputerWindowAccess(all.computerWindowAccess)
           setComputerAccess(all.computerAccess)
           setBrowserAccess(all.browserAccess)
+          setLoadAgentsMd(all.loadAgentsMd)
+          setNativeExecution(all.nativeExecution)
+          setSandboxNetwork(all.sandboxNetwork)
+          setHarnessEnabled(all.harness?.enabled === true)
+          setHarnessDelegateAll(all.harness?.delegateAll === true)
+          setRows(current => current.map(row => ({ ...row, enabled: all.envNames.includes(row.name) })))
         }}>{t('workspace.capabilitiesSelectAll')}</button>
         <button className="secondary-action" type="button" onClick={() => {
-          const none = allWorkspaceCapabilities(false)
+          const none = bulkWorkspaceAgentSettings(false, rows.map(row => row.name), { executionMode, harness: { ...(workspace.harness ?? {}), enabled: harnessEnabled, delegateAll: harnessDelegateAll, sandboxMode: harnessSandboxMode } })
           setBrowserWindowAccess(none.browserWindowAccess)
           setComputerWindowAccess(none.computerWindowAccess)
           setComputerAccess(none.computerAccess)
           setBrowserAccess(none.browserAccess)
+          setLoadAgentsMd(none.loadAgentsMd)
+          setNativeExecution(none.nativeExecution)
+          setSandboxNetwork(none.sandboxNetwork)
+          setHarnessEnabled(false)
+          setHarnessDelegateAll(false)
+          setRows(current => current.map(row => ({ ...row, enabled: false })))
         }}>{t('workspace.capabilitiesClearAll')}</button>
       </div>
+      {assistantName && <p className="workspace-files-hint">{t('workspace.agentSettingsAssistantScope', { name: assistantName })}</p>}
       <label><input type="checkbox" checked={browserWindowAccess} onChange={event => setBrowserWindowAccess(event.target.checked)} />{t('workspace.browserWindowAccess')}</label>
       <p>{t('workspace.browserWindowAccessDescription')}</p>
       {window.gllm.platform === 'win32' && <>

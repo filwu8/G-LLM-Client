@@ -5,8 +5,9 @@ import { useTranslation } from 'react-i18next'
 import type { ConversationWorkspace } from '@shared/types'
 import { WorkspaceAgentSettingsDialog, type WorkspaceAgentSettings } from './WorkspaceAgentSettings'
 
-export function WorkspaceFilesPanel({ workspace, busy, dragOver, conversationId, running, onPickFolder, onManage, onOpenDirectory, onUnbind, onUnlinkFolder, onAgentSettingsChange }: {
+export function WorkspaceFilesPanel({ workspace, assistantName, busy, dragOver, conversationId, running, onPickFolder, onManage, onOpenDirectory, onUnbind, onUnlinkFolder, onAgentSettingsChange }: {
   workspace?: ConversationWorkspace
+  assistantName?: string
   busy: boolean
   dragOver?: boolean
   conversationId?: string | null
@@ -118,6 +119,6 @@ export function WorkspaceFilesPanel({ workspace, busy, dragOver, conversationId,
       <p className="workspace-files-hint">{t('workspaceFiles.folderHint')}</p>
       <p className="workspace-files-hint"><Paperclip size={11} />{t('workspaceFiles.dropHint')}</p>
     </>}
-    {agentSettingsOpen && onAgentSettingsChange && workspace && <WorkspaceAgentSettingsDialog workspace={workspace} onSave={onAgentSettingsChange} onClose={() => setAgentSettingsOpen(false)} />}
+    {agentSettingsOpen && onAgentSettingsChange && workspace && <WorkspaceAgentSettingsDialog workspace={workspace} assistantName={assistantName} onSave={onAgentSettingsChange} onClose={() => setAgentSettingsOpen(false)} />}
   </section>
 }

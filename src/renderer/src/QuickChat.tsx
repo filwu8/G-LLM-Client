@@ -85,7 +85,7 @@ import { WorkspaceInteractionDialog } from './WorkspaceInteractionDialog'
 import { GllmAccountPanel, isManagedGllmProvider } from './GllmAccountPanel'
 import { DesktopAccessSetupDialog, type WorkspaceAgentSettings } from './WorkspaceAgentSettings'
 import { goalTaskForWorkspaceRetry, hasUnfinishedWorkspaceTask, relocateWorkspaceLocation, shouldRegenerateWithWorkspace, usesWorkspaceAgent } from '@shared/workspaceRouting'
-import { mergeLinkedFolders, resolveWorkspaceFolder, unlinkFolder, withLinkedFolderCopy, withNewWorkspaceCapabilities, workspaceGrantSubject } from '@shared/workspaceDefaults'
+import { mergeLinkedFolders, resolveWorkspaceFolder, unlinkFolder, withAssistantWorkspaceDefaults, withLinkedFolderCopy, withNewWorkspaceCapabilities, workspaceGrantSubject } from '@shared/workspaceDefaults'
 import { canEditTranscriptMessage, interactionAnswerMessage, isInteractionAnswerMessageId, messagesForRegeneration } from '@shared/interactionTranscript'
 import { classifyDroppedFiles, droppedFileInputs, droppedFilesFromTransfer, transferHasFiles } from './droppedFiles'
 import { WebSearchModePicker } from './WebSearchModePicker'
@@ -477,7 +477,7 @@ export default function QuickChat() {
     assistant,
     projects.find(project => project.id === activeProjectId)
   )
-  const currentWorkspace = explicitWorkspace ?? (resolvedFolder ? withNewWorkspaceCapabilities(resolvedFolder, settings) : undefined)
+  const currentWorkspace = explicitWorkspace ?? (resolvedFolder ? withAssistantWorkspaceDefaults(withNewWorkspaceCapabilities(resolvedFolder, settings), assistant) : undefined)
   const effectivePermissionMode: AgentPermissionMode =
     quickPermissionMode ?? currentWorkspace?.approvalMode ?? settings?.agentPermissionMode ?? 'ask'
   const webSearchMode: WebSearchMode = settings?.webSearchMode ?? 'off'

@@ -1,5 +1,5 @@
 /* Copyright (c) 2026 GPROPHET LIMITED — SPDX-License-Identifier: BUSL-1.1 — Change Date: 2030-08-01 */
-import type { AgentPermissionMode, AppSettings, Assistant, ConversationWorkspace, Project, WorkspaceCapabilityDefaults } from './types'
+import type { AgentPermissionMode, AppSettings, Assistant, ConversationWorkspace, Project, WorkspaceAgentSettings, WorkspaceCapabilityDefaults, WorkspaceHarnessConfig } from './types'
 
 export const WORKSPACE_CAPABILITY_KEYS = [
   'computerAccess',
@@ -52,6 +52,84 @@ export function withNewWorkspaceCapabilities(
   settings: Pick<AppSettings, 'rememberWorkspaceCapabilities' | 'lastWorkspaceCapabilities'> | null | undefined
 ): ConversationWorkspace {
   return { ...workspace, ...capabilitiesForNewWorkspace(settings) }
+}
+
+const AGENT_ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/
+
+/**
+ * One value for every checkbox in the workspace Agent settings dialog. Variable
+ * rows are included: the user explicitly asked select-all to cover them too.
+ * Selects (execution mode, Harness sandbox mode) are intentionally unchanged.
+ */
+export function bulkWorkspaceAgentSettings(
+  enabled: boolean,
+  variableNames: string[],
+  current?: Pick<WorkspaceAgentSettings, 'executionMode' | 'harness'>
+): WorkspaceAgentSettings {
+  return {
+    nativeExecution: enabled,
+    loadAgentsMd: enabled,
+    envNames: enabled ? [...new Set(variableNames.filter(name => AGENT_ENV_NAME.test(name)))] : [],
+    executionMode: current?.executionMode ?? 'sandbox',
+    sandboxNetwork: enabled,
+    computerAccess: enabled,
+    browserAccess: enabled,
+    computerWindowAccess: enabled,
+    browserWindowAccess: enabled,
+    harness: {
+      ...current?.harness,
+      enabled,
+      delegateAll: enabled,
+      sandboxMode: current?.harness?.sandboxMode ?? 'workspace-write'
+    }
+  }
+}
+
+/** Normalize assistant-level defaults read from persisted storage. */
+export function sanitizeWorkspaceAgentSettings(value: unknown): WorkspaceAgentSettings | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const record = value as Record<string, unknown>
+  const booleanKeys = ['nativeExecution', 'loadAgentsMd', 'sandboxNetwork', 'computerAccess', 'browserAccess', 'computerWindowAccess', 'browserWindowAccess'] as const
+  const defaults = bulkWorkspaceAgentSettings(false, [])
+  let found = false
+  for (const key of booleanKeys) {
+    if (typeof record[key] === 'boolean') { defaults[key] = record[key] as boolean; found = true }
+  }
+  if (record.executionMode === 'sandbox' || record.executionMode === 'host') { defaults.executionMode = record.executionMode; found = true }
+  if (Array.isArray(record.envNames)) {
+    defaults.envNames = [...new Set(record.envNames.filter((name): name is string => typeof name === 'string' && AGENT_ENV_NAME.test(name)))].slice(0, 32)
+    found = true
+  }
+  if (record.harness && typeof record.harness === 'object' && !Array.isArray(record.harness)) {
+    const source = record.harness as Record<string, unknown>
+    const harness: WorkspaceHarnessConfig = {}
+    if (typeof source.enabled === 'boolean') harness.enabled = source.enabled
+    if (typeof source.delegateAll === 'boolean') harness.delegateAll = source.delegateAll
+    if (source.sandboxMode === 'read-only' || source.sandboxMode === 'workspace-write' || source.sandboxMode === 'danger-full-access') harness.sandboxMode = source.sandboxMode
+    for (const key of ['provider', 'model', 'profile', 'runtimePath'] as const) {
+      if (typeof source[key] === 'string' && source[key].trim()) harness[key] = source[key].trim().slice(0, 1000)
+    }
+    if (Object.keys(harness).length > 0) { defaults.harness = harness; found = true }
+  }
+  return found ? defaults : undefined
+}
+
+/**
+ * Apply an assistant's remembered settings to a freshly derived workspace.
+ * Existing conversation grants are never rewritten: callers only use this on
+ * workspaces that did not exist before this run.
+ */
+export function withAssistantWorkspaceDefaults(
+  workspace: ConversationWorkspace,
+  assistant: Pick<Assistant, 'workspaceAgentDefaults'> | null | undefined
+): ConversationWorkspace {
+  const defaults = sanitizeWorkspaceAgentSettings(assistant?.workspaceAgentDefaults)
+  if (!defaults) return workspace
+  return {
+    ...workspace,
+    ...defaults,
+    harness: defaults.harness ? { ...workspace.harness, ...defaults.harness } : workspace.harness
+  }
 }
 
 /**
@@ -175,14 +253,14 @@ export function workspaceGrantSubject(
  */
 export function resolveWorkspaceFolder(
   conversationWorkspace: ConversationWorkspace | undefined | null,
-  assistant: Pick<Assistant, 'workspacePath' | 'name'> | undefined | null,
+  assistant: Pick<Assistant, 'workspacePath' | 'name' | 'workspaceAgentDefaults'> | undefined | null,
   project: Pick<Project, 'workspacePath' | 'name' | 'id' | 'createdAt' | 'updatedAt'> | undefined | null,
   approvalMode: AgentPermissionMode = 'ask',
   now = Date.now()
 ): ConversationWorkspace | undefined {
   if (conversationWorkspace) return conversationWorkspace
   if (assistant?.workspacePath) {
-    return {
+    return withAssistantWorkspaceDefaults({
       rootPath: assistant.workspacePath,
       displayName: folderName(assistant.workspacePath) || assistant.name,
       permission: 'read-write',
@@ -190,10 +268,10 @@ export function resolveWorkspaceFolder(
       approvalMode,
       grantedAt: now,
       lastVerifiedAt: now
-    }
+    }, assistant)
   }
   if (project?.workspacePath) {
-    return {
+    return withAssistantWorkspaceDefaults({
       rootPath: project.workspacePath,
       displayName: project.name,
       permission: 'read-write',
@@ -202,7 +280,7 @@ export function resolveWorkspaceFolder(
       approvalMode,
       grantedAt: project.createdAt,
       lastVerifiedAt: project.updatedAt
-    }
+    }, assistant)
   }
   return undefined
 }
