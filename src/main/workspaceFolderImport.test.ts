@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 GPROPHET LIMITED — SPDX-License-Identifier: BUSL-1.1  — Change Date: 2030-08-01 */
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -24,7 +24,10 @@ test('imports a whole folder tree into incoming and leaves the original untouche
     const result = await importWorkspaceFolder(root, source)
 
     assert.equal(result.relativePath, 'incoming/合同资料')
-    assert.equal(result.sourcePath, source)
+    // The importer returns a canonical realpath. tmpdir() can be a symlink
+    // (/var -> /private/var on macOS) or an 8.3 short name (RUNNER~1 on CI
+    // Windows), so the raw source string is not the same spelling everywhere.
+    assert.equal(result.sourcePath, await realpath(source))
     assert.equal(result.fileCount, 2)
     assert.equal(result.skippedCount, 1)
     assert.equal(await readFile(join(root, result.relativePath, '合同.txt'), 'utf8'), 'original contract')

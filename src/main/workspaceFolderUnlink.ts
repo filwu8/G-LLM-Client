@@ -37,7 +37,10 @@ export async function unlinkWorkspaceFolderCopy(root: string, relativePath: stri
 export async function unlinkLinkedFolder(root: string, sourcePath: string, relativePath?: string): Promise<void> {
   if (relativePath) return unlinkWorkspaceFolderCopy(root, relativePath)
 
-  const name = basename(sourcePath.trim().replace(/[\\/]+$/, ''))
+  // Normalise Windows separators before taking the basename: a sourcePath
+  // recorded on Windows (e.g. C:\Data\Proj) must resolve to "Proj" on POSIX
+  // too, where a backslash is an ordinary character, not a path separator.
+  const name = basename(sourcePath.trim().replace(/[\\/]+$/, '').replace(/\\/g, '/'))
   if (!name || name === '.' || name === '..') throw new Error('无法确定要解除的文件夹')
   assertWorkspacePathAllowed(name)
 
