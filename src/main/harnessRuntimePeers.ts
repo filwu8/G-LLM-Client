@@ -50,3 +50,26 @@ export function peerInstallVersion(packageName: string, dshVersion: string): str
 export function peerInstallSpecs(dshVersion: string): string[] {
   return HARNESS_EXTRA_PEERS.map((name) => `${name}@${peerInstallVersion(name, dshVersion)}`)
 }
+
+/**
+ * Check a prepared runtime manifest against the shared peer mapping.
+ *
+ * Kept as a pure function so the check can run anywhere: the prepare script
+ * calls it on the freshly written manifest (release builds), while unit tests
+ * exercise it with in-memory manifests without needing the ~600 MB runtime.
+ * Returns human-readable mismatches; an empty array means the manifest agrees.
+ */
+export function manifestPeerMismatches(
+  installed: Record<string, string | undefined>,
+  dshVersion: string
+): string[] {
+  const mismatches: string[] = []
+  for (const name of HARNESS_EXTRA_PEERS) {
+    const expected = peerInstallVersion(name, dshVersion).replace(/^\^/, '')
+    const actual = String(installed[name] ?? '').replace(/^\^/, '')
+    if (actual !== expected) {
+      mismatches.push(`${name}: expected ${expected}, got ${actual || '(missing)'}`)
+    }
+  }
+  return mismatches
+}

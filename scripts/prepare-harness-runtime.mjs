@@ -16,10 +16,10 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { peerInstallSpecs } from '../src/main/harnessRuntimePeers.ts'
+import { manifestPeerMismatches, peerInstallSpecs } from '../src/main/harnessRuntimePeers.ts'
 
 const PROJECT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const TARGET = join(PROJECT, 'resources', 'harness-runtime')
@@ -66,6 +66,11 @@ function main() {
   console.log('[2/4] Closing dsh peer-dependency gaps…')
   for (const spec of peerInstallSpecs(DSH_VERSION)) {
     run('npm', ['install', spec, '--legacy-peer-deps', '--no-audit', '--no-fund'])
+  }
+  const installed = JSON.parse(readFileSync(manifestPath, 'utf8')).dependencies ?? {}
+  const mismatches = manifestPeerMismatches(installed, DSH_VERSION)
+  if (mismatches.length) {
+    throw new Error(`Harness runtime manifest disagrees with peer mapping:\n  ${mismatches.join('\n  ')}`)
   }
 
   console.log('[3/4] Verifying runtime handshake…')

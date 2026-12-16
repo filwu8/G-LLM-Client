@@ -59,6 +59,12 @@ overrides:
   source-map-js: 1.2.2
   browserslist: 4.29.3
   baseline-browser-mapping: 2.11.29
+  # app-builder-lib pins semver ~7.7.3; that range carries a ReDoS advisory
+  # (GHSA-rfgr-cjwv-66j6) which makes `pnpm audit --audit-level low` fail on
+  # every CI/Release runner. 7.8.6 is the first patched 7.x and is already
+  # resolved elsewhere in the tree, so this is a same-major bump.
+  'app-builder-lib>semver': 7.8.6
+  'electron-updater>semver': 7.8.6
 
 # Slow down newly published packages long enough for common registry incidents to
 # be detected, reject transitive git/tarball sources, and prevent provenance
