@@ -2,9 +2,9 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-Current code version: [V2.0.39](docs/releases/v2.0.39.md)
+Current code version: [V2.0.40](docs/releases/v2.0.40.md)
 
-Current public Microsoft Store version: [V2.0.36](https://apps.microsoft.com/detail/9MVD547V4ZN9), released on 2026-12-08. Latest GitHub stable release: [V2.0.39](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.39), released on 2026-12-17.
+Current public Microsoft Store version: [V2.0.36](https://apps.microsoft.com/detail/9MVD547V4ZN9), released on 2026-12-08. Latest GitHub stable release: [V2.0.40](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.40), released on 2026-12-17.
 
 > Starting with V1.1.0, the source is licensed under BUSL-1.1 for free personal and internal business use; each version's conversion date is defined by the `LICENSE` included with that release. V1.0.10 and earlier remain under the AGPL-3.0-only license included in their release tags.
 
@@ -24,7 +24,7 @@ Local file tools can generate, modify, and compress files in a conversation. Lig
 | --- | --- |
 | ![PDF compression task in the dark theme](./docs/images/gllm-dark-file-tools.png) | ![PDF compression task in the light theme](./docs/images/gllm-light-file-tools.png) |
 
-## V2.0.39 Quieter Local Experience
+## V2.0.40 Quieter Local Experience
 
 - macOS secrets now use a local AES-256-GCM key file instead of the login keychain. Ad-hoc-signed builds no longer prompt for keychain access after an upgrade, and values sealed by the retired backend are reported unavailable instead of triggering a dialog.
 - The top workspace panel shows only authorized folders, capability badges and the Open working folder button. It no longer enumerates thousands of child files; full browsing stays in the OS file manager.
