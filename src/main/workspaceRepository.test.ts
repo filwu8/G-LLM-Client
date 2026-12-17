@@ -74,11 +74,13 @@ test('an authorized folder is readable by absolute path, an unrelated one is ref
     await writeFile(resolve(external, 'granted.ts'), 'granted\n')
     const file = await repositoryText(root, resolve(external, 'granted.ts'), [canonical])
     assert.match(file.text, /granted/)
-    // Windows path casing differs between mkdtemp and realpath on CI runners;
-    // the same folder must still authorize when its case differs.
+    // Windows temp dirs can be 8.3 short names while realpath returns the long
+    // name, and drive-letter casing varies. Both spellings must authorize.
     if (process.platform === 'win32') {
       const mixed = await repositoryText(root, resolve(external, 'granted.ts').toUpperCase(), [canonical.toUpperCase()])
       assert.match(mixed.text, /granted/)
+      const viaCanonical = await repositoryText(root, resolve(canonical, 'granted.ts'), [external])
+      assert.match(viaCanonical.text, /granted/)
     }
     await assert.rejects(repositoryText(root, resolve(external, 'granted.ts')), /authorized/)
   } finally {

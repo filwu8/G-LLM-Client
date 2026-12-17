@@ -13,18 +13,22 @@ const MAX_ENTRIES = 10_000
 const MAX_RESPONSE = 12_000
 const posix = (path: string) => path.replaceAll('\\', '/')
 const shown = (path: string) => JSON.stringify(path)
-// Windows drive letters and short names are case-insensitive, but mkdtemp and
-// realpath do not always agree on casing (CI temp dirs exposed this). Compare
-// canonical paths case-insensitively on win32; POSIX keeps its casing.
+// Windows temp dirs are often 8.3 short names (RUNNER~1) while realpath
+// returns the long name, and drive-letter casing varies too. Canonicalize
+// every boundary path before comparing so an authorized folder works no
+// matter which spelling the caller received.
 const comparable = (path: string) => process.platform === 'win32' ? path.toLowerCase() : path
+const canonical = async (path: string) => { try { return await realpath(path) } catch { return resolve(path) } }
 export async function repositoryPath(root: string, input: unknown = '.', extraRoots: readonly string[] = []) {
   if (typeof input !== 'string' || input.length > 1024 || input.includes("\0")) throw new Error('Use a workspace or authorized folder path of at most 1024 characters')
   assertWorkspacePathAllowed(input)
   const canonicalRoot = await realpath(root)
   const absolute = isAbsolute(input) ? resolve(input) : undefined
-  const base = absolute === undefined ? canonicalRoot : [...extraRoots].find(candidate => { const diff = relative(comparable(candidate), comparable(absolute)); return !isAbsolute(diff) && diff !== '..' && !diff.startsWith('..' + sep) })
-  if (absolute !== undefined && base === undefined) throw new Error('Path is outside the authorized folders')
-  const path = absolute ?? resolve(canonicalRoot, input)
+  const canonicalExtra = await Promise.all(extraRoots.map(canonical))
+  const canonicalAbsolute = absolute === undefined ? undefined : await canonical(absolute)
+  const base = canonicalAbsolute === undefined ? canonicalRoot : canonicalExtra.find(candidate => { const diff = relative(comparable(candidate), comparable(canonicalAbsolute)); return !isAbsolute(diff) && diff !== '..' && !diff.startsWith('..' + sep) })
+  if (canonicalAbsolute !== undefined && base === undefined) throw new Error('Path is outside the authorized folders')
+  const path = canonicalAbsolute ?? resolve(canonicalRoot, input)
   const diff = relative(comparable(base ?? canonicalRoot), comparable(path))
   if (diff === '..' || diff.startsWith('..' + (process.platform === 'win32' ? '\\' : '/')) || isAbsolute(diff)) throw new Error('Path is outside the workspace')
   let current = base ?? canonicalRoot
