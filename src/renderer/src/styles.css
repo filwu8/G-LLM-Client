@@ -6857,17 +6857,33 @@ img.space-logo {
   overflow-y: auto;
   padding-right: 2px;
 }
+/* The run history is secondary to the statistics above it. Keep a short
+   viewport with its own scrollbar so the 18 newest runs stay reachable
+   without pushing the heatmap out of view. */
+.agent-runs-panel { flex: 0 0 auto; }
 .agent-runs-panel h3 { margin: 16px 0 10px; font-size: 14px; font-weight: 500; }
-.agent-runs-list { display: flex; flex-direction: column; gap: 6px; }
-.agent-run-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 11px; border: 1px solid hsl(var(--border)); border-radius: 8px; min-width: 0; }
-.agent-run-status { flex: none; font-size: 12px; font-weight: 500; min-width: 76px; }
+.agent-runs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-height: 120px;
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--border)) transparent;
+}
+.agent-runs-list::-webkit-scrollbar { width: 5px; }
+.agent-runs-list::-webkit-scrollbar-thumb { border-radius: 999px; background: hsl(var(--border)); }
+.agent-run-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; border: 0; border-bottom: 1px solid hsl(var(--border) / .5); border-radius: 0; min-width: 0; }
+.agent-run-row:last-child { border-bottom: 0; }
+.agent-run-status { flex: none; font-size: 11px; font-weight: 500; min-width: 64px; }
 .agent-run-status.succeeded { color: hsl(var(--status-success, var(--primary))); }
 .agent-run-status.failed { color: hsl(var(--status-danger, var(--destructive))); }
 .agent-run-status.interrupted { color: hsl(var(--muted-foreground)); }
-.agent-run-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.agent-run-main strong { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agent-run-main small { font-size: 11px; color: hsl(var(--muted-foreground)); }
-.agent-run-error { flex: 0 1 40%; font-size: 11px; color: hsl(var(--muted-foreground)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-run-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.agent-run-main strong { flex: 0 1 auto; min-width: 0; font-size: 11px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-run-main small { flex: 0 1 auto; min-width: 0; font-size: 10px; color: hsl(var(--muted-foreground)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-run-error { flex: 0 1 30%; font-size: 10px; color: hsl(var(--muted-foreground)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .personalization-settings-panel,
 .analytics-settings-panel,
@@ -8117,16 +8133,16 @@ img.space-logo {
 }
 
 .analytics-scope-note {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
+  display: flex;
+  align-items: center;
   gap: 10px;
+  min-height: 38px;
   background: hsl(var(--accent));
-  padding: 12px;
+  padding: 9px 12px;
 }
 
 .analytics-scope-note > svg {
   color: hsl(var(--primary));
-  margin-top: 2px;
 }
 
 .analytics-scope-note strong {
@@ -8134,11 +8150,40 @@ img.space-logo {
   font-size: 14px;
 }
 
-.analytics-scope-note p {
+/* The activity card uses the full drawer width. Day / month / year cells are
+   sized from the available width so no dead space is left on the right. */
+.usage-activity-card {
+  width: 100%;
+}
+
+.usage-range-switch {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 6px;
+  background: hsl(var(--muted) / .35);
+}
+
+.usage-range-switch button {
+  min-width: 30px;
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
   color: hsl(var(--muted-foreground));
-  font-size: 12px;
-  line-height: 1.5;
-  margin: 3px 0 0;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.usage-range-switch button:hover {
+  color: hsl(var(--foreground));
+}
+
+.usage-range-switch button.active {
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
 }
 
 .usage-metric-grid {
@@ -8225,79 +8270,21 @@ img.space-logo {
   color: hsl(var(--primary));
 }
 
-/* A calendar heatmap: square day cells in columns of seven, with a weekday
-   axis on the left. The old layout stretched each cell to the full width of a
-   34px column but capped it at 13px tall, so it looked like a list of bars. */
+/* One grid hosts the month labels, weekday axis and day cells. Because the
+   weekday labels share a row with the cells, each row height follows the
+   square cell width and stays aligned at any drawer width. */
 .usage-calendar {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
   margin-top: 14px;
 }
 
-.usage-heatmap-weekdays {
-  display: grid;
-  grid-template-rows: 18px repeat(7, 13px);
-  gap: 4px;
-  flex: 0 0 auto;
-}
-
-.usage-heatmap-weekdays span {
-  color: hsl(var(--muted-foreground));
-  font-size: 9px;
-  line-height: 13px;
-  text-align: right;
-}
-
-.usage-heatmap-scroll {
-  overflow-x: auto;
-  padding-bottom: 3px;
-}
-
 .usage-heatmap {
-  display: flex;
-  gap: 4px;
-  width: max-content;
-}
-
-.usage-heatmap-week {
   display: grid;
-  grid-template-rows: 18px repeat(7, 13px);
+  grid-template-rows: 18px repeat(7, auto);
   gap: 4px;
-  min-width: 0;
+  width: 100%;
 }
 
-.usage-heatmap-day,
-.usage-heatmap-legend i {
-  display: block;
-  border-radius: 3px;
-  background: hsl(var(--secondary));
-}
-
-.usage-heatmap-day {
-  width: 13px;
-  height: 13px;
-}
-
-.usage-heatmap-day.empty {
-  background: transparent;
-}
-
-.usage-heatmap-day.level-1,
-.usage-heatmap-legend i.level-1 { background: hsl(var(--primary) / 0.2); }
-.usage-heatmap-day.level-2,
-.usage-heatmap-legend i.level-2 { background: hsl(var(--primary) / 0.4); }
-.usage-heatmap-day.level-3,
-.usage-heatmap-legend i.level-3 { background: hsl(var(--primary) / 0.65); }
-.usage-heatmap-day.level-4,
-.usage-heatmap-legend i.level-4 { background: hsl(var(--primary) / 0.92); }
-
-.usage-heatmap-day:hover {
-  outline: 2px solid hsl(var(--ring));
-  outline-offset: 1px;
-}
-
-.usage-heatmap-week small {
+.usage-heatmap-month {
   overflow: visible;
   color: hsl(var(--muted-foreground));
   font-size: 9px;
@@ -8305,14 +8292,104 @@ img.space-logo {
   white-space: nowrap;
 }
 
+.usage-heatmap-weekday {
+  align-self: center;
+  color: hsl(var(--muted-foreground));
+  font-size: 9px;
+  line-height: 1;
+  text-align: right;
+}
+
+.usage-heatmap-week {
+  display: grid;
+  grid-template-rows: repeat(7, auto);
+  gap: 4px;
+  min-width: 0;
+}
+
+.usage-period-grid {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  margin-top: 14px;
+}
+
+.usage-period-grid--month { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.usage-period-grid--year { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+
+.usage-period {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.usage-period small {
+  color: hsl(var(--muted-foreground));
+  font-size: 9px;
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.usage-heatmap-day,
+.usage-period-cell,
+.usage-heatmap-legend i {
+  display: block;
+  border-radius: 3px;
+  background: hsl(var(--secondary));
+}
+
+.usage-heatmap-day,
+.usage-period-cell {
+  width: 100%;
+  max-width: 22px;
+  aspect-ratio: 1;
+}
+
+.usage-heatmap-day {
+  justify-self: center;
+}
+
+.usage-period-cell {
+  margin-inline: auto;
+}
+
+.usage-heatmap-day.empty,
+.usage-period-cell.empty {
+  background: transparent;
+}
+
+.usage-heatmap-day.level-1,
+.usage-period-cell.level-1,
+.usage-heatmap-legend i.level-1 { background: hsl(var(--primary) / 0.2); }
+.usage-heatmap-day.level-2,
+.usage-period-cell.level-2,
+.usage-heatmap-legend i.level-2 { background: hsl(var(--primary) / 0.4); }
+.usage-heatmap-day.level-3,
+.usage-period-cell.level-3,
+.usage-heatmap-legend i.level-3 { background: hsl(var(--primary) / 0.65); }
+.usage-heatmap-day.level-4,
+.usage-period-cell.level-4,
+.usage-heatmap-legend i.level-4 { background: hsl(var(--primary) / 0.92); }
+
+.usage-heatmap-day:hover,
+.usage-period-cell:hover {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 1px;
+}
+
 .usage-heatmap-legend {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: 4px;
   color: hsl(var(--muted-foreground));
   font-size: 10px;
   margin-top: 6px;
+}
+
+.usage-heatmap-legend > span:first-child {
+  margin-inline-end: auto;
 }
 
 .usage-heatmap-legend i {
@@ -10155,7 +10232,7 @@ img.space-logo {
 .workspace-bar-controls > button.workspace-approval-trigger:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 .workspace-capabilities { display: flex; min-width: 0; flex-wrap: wrap; gap: 4px; }
 .workspace-capabilities { gap: 3px; }
-.workspace-capabilities > small { border: 1px solid hsl(var(--border) / .85); border-radius: 4px; padding: 1px 5px; background: hsl(var(--card) / .8); font-size: 10px; opacity: .8; }
+.workspace-capabilities > small { border: 1px solid hsl(var(--primary) / .32); border-radius: 4px; padding: 1px 5px; background: hsl(var(--primary) / .08); color: hsl(var(--primary)); font-size: 10px; }
 
 /* Collapsed workspace bar: one quiet line by default */
 .workspace-bar.is-collapsed { margin-bottom: 7px; background: hsl(var(--muted) / .22); border-color: hsl(var(--border) / .7); }
@@ -11226,21 +11303,22 @@ img.space-logo {
 .workspace-files-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
 .workspace-files-title span { font-size: 10.5px; opacity: .55; white-space: nowrap; }
 .workspace-files-heading button:hover { background: rgba(100,130,180,.1); }
-.workspace-files-empty, .workspace-files-hint { margin: 4px 9px 6px; font-size: 11px; opacity: .62; }
-/* Authorized folders: the single, clear statement of which directories the
-   agent may read and write for this conversation. Full paths stay visible. */
-.workspace-authorized { margin: 4px 7px 6px; padding: 6px 8px; border: 1px solid hsl(var(--border) / .8); border-radius: 7px; background: hsl(var(--muted) / .22); }
+.workspace-files-empty { margin: 4px 9px 6px; font-size: 11px; opacity: .62; }
+/* Authorized folders: the accent color alone carries the permission state —
+   no extra explanatory line. Primary tint marks the folders the assistant
+   can read and write for this conversation. */
+.workspace-authorized { margin: 4px 7px 6px; padding: 6px 8px; border: 1px solid hsl(var(--primary) / .32); border-radius: 7px; background: hsl(var(--primary) / .06); }
 .workspace-authorized-heading { display: flex; min-width: 0; align-items: center; gap: 6px; }
 .workspace-authorized-heading > svg { flex: 0 0 auto; color: hsl(var(--primary)); }
-.workspace-authorized-heading strong { font-size: 11.5px; font-weight: 600; }
+.workspace-authorized-heading strong { font-size: 11.5px; font-weight: 600; color: hsl(var(--primary)); }
 .workspace-authorized-heading small { margin-inline-start: auto; font-size: 10px; opacity: .6; }
-.workspace-authorized .workspace-files-hint { margin: 3px 0 5px; }
+.workspace-authorized .workspace-files-empty { margin: 5px 0 1px; }
 .workspace-authorized-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.workspace-authorized-list li { display: flex; min-width: 0; align-items: center; gap: 6px; padding: 3px 5px; border-radius: 5px; background: hsl(var(--card) / .7); }
-.workspace-authorized-list li > svg { flex: 0 0 auto; opacity: .7; }
+.workspace-authorized-list li { display: flex; min-width: 0; align-items: center; gap: 6px; padding: 3px 5px; border-radius: 5px; background: hsl(var(--card) / .7); box-shadow: inset 2px 0 0 hsl(var(--primary) / .6); }
+.workspace-authorized-list li > svg { flex: 0 0 auto; color: hsl(var(--primary)); opacity: .85; }
 .workspace-authorized-list li span,
 .workspace-authorized-list li .workspace-authorized-path { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; direction: ltr; text-align: left; }
-.workspace-authorized-list li .workspace-authorized-path { flex: 1 1 auto; padding: 0; border: 0; background: transparent; color: hsl(var(--foreground)); cursor: pointer; }
+.workspace-authorized-list li .workspace-authorized-path { flex: 1 1 auto; padding: 0; border: 0; background: transparent; color: hsl(var(--primary) / .92); cursor: pointer; }
 .workspace-authorized-list li .workspace-authorized-path:hover { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: 2px; }
 .workspace-authorized-list li .workspace-authorized-path:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 1px; border-radius: 3px; }
 .workspace-authorized-remove { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; margin-inline-start: auto; padding: 2px; border: 0; border-radius: 4px; background: transparent; color: hsl(var(--muted-foreground)); cursor: pointer; }
@@ -11253,6 +11331,8 @@ img.space-logo {
 .workspace-files-controls button:hover:not(:disabled) { color: hsl(var(--primary)); }
 .workspace-files-controls > button.workspace-unbind-button { margin-inline-start: auto; }
 .workspace-files-controls .workspace-capabilities > small { font-size: 10px; }
+.workspace-bar-controls > button.workspace-agent-badge,
+.workspace-files-controls > button.workspace-agent-badge { padding: 1px 5px; border: 1px solid hsl(var(--primary) / .32); border-radius: 4px; background: hsl(var(--primary) / .08); color: hsl(var(--primary)); }
 /* Drag-over feedback: the whole drop target and the file panel both light up
    so it is obvious that releasing will import the folder. */
 .chat-panel.is-drag-over { outline: 2px dashed hsl(var(--primary)); outline-offset: -3px; border-radius: 10px; background: hsl(var(--primary) / .06); }

@@ -200,6 +200,10 @@ export function WorkspaceBar({ workspace, conversationId, onOpen, onOpenFolder, 
     }).catch(() => { /* The browser control is optional until a window is available. */ })
     return () => { active = false; unsubscribe() }
   }, [conversationId, workspace.browserAccess])
+  // A managed workspace root is the app's private scratch directory, not a
+  // folder the user authorized. External roots were chosen by the user.
+  const hasLinkedFolders = Boolean(workspace.linkedFolders?.length)
+  const authorizedFolders = hasLinkedFolders ? workspace.linkedFolders! : workspace.kind === 'external' ? [workspace.rootPath] : []
   return (
     <>
       <section className={`workspace-bar${collapsed ? ' is-collapsed' : ''}`}>
@@ -224,7 +228,7 @@ export function WorkspaceBar({ workspace, conversationId, onOpen, onOpenFolder, 
                   if (!open) setBrowserConversationId(null)
                 }).catch(() => setBrowserError(true))
               }}><Globe size={13} />{t('workspace.showBrowser')}</button>}
-              {onAgentSettingsChange && <button type="button" className="workspace-approval-trigger" disabled={running} onClick={() => setAgentSettingsOpen(true)} title={t('workspace.agentSettings')}>{workspace.nativeExecution ? t(workspace.executionMode === 'host' ? 'workspace.agentNativeBadge' : 'workspace.agentSandbox') : t('workspace.agentDisabledBadge')}</button>}
+              {onAgentSettingsChange && <button type="button" className="workspace-approval-trigger workspace-agent-badge" disabled={running} onClick={() => setAgentSettingsOpen(true)} title={t('workspace.agentSettings')}>{workspace.nativeExecution ? t(workspace.executionMode === 'host' ? 'workspace.agentNativeBadge' : 'workspace.agentSandbox') : t('workspace.agentDisabledBadge')}</button>}
               {(workspace.computerAccess || workspace.browserAccess || workspace.computerWindowAccess || workspace.browserWindowAccess) && <div className="workspace-capabilities">
                 {workspace.computerAccess && <small>{t('workspace.computerAccess')}</small>}
                 {workspace.browserAccess && <small>{t('workspace.browserAccess')}</small>}
@@ -248,29 +252,33 @@ export function WorkspaceBar({ workspace, conversationId, onOpen, onOpenFolder, 
             <div className="workspace-authorized-heading">
               <ShieldCheck size={14} />
               <strong>{t('workspaceFiles.authorizedFolders')}</strong>
-              <small>{t('workspaceFiles.authorizedCount', { count: workspace.linkedFolders?.length || 1 })}</small>
+              <small>{t('workspaceFiles.authorizedCount', { count: authorizedFolders.length })}</small>
             </div>
-            <ul className="workspace-authorized-list">
-              {(workspace.linkedFolders?.length ? workspace.linkedFolders : [workspace.rootPath]).map((folder) => (
-                <li key={folder}>
-                  <FolderOpen size={13} />
-                  <button
-                    className="workspace-authorized-path"
-                    type="button"
-                    title={`${folder}\n${t('workspaceFiles.openFolderHint')}`}
-                    onClick={() => onOpenFolder?.(folder)}
-                  >{folder}</button>
-                  <button
-                    className="workspace-authorized-remove"
-                    type="button"
-                    disabled={running}
-                    aria-label={workspace.linkedFolders?.length ? t('workspaceFiles.unlinkFolder') : t('workspace.unbind')}
-                    title={workspace.linkedFolders?.length ? t('workspaceFiles.unlinkFolder') : t('workspace.unbind')}
-                    onClick={() => workspace.linkedFolders?.length ? onUnlinkFolder?.(folder) : onUnbind()}
-                  ><Unplug size={12} /></button>
-                </li>
-              ))}
-            </ul>
+            {authorizedFolders.length > 0 ? (
+              <ul className="workspace-authorized-list">
+                {authorizedFolders.map((folder) => (
+                  <li key={folder}>
+                    <FolderOpen size={13} />
+                    <button
+                      className="workspace-authorized-path"
+                      type="button"
+                      title={`${folder}\n${t('workspaceFiles.openFolderHint')}`}
+                      onClick={() => onOpenFolder?.(folder)}
+                    >{folder}</button>
+                    <button
+                      className="workspace-authorized-remove"
+                      type="button"
+                      disabled={running}
+                      aria-label={hasLinkedFolders ? t('workspaceFiles.unlinkFolder') : t('workspace.unbind')}
+                      title={hasLinkedFolders ? t('workspaceFiles.unlinkFolder') : t('workspace.unbind')}
+                      onClick={() => hasLinkedFolders ? onUnlinkFolder?.(folder) : onUnbind()}
+                    ><Unplug size={12} /></button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="workspace-files-empty">{t('workspaceFiles.noLinkedFolders')}</p>
+            )}
           </div>
         )}
         {browserError && <small role="alert">{t('workspace.showBrowserFailed')}</small>}

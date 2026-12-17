@@ -40,6 +40,6 @@ test('agent run history is exposed and rendered', () => {
   const main = read('src/main/index.ts')
   const app = read('src/renderer/src/App.tsx')
   assert.match(main, /ipcMain\.handle\('agent:get-runs'/)
-  assert.match(app, /agentRuns\.runs\.map\(/)
+  assert.match(app, /agentRuns\.runs\.slice\(0, 18\)\.map\(/)
   assert.match(app, /t\(`agentRuns\.status\.\$\{run\.status\}`\)/)
 })

@@ -7892,7 +7892,9 @@ function SettingsPanel({
     JSON.stringify(getComparableProvider(providerDraft)) !== JSON.stringify(getComparableProvider(savedProvider))
   const configChanged = settingsChanged || providerChanged
   const localUsageStats = useMemo(
-    () => calculateLocalUsageStats(conversations, assistants, resolveTimeZone(settingsDraft.timeZone)),
+    // Keep a full year of daily buckets so the analytics heatmap can switch
+    // between day / month / year views without recollecting conversations.
+    () => calculateLocalUsageStats(conversations, assistants, resolveTimeZone(settingsDraft.timeZone), Date.now(), 366),
     [assistants, conversations, settingsDraft.timeZone]
   )
 
@@ -8923,7 +8925,7 @@ function SettingsPanel({
           <section className="settings-tab-panel agent-runs-panel">
             <h3>{t('agentRuns.title')}</h3>
             <div className="agent-runs-list">
-              {agentRuns.runs.map((run) => (
+              {agentRuns.runs.slice(0, 18).map((run) => (
                 <div className="agent-run-row" key={run.id}>
                   <span className={`agent-run-status ${run.status}`}>{t(`agentRuns.status.${run.status}`)}</span>
                   <span className="agent-run-main">

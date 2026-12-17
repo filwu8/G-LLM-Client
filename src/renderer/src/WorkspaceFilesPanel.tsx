@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 GPROPHET LIMITED — SPDX-License-Identifier: BUSL-1.1  — Change Date: 2030-08-01 */
 import { useEffect, useState } from 'react'
-import { ChevronDown, ChevronRight, FolderOpen, Globe, Paperclip, Settings, ShieldCheck, Unplug } from 'lucide-react'
+import { ChevronDown, ChevronRight, FolderOpen, Globe, Settings, ShieldCheck, Unplug } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ConversationWorkspace } from '@shared/types'
 import { WorkspaceAgentSettingsDialog, type WorkspaceAgentSettings } from './WorkspaceAgentSettings'
@@ -42,12 +42,12 @@ export function WorkspaceFilesPanel({ workspace, assistantName, busy, dragOver, 
     return () => { active = false; unsubscribe() }
   }, [conversationId, workspace?.browserAccess])
 
-  // Folders the user explicitly linked; fall back to the workspace root so a
-  // managed/external workspace always shows its authorization target. When a
-  // folder is listed individually, its revoke button removes only that one.
+  // Only user-authorized folders belong in this list. A managed workspace is
+  // the app's private scratch directory, not something the user granted; an
+  // external workspace root was chosen by the user and does count.
   const hasLinkedFolders = Boolean(workspace?.linkedFolders?.length)
   const authorizedFolders = workspace
-    ? (hasLinkedFolders ? workspace.linkedFolders! : [workspace.rootPath])
+    ? (hasLinkedFolders ? workspace.linkedFolders! : workspace.kind === 'external' ? [workspace.rootPath] : [])
     : []
 
   const agentBadge = !workspace ? null
@@ -59,7 +59,6 @@ export function WorkspaceFilesPanel({ workspace, assistantName, busy, dragOver, 
       <button className="workspace-files-title" type="button" onClick={() => setExpanded(!expanded)} aria-expanded={expanded} title={workspace?.rootPath}>
         {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}<FolderOpen size={14} />
         <strong>{workspace?.projectId ? workspace.displayName : t('workspace.managedDirectory')}</strong>
-        <span>{workspace?.projectId ? t('workspaceFiles.projectFolder') : t('workspaceFiles.sessionFolder')}</span>
         {!expanded && running && <span className="workspace-bar-running" aria-hidden />}
       </button>
       {expanded && <>
@@ -75,7 +74,6 @@ export function WorkspaceFilesPanel({ workspace, assistantName, busy, dragOver, 
           <strong>{t('workspaceFiles.authorizedFolders')}</strong>
           {authorizedFolders.length > 0 && <small>{t('workspaceFiles.authorizedCount', { count: authorizedFolders.length })}</small>}
         </div>
-        <p className="workspace-files-hint">{t('workspaceFiles.authorizationNote')}</p>
         {authorizedFolders.length > 0 ? (
           <ul className="workspace-authorized-list">
             {authorizedFolders.map((folder) => (
@@ -110,7 +108,7 @@ export function WorkspaceFilesPanel({ workspace, assistantName, busy, dragOver, 
               if (!open) setBrowserConversationId(null)
             }).catch(() => setBrowserError(true))
           }}><Globe size={13} />{t('workspace.showBrowser')}</button>}
-          {onAgentSettingsChange && agentBadge && <button type="button" className="workspace-approval-trigger" disabled={busy} onClick={() => setAgentSettingsOpen(true)} title={t('workspace.agentSettings')}>{agentBadge}</button>}
+          {onAgentSettingsChange && agentBadge && <button type="button" className="workspace-approval-trigger workspace-agent-badge" disabled={busy} onClick={() => setAgentSettingsOpen(true)} title={t('workspace.agentSettings')}>{agentBadge}</button>}
           {(workspace.computerAccess || workspace.browserAccess || workspace.computerWindowAccess || workspace.browserWindowAccess) && <div className="workspace-capabilities">
             {workspace.computerAccess && <small>{t('workspace.computerAccess')}</small>}
             {workspace.browserAccess && <small>{t('workspace.browserAccess')}</small>}
@@ -122,8 +120,6 @@ export function WorkspaceFilesPanel({ workspace, assistantName, busy, dragOver, 
       )}
       {browserError && <small role="alert">{t('workspace.showBrowserFailed')}</small>}
       {!workspace && <p className="workspace-files-empty">{t('workspaceFiles.startHint')}</p>}
-      <p className="workspace-files-hint">{t('workspaceFiles.folderHint')}</p>
-      <p className="workspace-files-hint"><Paperclip size={11} />{t('workspaceFiles.dropHint')}</p>
     </>}
     {agentSettingsOpen && onAgentSettingsChange && workspace && <WorkspaceAgentSettingsDialog workspace={workspace} assistantName={assistantName} onSave={onAgentSettingsChange} onClose={() => setAgentSettingsOpen(false)} />}
   </section>

@@ -222,27 +222,133 @@ test('the active-text shimmer follows the current theme', () => {
   assert.match(rawStylesheet, /prefers-reduced-motion[\s\S]*thinking-shimmer::after[^}]*animation:\s*none/)
 })
 
-// The token activity view used to size each day cell to 100% of a 34px column
-// while capping its height at 13px. That produced a stack of horizontal bars,
-// which reads as a list rather than the calendar heatmap it was meant to be.
-test("token activity renders square day cells aligned to a weekday axis", () => {
-  const cell = ruleBody(".usage-heatmap-day")
-  assert.match(cell, /width:\s*[0-9]+px/, "day cells need a fixed square width")
-  assert.match(cell, /height:\s*[0-9]+px/, "day cells need a fixed square height")
-  assert.doesNotMatch(cell, /width:\s*100%/, "a full-width cell becomes a bar that reads as a list")
+// Day cells now fill the whole card width, so they must derive their height
+// from their width. The weekday axis and month labels share the same grid as
+// the cells; that keeps every row aligned at any drawer width.
+test("token activity renders square full-width cells in one shared grid", () => {
+  const styles = readFileSync(new URL("../renderer/src/styles.css", import.meta.url), "utf8")
+  const cell = styles.match(/\.usage-heatmap-day,\s*\.usage-period-cell \{[^}]*\}/)?.[0] ?? ""
+  assert.match(cell, /width:\s*100%/, "day cells fill their column")
+  assert.match(cell, /aspect-ratio:\s*1/, "day cells stay square instead of becoming bars")
+  assert.match(cell, /max-width:\s*22px/, "cells stay a comfortable size instead of filling a huge square")
+  assert.doesNotMatch(cell, /height:\s*[0-9]+px/, "a fixed height would break the square aspect ratio")
   const grid = ruleBody(".usage-heatmap")
-  assert.doesNotMatch(grid, /minmax\(\s*34px/, "grid columns must not stretch cells into bars")
+  assert.match(grid, /width:\s*100%/, "the heatmap fills the activity card")
   const component = readFileSync(new URL("../renderer/src/UsageAnalytics.tsx", import.meta.url), "utf8")
-  assert.match(component, /usage-heatmap-weekdays/, "a weekday axis is what makes the grid read as a calendar")
+  assert.match(component, /className="usage-heatmap-weekday"/, "a weekday axis shares the day grid")
+  assert.match(component, /className="usage-heatmap-month"/, "month labels share the day grid")
+  assert.match(component, /gridColumn: 1, gridRow: index \+ 2/, "weekday rows are placed explicitly")
+  assert.match(component, /gridRow: '2 \/ span 7'/, "each week occupies exactly seven rows")
   assert.match(component, /usage-heatmap-day empty/, "blank cells align days to real weekdays")
 })
 
-test("each calendar week has exactly one month label so days stay aligned", () => {
+// Day / month / year are the three aggregation levels of the same activity
+// data; the switch must expose all three and the daily data must cover a year
+// so the month and year views have something to show.
+test("token activity offers day, month and year views", () => {
   const component = readFileSync(new URL("../renderer/src/UsageAnalytics.tsx", import.meta.url), "utf8")
-  const week = component.slice(component.indexOf("weeks.map((week"), component.indexOf("usage-heatmap-legend"))
-  const labels = week.match(/<small>/g) || []
-  const placeholders = week.match(/<small>\&nbsp;\<\/small>/g) || []
-  assert.equal(labels.length, 2, "one month label and one placeholder branch")
-  assert.equal(placeholders.length, 1, "no extra label may shift the seven day cells")
-  assert.doesNotMatch(week, /week\[0\]${b}?\.key/, "month labels must follow the first real day, not a leading blank")
+  assert.match(component, /className="usage-range-switch"/, "the range switch stays in the card header")
+  assert.match(component, /\['day', 'month', 'year'\]/, "all three time ranges are offered")
+  assert.match(component, /aggregatePeriods\(stats\.days, 'month'/, "month view aggregates daily buckets")
+  assert.match(component, /aggregatePeriods\(stats\.days, 'year'/, "year view aggregates daily buckets")
+  assert.match(component, /usage-period-grid--\$\{activityRange\}/, "period views render their own full-width grid")
+  assert.match(component, /slice\(-168\)/, "24 weeks of small cells fill the card width")
+  const app = readFileSync(new URL("../renderer/src/App.tsx", import.meta.url), "utf8")
+  assert.match(app, /calculateLocalUsageStats\([\s\S]{0,200}366\)/, "a full year of daily data is collected")
+  for (const locale of ["zh-CN.json", "en-US.json"]) {
+    const source = readFileSync(new URL(`../shared/locales/${locale}`, import.meta.url), "utf8")
+    for (const key of ["viewDay", "viewMonth", "viewYear", "last24Weeks", "last12Months", "byYear", "periodDetail"]) {
+      assert.match(source, new RegExp(`"${key}"`), `${locale} keeps the ${key} label`)
+    }
+  }
+})
+
+// The folder authorization panel used to stack up to five overlapping hints
+// ("only reads and writes here", "nothing is copied", "add a folder or drop",
+// etc.). Now the accent color itself marks the folders the assistant may
+// read and write; no explanatory sentence belongs in the panel.
+test("folder authorization panel uses accent color instead of explanatory hints", () => {
+  const panel = readFileSync(new URL("../renderer/src/WorkspaceFilesPanel.tsx", import.meta.url), "utf8")
+  assert.doesNotMatch(panel, /workspace-files-hint|workspaceFiles\.folderHint/, "no hint line may render in the folder panel")
+  assert.doesNotMatch(panel, /dropHint/, "the dropped-files hint must not be stacked in the panel")
+  assert.doesNotMatch(panel, /authorizationNote/, "the verbose authorization note must stay gone")
+  assert.doesNotMatch(panel, /sessionFolder/, "the redundant folder-type label on the title must stay gone")
+  assert.match(panel, /workspace-authorized-heading/, "the authorized-folder heading stays visible as the permission cue")
+  assert.match(panel, /workspace-authorized-path/, "authorized paths stay visible")
+  const styles = readFileSync(new URL("../renderer/src/styles.css", import.meta.url), "utf8")
+  const block = styles.slice(styles.indexOf(".workspace-authorized {"), styles.indexOf(".workspace-authorized-remove"))
+  assert.match(block, /color: hsl\(var\(--primary\)\)/, "the permission cue uses the theme accent color")
+  assert.match(block, /hsl\(var\(--primary\) \/ /, "the authorized folders are tinted with the accent color")
+  for (const locale of ["zh-CN.json", "en-US.json"]) {
+    const source = readFileSync(new URL(`../shared/locales/${locale}`, import.meta.url), "utf8")
+    assert.doesNotMatch(source, /"folderHint"|"authorizationNote"/, `${locale} must not keep the retired hint strings`)
+  }
+})
+
+// The sandbox mode and granted capabilities are permissions too: they should
+// read as the same accent-colored state in both the collapsed bar and the
+// expanded folder panel, instead of fading into neutral helper text.
+test("agent mode and granted capabilities share the folder permission accent", () => {
+  const styles = readFileSync(new URL("../renderer/src/styles.css", import.meta.url), "utf8")
+  const capabilityRule = styles.match(/\.workspace-capabilities > small \{[^}]*\}/)?.[0] ?? ""
+  assert.match(capabilityRule, /color: hsl\(var\(--primary\)\)/, "capability chips use the accent color")
+  assert.match(capabilityRule, /background: hsl\(var\(--primary\) \/ /, "capability chips are accent-tinted")
+  const badgeRule = styles.match(/button\.workspace-agent-badge \{[^}]*\}/)?.[0] ?? ""
+  assert.match(badgeRule, /color: hsl\(var\(--primary\)\)/, "the sandbox mode badge uses the accent color")
+  assert.match(badgeRule, /background: hsl\(var\(--primary\) \/ /, "the sandbox mode badge is accent-tinted")
+  for (const component of ["WorkspaceBar.tsx", "WorkspaceFilesPanel.tsx"]) {
+    const source = readFileSync(new URL(`../renderer/src/${component}`, import.meta.url), "utf8")
+    assert.match(source, /workspace-agent-badge/, `${component} marks its agent mode badge`)
+    assert.match(source, /workspace-capabilities/, `${component} renders the granted capability chips`)
+  }
+})
+
+// The managed workspace is a private per-conversation scratch directory. It
+// must never appear as a user-authorized folder, especially after the last
+// linked folder is revoked. External roots chosen by the user still count.
+test("managed workspace root is not presented as an authorized folder", () => {
+  for (const component of ["WorkspaceBar.tsx", "WorkspaceFilesPanel.tsx"]) {
+    const source = readFileSync(new URL(`../renderer/src/${component}`, import.meta.url), "utf8")
+    assert.doesNotMatch(source, /linkedFolders\?\.length \? workspace\.linkedFolders : \[workspace\.rootPath\]/, `${component} must not fall back to the private root for managed workspaces`)
+    assert.match(source, /workspace\.kind === 'external' \? \[workspace\.rootPath\]/, `${component} only lists the root for user-chosen external workspaces`)
+    assert.match(source, /workspaceFiles\.noLinkedFolders/, `${component} shows an empty state when nothing is authorized`)
+  }
+  const zh = readFileSync(new URL("../shared/locales/zh-CN.json", import.meta.url), "utf8")
+  assert.match(zh, /"noLinkedFolders": "[^"]*尚未授权文件夹/)
+})
+
+// The run history is secondary: the 18 newest runs stay available in a short
+// scrollable viewport with a visible thin scrollbar, without pushing the
+// heatmap out of view.
+test("run history shows 18 compact rows in its own scrollable viewport", () => {
+  const styles = readFileSync(new URL("../renderer/src/styles.css", import.meta.url), "utf8")
+  const panel = styles.match(/\.agent-runs-panel \{[^}]*\}/)?.[0] ?? ""
+  assert.match(panel, /flex: 0 0 auto/, "the run history must not grow with its content")
+  const list = styles.match(/\.agent-runs-list \{[^}]*\}/)?.[0] ?? ""
+  assert.match(list, /max-height:\s*120px/, "the list has a short viewport")
+  assert.match(list, /overflow-y:\s*auto/, "older runs stay reachable by scrolling")
+  assert.match(list, /scrollbar-width:\s*thin/, "the scrollbar stays slim and visible")
+  assert.match(styles, /\.agent-runs-list::-webkit-scrollbar-thumb/, "the scrollbar thumb is styled")
+  const app = readFileSync(new URL("../renderer/src/App.tsx", import.meta.url), "utf8")
+  assert.match(app, /agentRuns\.runs\.slice\(0, 18\)\.map/, "the 18 newest runs render")
+  assert.match(app, /activeSettingsTab === 'analytics' && \(\s*<UsageAnalyticsPanel/)
+  assert.match(app, /activeSettingsTab === 'analytics' && agentRuns/)
+})
+
+// The activity card spans the whole drawer and the cells scale with it. Run
+// rows are plain lines, and the title is a single line with no scope paragraph.
+test("usage card fills the drawer while run history renders as compact lines", () => {
+  const styles = readFileSync(new URL("../renderer/src/styles.css", import.meta.url), "utf8")
+  const usageCard = styles.match(/\.usage-activity-card \{[^}]*\}/)?.[0] ?? ""
+  assert.match(usageCard, /width: 100%/, "the activity card uses the full drawer width")
+  assert.doesNotMatch(usageCard, /fit-content/, "no shrunken card with dead space on the right")
+  const row = styles.match(/\.agent-run-row \{[^}]*\}/)?.[0] ?? ""
+  assert.match(row, /border: 0/, "run records are not separate cards")
+  assert.match(row, /align-items: center/, "each record is a single aligned line")
+  const main = styles.match(/\.agent-run-main \{[^}]*\}/)?.[0] ?? ""
+  assert.doesNotMatch(main, /flex-direction: column/, "model and time stay on one line")
+  const analytics = readFileSync(new URL("../renderer/src/UsageAnalytics.tsx", import.meta.url), "utf8")
+  assert.doesNotMatch(analytics, /analytics\.localScope/, "the title no longer carries a long paragraph")
+  assert.match(analytics, /<strong>\{t\('analytics\.title'\)\}<\/strong>/, "the title stays as a single line")
+  assert.doesNotMatch(styles, /\.analytics-scope-note p/, "no scope paragraph style remains")
 })

@@ -93,8 +93,9 @@ test('the workspace panel wires folder authorization without a copy', async () =
   assert.doesNotMatch(app, /withLinkedFolderCopy/)
   assert.match(zh, /"addFolder": "添加文件夹"/)
   assert.match(en, /"addFolder": "Add folder"/)
-  assert.match(zh, /授权后智能体可读写该文件夹及子目录，不会复制文件。/)
-  assert.match(en, /nothing is copied/)
+  assert.doesNotMatch(panel, /folderHint|authorizationNote|workspace-files-hint/, "permission is shown by accent color, not a caption")
+  assert.doesNotMatch(zh, /"folderHint"|"authorizationNote"/)
+  assert.doesNotMatch(en, /"folderHint"|"authorizationNote"/)
 })
 
 test('authorization notice is short and does not report a copy', async () => {
@@ -134,7 +135,7 @@ test('linked folders are recorded per session and each can be revoked', async ()
     assert.match(locale, /"unlinkFolder"/)
     assert.match(locale, /"folderUnlinked"/)
     assert.match(locale, /"authorizedFolders"/)
-    assert.match(locale, /"authorizationNote"/)
+    assert.match(locale, /"openFolderHint"/)
   }
 })
 

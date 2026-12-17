@@ -4,6 +4,7 @@
  * Change Date: 2030-08-01
  */
 
+import { useState } from 'react'
 import { BarChart3, Bot, Clock3, Database, ImageIcon, MessageSquareText, Wrench } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
@@ -30,6 +31,38 @@ function heatLevel(tokens: number, maximum: number): number {
   if (ratio >= 0.45) return 3
   if (ratio >= 0.2) return 2
   return 1
+}
+
+type ActivityRange = 'day' | 'month' | 'year'
+
+interface PeriodCell {
+  key: string
+  label: string
+  tokens: number
+}
+
+// Aggregate the daily buckets into month / year cells for the wider heatmap
+// views. Using the local date key (not the timestamp) keeps bucket boundaries
+// aligned with the user's time zone.
+function aggregatePeriods(
+  days: Array<{ key: string; tokens: number }>,
+  size: 'month' | 'year',
+  language: string
+): PeriodCell[] {
+  const width = size === 'month' ? 7 : 4
+  const months = language.startsWith('zh')
+    ? ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月']
+    : ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  const buckets = new Map<string, number>()
+  for (const day of days) {
+    const key = day.key.slice(0, width)
+    buckets.set(key, (buckets.get(key) ?? 0) + day.tokens)
+  }
+  return [...buckets.entries()].map(([key, tokens]) => {
+    if (size === 'year') return { key, label: key, tokens }
+    const month = months[Number(key.slice(5)) - 1] ?? key.slice(5)
+    return { key, label: language.startsWith('zh') ? `${key.slice(0, 4)}年${month}` : `${month} ${key.slice(0, 4)}`, tokens }
+  })
 }
 
 function RankingList({ empty, items, suffix }: { empty: string; items: UsageRankingItem[]; suffix: string }) {
@@ -61,30 +94,42 @@ export function UsageAnalyticsPanel({
   toolCount: number
 }) {
   const { t, i18n } = useTranslation()
+  const [activityRange, setActivityRange] = useState<ActivityRange>('day')
   const formatter = new Intl.DateTimeFormat(i18n.language, { month: 'short', day: 'numeric' })
-  const maximum = Math.max(0, ...stats.days.map((day) => day.tokens))
+  // Twenty-four weeks of small cells fill the drawer without oversized squares.
+  const dayWindow = stats.days.slice(-168)
+  const months = aggregatePeriods(stats.days, 'month', i18n.language).slice(-12)
+  const years = aggregatePeriods(stats.days, 'year', i18n.language)
+  const maximum = Math.max(
+    0,
+    ...(activityRange === 'day' ? dayWindow.map((day) => day.tokens)
+      : activityRange === 'month' ? months.map((month) => month.tokens)
+        : years.map((year) => year.tokens))
+  )
   const weekdayLabels = i18n.language.startsWith('zh')
     ? ['一', '二', '三', '四', '五', '六', '日']
     : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
   // Align the earliest day to its real weekday (Monday-first), then pad the
   // last week. Without this the grid was just 7-day slices and the day cells
   // stretched to full column width, which read as rows in a list.
-  const leadingBlanks = stats.days.length ? (new Date(stats.days[0].timestamp).getDay() + 6) % 7 : 0
-  const cells: Array<(typeof stats.days)[number] | null> = [
+  const leadingBlanks = dayWindow.length ? (new Date(dayWindow[0].timestamp).getDay() + 6) % 7 : 0
+  const cells: Array<(typeof dayWindow)[number] | null> = [
     ...Array.from({ length: leadingBlanks }, () => null),
-    ...stats.days
+    ...dayWindow
   ]
   while (cells.length % 7) cells.push(null)
   const weeks = Array.from({ length: cells.length / 7 }, (_, index) => cells.slice(index * 7, index * 7 + 7))
+  const rangeHint = activityRange === 'day' ? 'last24Weeks' : activityRange === 'month' ? 'last12Months' : 'byYear'
+  const monthCells: Array<PeriodCell | null> = [...months]
+  while (monthCells.length < 12) monthCells.unshift(null)
+  const yearCells: Array<PeriodCell | null> = [...years]
+  while (yearCells.length < 6) yearCells.push(null)
 
   return (
     <div className="settings-tab-panel analytics-settings-panel">
       <section className="analytics-scope-note">
         <Database size={19} />
-        <div>
-          <strong>{t('analytics.title')}</strong>
-          <p>{t('analytics.localScope')}</p>
-        </div>
+        <strong>{t('analytics.title')}</strong>
       </section>
 
       <section className="usage-metric-grid">
@@ -100,42 +145,83 @@ export function UsageAnalyticsPanel({
         <div className="usage-section-head">
           <div>
             <strong>{t('analytics.tokenActivity')}</strong>
-            <small>{t('analytics.last84Days')}</small>
+            <small>{t(`analytics.${rangeHint}`)}</small>
           </div>
-          <span>{t('analytics.localOnly')}</span>
+          <div className="usage-range-switch" role="group" aria-label={t('analytics.tokenActivity')}>
+            {(['day', 'month', 'year'] as const).map((range) => (
+              <button
+                aria-pressed={activityRange === range}
+                className={activityRange === range ? 'active' : ''}
+                key={range}
+                onClick={() => setActivityRange(range)}
+                type="button"
+              >{t(`analytics.view${range[0].toUpperCase()}${range.slice(1)}`)}</button>
+            ))}
+          </div>
         </div>
-        <div className="usage-calendar">
-          <div className="usage-heatmap-weekdays" aria-hidden="true">
-            <span />
-            {weekdayLabels.map((label) => <span key={label}>{label}</span>)}
-          </div>
-          <div className="usage-heatmap-scroll">
-            <div className="usage-heatmap" aria-label={t('analytics.tokenActivity')}>
+        {activityRange === 'day' ? (
+          <div className="usage-calendar">
+            <div
+              aria-label={t('analytics.tokenActivity')}
+              className="usage-heatmap"
+              style={{ gridTemplateColumns: `22px repeat(${weeks.length}, minmax(0, 1fr))` }}
+            >
+              <span className="usage-heatmap-corner" aria-hidden="true" />
               {weeks.map((week, weekIndex) => {
                 const firstRealDay = week.find(Boolean)
                 const showMonth = weekIndex === 0 || firstRealDay?.key?.endsWith('-01')
                 return (
-                  <div className="usage-heatmap-week" key={firstRealDay?.key ?? weekIndex}>
-                    {showMonth
-                      ? <small>{formatter.format(firstRealDay?.timestamp ?? Date.now())}</small>
-                      : <small>&nbsp;</small>}
-                    {week.map((day, dayIndex) => day ? (
-                      <span
-                        aria-label={t(day.generatedImages > 0 ? 'analytics.dayDetailWithImages' : 'analytics.dayDetail', { date: formatter.format(day.timestamp), tokens: day.tokens, messages: day.messages, images: day.generatedImages })}
-                        className={`usage-heatmap-day level-${heatLevel(day.tokens, maximum)}`}
-                        key={day.key}
-                        title={t(day.generatedImages > 0 ? 'analytics.dayDetailWithImages' : 'analytics.dayDetail', { date: formatter.format(day.timestamp), tokens: compactNumber(day.tokens), messages: day.messages, images: day.generatedImages })}
-                      />
-                    ) : (
-                      <span aria-hidden="true" className="usage-heatmap-day empty" key={`empty-${weekIndex}-${dayIndex}`} />
-                    ))}
-                  </div>
+                  <small
+                    className="usage-heatmap-month"
+                    key={`month-${weekIndex}`}
+                    style={{ gridColumn: weekIndex + 2, gridRow: 1 }}
+                  >{showMonth ? formatter.format(firstRealDay?.timestamp ?? Date.now()) : ''}</small>
                 )
               })}
+              {weekdayLabels.map((label, index) => (
+                <span
+                  aria-hidden="true"
+                  className="usage-heatmap-weekday"
+                  key={label}
+                  style={{ gridColumn: 1, gridRow: index + 2 }}
+                >{label}</span>
+              ))}
+              {weeks.map((week, weekIndex) => (
+                <div
+                  className="usage-heatmap-week"
+                  key={week.find(Boolean)?.key ?? `week-${weekIndex}`}
+                  style={{ gridColumn: weekIndex + 2, gridRow: '2 / span 7' }}
+                >
+                  {week.map((day, dayIndex) => day ? (
+                    <span
+                      aria-label={t(day.generatedImages > 0 ? 'analytics.dayDetailWithImages' : 'analytics.dayDetail', { date: formatter.format(day.timestamp), tokens: day.tokens, messages: day.messages, images: day.generatedImages })}
+                      className={`usage-heatmap-day level-${heatLevel(day.tokens, maximum)}`}
+                      key={day.key}
+                      title={t(day.generatedImages > 0 ? 'analytics.dayDetailWithImages' : 'analytics.dayDetail', { date: formatter.format(day.timestamp), tokens: compactNumber(day.tokens), messages: day.messages, images: day.generatedImages })}
+                    />
+                  ) : (
+                    <span aria-hidden="true" className="usage-heatmap-day empty" key={`empty-${weekIndex}-${dayIndex}`} />
+                  ))}
+                </div>
+              ))}
             </div>
           </div>
-        </div>
+        ) : (
+          <div className={`usage-period-grid usage-period-grid--${activityRange}`} aria-label={t('analytics.tokenActivity')}>
+            {(activityRange === 'month' ? monthCells : yearCells).map((period, index) => period ? (
+              <span className="usage-period" key={period.key}>
+                <i
+                  aria-label={t('analytics.periodDetail', { period: period.label, tokens: compactNumber(period.tokens) })}
+                  className={`usage-period-cell level-${heatLevel(period.tokens, maximum)}`}
+                  title={t('analytics.periodDetail', { period: period.label, tokens: compactNumber(period.tokens) })}
+                />
+                <small>{period.label}</small>
+              </span>
+            ) : <span aria-hidden="true" className="usage-period" key={`empty-${index}`}><i className="usage-period-cell empty" /><small>&nbsp;</small></span>)}
+          </div>
+        )}
         <div className="usage-heatmap-legend">
+          <span>{t('analytics.localOnly')}</span>
           <span>{t('analytics.less')}</span>
           {[0, 1, 2, 3, 4].map((level) => <i className={`level-${level}`} key={level} />)}
           <span>{t('analytics.more')}</span>

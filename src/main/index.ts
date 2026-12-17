@@ -31,7 +31,7 @@ import {
   type WebContents
 } from 'electron'
 import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { execFile, execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { extname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -1535,19 +1535,9 @@ function handleTrayClick(anchorBounds?: Rectangle): void {
 
 function windowsUsesDarkTaskbar(): boolean {
   if (process.platform !== 'win32') return false
-
-  try {
-    const result = execFileSync(
-      'reg.exe',
-      ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize', '/v', 'SystemUsesLightTheme'],
-      { encoding: 'utf8', windowsHide: true }
-    )
-    const value = result.match(/SystemUsesLightTheme\s+REG_DWORD\s+0x([0-9a-f]+)/i)?.[1]
-    if (value) return Number.parseInt(value, 16) === 0
-  } catch {
-    // Fall back to Electron's system theme when the registry value is unavailable.
-  }
-
+  // Use Electron's native theme instead of shelling out to reg.exe: the tray
+  // icon only needs a contrasting color, and spawning a system binary makes
+  // startup depend on command-line policies.
   return nativeTheme.shouldUseDarkColors
 }
 
