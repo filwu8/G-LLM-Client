@@ -12,6 +12,7 @@ const vm = require('node:vm')
 
 const rootInput = process.argv[2]
 const scriptPath = process.argv[3]
+const rpc = process.argv[4] === '--ptc'
 const MAX_TEXT_BYTES = 10 * 1024 * 1024
 const MAX_BINARY_BYTES = 25 * 1024 * 1024
 const NON_TEXT_EXTENSIONS = new Set([
@@ -189,12 +190,62 @@ async function main() {
     setTimeout,
     clearTimeout
   }, { codeGeneration: { strings: false, wasm: false } })
+  let nextToolCallId = 0
+  const pendingToolCalls = new Map()
+  const writeProtocol = (message) => process.stdout.write(`${JSON.stringify(message)}\n`)
+  const tools = Object.freeze({
+    call: (name, args = {}) => {
+      if (!rpc) return Promise.reject(new Error('tools.call 仅在 PTC 模式可用'))
+      if (typeof name !== 'string' || !name.trim()) return Promise.reject(new Error('tools.call 需要工具名'))
+      if (args === null || typeof args !== 'object' || Array.isArray(args)) return Promise.reject(new Error('tools.call 的 args 必须是对象'))
+      let payload
+      try { payload = JSON.parse(JSON.stringify(args)) } catch { return Promise.reject(new Error('tools.call 参数必须可序列化为 JSON')) }
+      const id = ++nextToolCallId
+      return new Promise((resolve, reject) => {
+        pendingToolCalls.set(id, { resolve, reject })
+        try { writeProtocol({ type: 'tool', id, name: name.trim(), args: payload }) }
+        catch (error) { pendingToolCalls.delete(id); reject(error) }
+      })
+    }
+  })
+  sandbox.tools = tools
+  if (rpc) {
+    const readline = require('node:readline')
+    const input = readline.createInterface({ input: process.stdin })
+    input.on('line', (line) => {
+      let message
+      try { message = JSON.parse(line) } catch { return }
+      if (!message || message.type !== 'tool_result') return
+      const pending = pendingToolCalls.get(message.id)
+      if (!pending) return
+      pendingToolCalls.delete(message.id)
+      if (message.ok) {
+        pending.resolve(message.value)
+        return
+      }
+      const error = new Error(String(message.error && message.error.message ? message.error.message : '工具调用失败'))
+      error.name = 'ToolError'
+      if (message.error && message.error.code) error.code = String(message.error.code)
+      pending.reject(error)
+    })
+  }
   const wrapped = `(async () => {\n${source}\n})()`
   const result = await new vm.Script(wrapped, { filename: 'gllm-workspace-script.js' }).runInContext(sandbox, { timeout: 10_000 })
+  if (rpc) {
+    process.stdout.write(`${JSON.stringify({ type: 'result', ok: true, result: result === undefined ? null : result, logs })}\n`, () => process.exit(0))
+    return
+  }
   process.stdout.write(`${JSON.stringify({ ok: true, result: result === undefined ? null : result, logs })}\n`)
 }
 
 main().catch((error) => {
-  process.stderr.write(`${error && error.stack ? error.stack : String(error)}\n`)
+  const message = error && error.stack ? error.stack : String(error)
+  if (rpc) {
+    process.stdout.write(`${JSON.stringify({ type: 'result', ok: false, error: message })}\n`, () => {
+      process.stderr.write(`${message}\n`, () => process.exit(1))
+    })
+    return
+  }
+  process.stderr.write(`${message}\n`)
   process.exitCode = 1
 })

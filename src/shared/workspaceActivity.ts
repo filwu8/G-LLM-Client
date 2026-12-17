@@ -68,6 +68,16 @@ export function summarizeModelRetries(
   }
 }
 
+/** Count how many activities belong to each parallel read batch (only ids present remain). */
+export function activityBatchSizes(activities: readonly WorkspaceToolActivity[]): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const activity of activities) {
+    const batchId = activity.batchId?.trim()
+    if (batchId) counts.set(batchId, (counts.get(batchId) ?? 0) + 1)
+  }
+  return counts
+}
+
 /**
  * Keep only the fields the app understands, so a hand-edited or older store
  * cannot smuggle junk into the renderer. Shared by both places that persist
@@ -78,12 +88,23 @@ export function sanitizeWorkspaceActivity(
   fallbackId = 'activity'
 ): WorkspaceToolActivity {
   const endpoint = activity.endpoint ? String(activity.endpoint).trim().slice(0, 120) : ''
+  const batchId = activity.batchId ? String(activity.batchId).trim().slice(0, 120) : ''
+  const scriptCalls = Array.isArray(activity.scriptCalls)
+    ? activity.scriptCalls.slice(0, 40).map((call) => ({
+        tool: String(call?.tool ?? '').trim().slice(0, 80) || 'tool',
+        status: call?.status === 'failed' ? 'failed' as const : 'completed' as const,
+        ...(typeof call?.durationMs === 'number' && Number.isFinite(call.durationMs) ? { durationMs: Math.max(0, Math.round(call.durationMs)) } : {}),
+        ...(call?.error ? { error: String(call.error).slice(0, 200) } : {})
+      }))
+    : []
   return {
     id: String(activity.id ?? '').trim() || `${fallbackId}_${Date.now()}`,
     tool: String(activity.tool ?? '').trim(),
     label: String(activity.label ?? '').trim() || '工作区操作',
     status: activity.status === 'running' || activity.status === 'failed' ? activity.status : 'completed',
     detail: activity.detail ? String(activity.detail).slice(0, 500) : undefined,
-    endpoint: endpoint || undefined
+    endpoint: endpoint || undefined,
+    batchId: batchId || undefined,
+    scriptCalls: scriptCalls.length ? scriptCalls : undefined
   }
 }

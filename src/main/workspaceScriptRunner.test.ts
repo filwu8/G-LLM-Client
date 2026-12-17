@@ -6,11 +6,12 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { createInterface } from 'node:readline'
 
 const runner = resolve(process.cwd(), 'resources/workspace-script-runner.cjs')
 
@@ -87,4 +88,171 @@ test('workspace API rejects writes and recursive mkdir through escaping symlinks
     await rm(root, { recursive: true, force: true })
     await rm(outside, { recursive: true, force: true })
   }
+})
+
+interface PtcMessage {
+  type?: string
+  id?: number
+  name?: string
+  args?: Record<string, unknown>
+  ok?: boolean
+  result?: unknown
+  logs?: string[]
+  value?: unknown
+  error?: { code?: string; message?: string } | string
+}
+
+async function runPtcScript(
+  source: string,
+  respond: (message: PtcMessage) => PtcMessage | Promise<PtcMessage>
+): Promise<{ code: number | null; result?: PtcMessage; messages: PtcMessage[]; stderr: string }> {
+  const root = await mkdtemp(resolve(tmpdir(), 'gllm-runner-ptc-'))
+  const script = resolve(root, 'task.js')
+  await writeFile(script, source, 'utf8')
+  try {
+    return await new Promise((resolvePromise, reject) => {
+      const child = spawn(process.execPath, [runner, root, script, '--ptc'], { stdio: ['pipe', 'pipe', 'pipe'] })
+      const messages: PtcMessage[] = []
+      let stderr = ''
+      let result: PtcMessage | undefined
+      let settled = false
+      const timer = setTimeout(() => {
+        child.kill()
+        if (!settled) reject(new Error('PTC child timed out'))
+      }, 10_000)
+      child.stderr?.on('data', (chunk: Buffer) => { stderr += chunk.toString() })
+      const lines = createInterface({ input: child.stdout! })
+      lines.on('line', (line) => {
+        let message: PtcMessage
+        try { message = JSON.parse(line) as PtcMessage } catch { return }
+        if (message.type === 'tool') {
+          messages.push(message)
+          void Promise.resolve(respond(message)).then((response) => {
+            child.stdin?.write(`${JSON.stringify(response)}\n`)
+          }).catch((error) => {
+            child.kill()
+            if (!settled) {
+              settled = true
+              clearTimeout(timer)
+              reject(error)
+            }
+          })
+          return
+        }
+        if (message.type === 'result') result = message
+      })
+      child.once('error', (error) => {
+        if (!settled) {
+          settled = true
+          clearTimeout(timer)
+          reject(error)
+        }
+      })
+      child.once('close', (code) => {
+        settled = true
+        clearTimeout(timer)
+        lines.close()
+        resolvePromise({ code, result, messages, stderr })
+      })
+    })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+}
+
+test('PTC mode resolves concurrent tools.call results inside the sandbox', async () => {
+  const execution = await runPtcScript(
+    `const [source, hits] = await Promise.all([
+      tools.call('read_files', { files: [{ path: 'a.ts' }] }),
+      tools.call('search_text', { query: 'needle', mode: 'files' })
+    ])
+    console.log('scanned', source.records.length)
+    return {
+      intersection: source.records.filter((file) => hits.records.includes(file)),
+      total: source.records.length + hits.records.length
+    }`,
+    (message) => {
+      if (message.name === 'read_files') return { type: 'tool_result', id: message.id, ok: true, value: { records: ['a.ts', 'b.ts'] } }
+      if (message.name === 'search_text') return { type: 'tool_result', id: message.id, ok: true, value: { records: ['b.ts', 'c.ts'] } }
+      return { type: 'tool_result', id: message.id, ok: false, error: { code: 'unknown_tool', message: String(message.name) } }
+    }
+  )
+  assert.equal(execution.code, 0)
+  assert.equal(execution.result?.ok, true)
+  assert.deepEqual(execution.result?.result, { intersection: ['b.ts'], total: 4 })
+  assert.deepEqual(execution.result?.logs, ['scanned 2'])
+  assert.equal(execution.messages.length, 2)
+})
+
+test('PTC mode filters parallel search results inside the sandbox', async () => {
+  const execution = await runPtcScript(
+    `const queries = ['alpha', 'beta']
+    const results = await Promise.all(queries.map((query) => tools.call('search_text', { query, mode: 'files' })))
+    const matches = results.flatMap((result) => result.records).filter((file) => file.endsWith('.ts'))
+    return { matches: [...new Set(matches)].sort(), searches: results.length }`,
+    (message) => ({
+      type: 'tool_result',
+      id: message.id,
+      ok: true,
+      value: { records: message.args?.query === 'alpha' ? ['a.ts', 'b.ts'] : ['b.ts', 'c.ts', 'README.md'] }
+    })
+  )
+  assert.equal(execution.code, 0)
+  assert.equal(execution.result?.ok, true)
+  assert.deepEqual(execution.result?.result, { matches: ['a.ts', 'b.ts', 'c.ts'], searches: 2 })
+})
+
+test('PTC mode lets scripts continue after a tool failure with allSettled', async () => {
+  const execution = await runPtcScript(
+    `const outcomes = await Promise.allSettled([
+      tools.call('read_file', { path: 'missing.txt' }),
+      tools.call('read_file', { path: 'ok.txt' })
+    ])
+    return {
+      first: outcomes[0].status === 'rejected' ? outcomes[0].reason.code : 'unexpected-success',
+      second: outcomes[1].status === 'fulfilled' ? outcomes[1].value.content : 'unexpected-failure'
+    }`,
+    (message) => message.args?.path === 'missing.txt'
+      ? { type: 'tool_result', id: message.id, ok: false, error: { code: 'tool_failed', message: 'missing file' } }
+      : { type: 'tool_result', id: message.id, ok: true, value: { content: 'ok' } }
+  )
+  assert.equal(execution.code, 0)
+  assert.equal(execution.result?.ok, true)
+  assert.deepEqual(execution.result?.result, { first: 'tool_failed', second: 'ok' })
+})
+
+test('PTC mode reports unserializable script results as failures', async () => {
+  const execution = await runPtcScript(
+    `const cycle = {}; cycle.self = cycle; return cycle`,
+    () => ({ type: 'tool_result', id: 0, ok: true, value: null })
+  )
+  assert.equal(execution.code, 1)
+  assert.equal(execution.result?.ok, false)
+  assert.match(execution.stderr, /circular/i)
+})
+
+test('PTC mode rejects tool calls with structured error codes the script can catch', async () => {
+  const execution = await runPtcScript(
+    `try {
+      await tools.call('read_files', { files: [] })
+      return { ok: false }
+    } catch (error) {
+      return { code: error.code, message: error.message, name: error.name }
+    }`,
+    (message) => ({ type: 'tool_result', id: message.id, ok: false, error: { code: 'tool_not_loaded', message: 'call load_tools first' } })
+  )
+  assert.equal(execution.code, 0)
+  assert.equal(execution.result?.ok, true)
+  assert.deepEqual(execution.result?.result, { code: 'tool_not_loaded', message: 'call load_tools first', name: 'ToolError' })
+})
+
+test('PTC mode reports uncaught script/tool failures without hanging the process', async () => {
+  const execution = await runPtcScript(
+    `await tools.call('read_file', { path: 'missing.txt' })`,
+    (message) => ({ type: 'tool_result', id: message.id, ok: false, error: { code: 'tool_not_loaded', message: 'not loaded' } })
+  )
+  assert.equal(execution.code, 1)
+  assert.equal(execution.result?.ok, false)
+  assert.match(String(typeof execution.result?.error === 'string' ? execution.result.error : ''), /not loaded/)
+  assert.match(execution.stderr, /not loaded/)
 })

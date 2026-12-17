@@ -10304,6 +10304,12 @@ img.space-logo {
 .aap-item.status-completed .aap-item-main { color: hsl(var(--foreground)); }
 .aap-item-icon { flex: 0 0 auto; display: inline-flex; width: 13px; }
 .aap-item-risk { flex: 0 0 auto; color: hsl(var(--warning)); }
+.aap-item-batch { flex: 0 0 auto; padding: 0 4px; border-radius: 3px; font-size: 9px; line-height: 1.5; background: hsl(var(--muted) / .6); color: hsl(var(--muted-foreground)); font-variant-numeric: tabular-nums; }
+.aap-script-calls { display: grid; gap: 3px; margin-top: 4px; padding-top: 4px; border-top: 1px dashed hsl(var(--border) / .8); font-size: 10px; }
+.aap-script-call { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.aap-script-call code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aap-script-call small { flex: 0 0 auto; color: hsl(var(--muted-foreground)); }
+.aap-script-call.status-failed { color: hsl(var(--destructive)); }
 .aap-item-label { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .aap-item-time { flex: 0 0 auto; font-size: 9px; color: hsl(var(--muted-foreground) / .85); font-variant-numeric: tabular-nums; }
 .aap-item-detail {

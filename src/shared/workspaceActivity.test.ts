@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { isModelRetryActivity, sanitizeWorkspaceActivity, summarizeModelRetries } from './workspaceActivity.ts'
+import { activityBatchSizes, isModelRetryActivity, sanitizeWorkspaceActivity, summarizeModelRetries } from './workspaceActivity.ts'
 import type { WorkspaceToolActivity } from './types'
 
 function retry(id: string, status: WorkspaceToolActivity['status'], extra: Partial<WorkspaceToolActivity> = {}): WorkspaceToolActivity {
@@ -78,4 +78,35 @@ test('the endpoint survives persistence and junk is dropped', () => {
   const invalid = sanitizeWorkspaceActivity({ id: 'b', tool: 't', label: 'l', status: 'pending' as never })
   assert.equal(invalid.status, 'completed', 'an unknown status must not render as running forever')
   assert.equal(invalid.endpoint, undefined, 'no endpoint means "unknown", not an empty chip')
+})
+
+test('parallel read batches keep their id across persistence and count together', () => {
+  const stored = sanitizeWorkspaceActivity({ id: 'r1', tool: 'read_files', label: '读取文件', status: 'completed', batchId: '  batch_1  ' })
+  assert.equal(stored.batchId, 'batch_1')
+  const counts = activityBatchSizes([
+    stored,
+    { id: 'r2', tool: 'read_files', label: '读取文件', status: 'running', batchId: 'batch_1' },
+    { id: 'w1', tool: 'write_file', label: '写入文件', status: 'completed' }
+  ])
+  assert.equal(counts.get('batch_1'), 2)
+  assert.equal(counts.size, 1)
+})
+
+test('script tool call summaries survive persistence with errors bounded', () => {
+  const stored = sanitizeWorkspaceActivity({
+    id: 'js1',
+    tool: 'run_javascript',
+    label: '运行脚本',
+    status: 'completed',
+    scriptCalls: [
+      { tool: 'read_files', status: 'completed', durationMs: 12.4 },
+      { tool: 'write_file', status: 'failed', durationMs: 5, error: `r${'x'.repeat(300)}` },
+      { tool: '', status: 'failed' }
+    ]
+  })
+  assert.equal(stored.scriptCalls?.length, 3)
+  assert.equal(stored.scriptCalls?.[0].durationMs, 12)
+  assert.equal(stored.scriptCalls?.[1].status, 'failed')
+  assert.ok((stored.scriptCalls?.[1].error?.length ?? 0) <= 200)
+  assert.equal(stored.scriptCalls?.[2].tool, 'tool')
 })

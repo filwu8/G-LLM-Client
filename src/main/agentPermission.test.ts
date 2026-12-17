@@ -73,10 +73,11 @@ test('a rejected operation stays blocked even when the mode would allow it', () 
   assert.equal(isRejectedOperation(denied, 'run_shell', 'other.sh'), false)
 })
 
-test('the runtime instruction forbids silent choices and states the live-mode rule', () => {
+test('the runtime instruction forbids asking for approval and states the live-mode rule', () => {
   for (const mode of ['ask', 'auto', 'full']) {
     const text = workspaceApprovalInstructions(mode)
-    assert.match(text, /ask the user instead of choosing silently/)
+    assert.match(text, /never ask the user to approve a tool in chat/)
+    assert.match(text, /use ask_user only when the missing choice cannot be inferred/)
     assert.match(text, /mode that is active when each tool call starts/)
     assert.match(text, /operation the user rejected stays blocked/)
     assert.match(text, /never widens?|does not enable disabled tools/)
