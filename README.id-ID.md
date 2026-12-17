@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-Versi kode saat ini: [V2.0.38](docs/releases/v2.0.38.md)
+Versi kode saat ini: [V2.0.39](docs/releases/v2.0.39.md)
 
 Versi publik di Microsoft Store: [V2.0.36](https://apps.microsoft.com/detail/9MVD547V4ZN9), dirilis pada 8 Desember 2026. Rilis stabil terbaru di GitHub: [V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23), dirilis pada 9 Oktober 2026.
 

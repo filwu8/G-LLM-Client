@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-当前代码版本：[V2.0.38](docs/releases/v2.0.38.md)
+当前代码版本：[V2.0.39](docs/releases/v2.0.39.md)
 
 Microsoft Store 当前公开版：[V2.0.36](https://apps.microsoft.com/detail/9MVD547V4ZN9)，发布于 2026-12-08。最近 GitHub 稳定发布：[V2.0.38](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.38)，发布于 2026-12-16。
 
@@ -23,6 +23,12 @@ Microsoft Store 当前公开版：[V2.0.36](https://apps.microsoft.com/detail/9M
 | 暗色主题 | 亮色主题 |
 | --- | --- |
 | ![暗色主题中的 PDF 压缩任务](./docs/images/gllm-dark-file-tools.png) | ![亮色主题中的 PDF 压缩任务](./docs/images/gllm-light-file-tools.png) |
+
+## V2.0.39 更安静的本地使用体验
+
+- macOS 凭据改用本地加密密钥文件，不再调用系统钥匙串；ad-hoc 签名版本升级不会再弹出「客户端想要访问钥匙串」的授权提示，旧钥匙串密文明确标记为不可用。
+- 顶部工作区面板只显示已授权文件夹、能力徽标与「打开工作文件夹」，不再枚举成千上万个子文件；完整目录交给系统文件管理器浏览。
+- Agent 设置的「全选」覆盖执行、网络、Harness 与变量注入等全部开关；保存后写入当前助手的默认值，新会话自动继承，其他助手不受影响。
 
 ## V2.0.38 Codex 级 Windows 沙箱底座
 
