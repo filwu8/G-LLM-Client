@@ -8,7 +8,7 @@ import { ChevronDown, ChevronUp, CircleCheck, CircleHelp, Clock3, FileText, KeyR
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { compactActivities, isModelRetryActivity, summarizeModelRetries } from '@shared/workspaceActivity'
+import { activityBatchSizes, compactActivities, isModelRetryActivity, summarizeModelRetries } from '@shared/workspaceActivity'
 import type { AgentExecutionPlan, WorkspaceToolActivity } from '@shared/types'
 import { ModelRetryNotice } from './ModelRetryNotice'
 
@@ -132,7 +132,10 @@ export function AgentActivityPanel({
   // identical rows here and pushed real operations out of the compact view.
   const retrySummary = summarizeModelRetries(activities)
   const operations = useMemo(() => activities.filter((activity) => !isModelRetryActivity(activity)), [activities])
+  // Compress repeated/quiet rows for the collapsed view; count PTC batch sizes
+  // over all operations so the badge is correct in the expanded view too.
   const compressed = useMemo(() => compactActivities(operations, COMPACT_LIMIT), [operations])
+  const batchSizes = useMemo(() => activityBatchSizes(operations), [operations])
   const visible = useMemo(
     () => (expanded ? operations.slice(-120) : compressed.visible).slice().reverse(),
     [operations, expanded, compressed]
@@ -228,6 +231,7 @@ export function AgentActivityPanel({
         {visible.map((activity) => {
           const detailOpen = openDetailId === activity.id
           const hasDetail = Boolean(activity.detail) || Boolean(activity.files?.length) || Boolean(activity.startedAt)
+          const batchCount = activity.batchId ? batchSizes.get(activity.batchId) ?? 0 : 0
           return (
             <li key={activity.id} className={`aap-item status-${activity.status}`}>
               <button
@@ -239,6 +243,12 @@ export function AgentActivityPanel({
               >
                 <span className="aap-item-icon">{activityIcon(activity.status)}</span>
                 <span className="aap-item-label">{activity.label}</span>
+                {batchCount > 1 && (
+                  <span className="aap-item-batch" title={t('activityPanel.parallelBatch', { count: batchCount })}>×{batchCount}</span>
+                )}
+                {activity.scriptCalls && activity.scriptCalls.length > 0 && (
+                  <span className="aap-item-batch" title={t('activityPanel.scriptCalls', { count: activity.scriptCalls.length })}>PTC×{activity.scriptCalls.length}</span>
+                )}
                 {DANGEROUS_TOOLS.has(activity.tool) && (
                   <ShieldAlert className="aap-item-risk" size={11} aria-label={t('activityPanel.sensitive')} />
                 )}
@@ -249,6 +259,18 @@ export function AgentActivityPanel({
                 <div className="aap-item-detail">
                   <div className="aap-item-tool"><Terminal size={11} /><code>{activity.tool}</code></div>
                   {activity.detail && <p>{activity.detail}</p>}
+                  {activity.scriptCalls && activity.scriptCalls.length > 0 && (
+                    <div className="aap-script-calls">
+                      {activity.scriptCalls.map((scriptCall, index) => (
+                        <div key={`${scriptCall.tool}-${index}`} className={`aap-script-call status-${scriptCall.status}`}>
+                          {scriptCall.status === 'failed' ? <XCircle size={11} /> : <CircleCheck size={11} />}
+                          <code>{scriptCall.tool}</code>
+                          {scriptCall.durationMs !== undefined && <small>{scriptCall.durationMs}ms</small>}
+                          {scriptCall.error && <small title={scriptCall.error}>{scriptCall.error.slice(0, 80)}</small>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   <div className="aap-item-times">
                     {activity.startedAt && <span>{t('activityPanel.startedAt')} {formatClock(activity.startedAt, language)}</span>}
                     {activity.endedAt && <span>{t('activityPanel.endedAt')} {formatClock(activity.endedAt, language)}</span>}

@@ -677,7 +677,9 @@
     "retryRecoveredSummary": "重试 {{count}} 次后已恢复",
     "retryFailedSummary": "重试 {{count}} 次后仍未恢复",
     "retryExpand": "查看请求详情",
-    "retryCollapse": "收起请求详情"
+    "retryCollapse": "收起请求详情",
+    "parallelBatch": "并行批次：{{count}} 个只读调用同时执行",
+    "scriptCalls": "脚本内调用 {{count}} 次工具"
   },
   "agentPermission": {
     "label": "Agent 权限",

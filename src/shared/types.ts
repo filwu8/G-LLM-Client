@@ -817,6 +817,13 @@ export interface HarnessRuntimeStatus {
   bridgeVersion?: string
 }
 
+export interface WorkspaceScriptToolCall {
+  tool: string
+  status: 'completed' | 'failed'
+  durationMs?: number
+  error?: string
+}
+
 export interface WorkspaceToolActivity {
   id: string
   tool: string
@@ -831,6 +838,10 @@ export interface WorkspaceToolActivity {
   files?: string[]
   /** Remote endpoint this activity talks to (host only), e.g. `llm.gprophet.com`. */
   endpoint?: string
+  /** Parallel read batches share this id so the timeline can group them. */
+  batchId?: string
+  /** Tools invoked from inside run_javascript (read-only or approved file writes). */
+  scriptCalls?: WorkspaceScriptToolCall[]
 }
 
 export type AgentPlanStepStatus = 'pending' | 'running' | 'completed' | 'failed' | 'skipped'

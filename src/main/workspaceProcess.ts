@@ -7,6 +7,14 @@
 import { spawn } from 'node:child_process'
 import { openSync, closeSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
+
+export interface WorkspaceLineProtocol {
+  /** Called for every complete stdout line. `send` writes one line to child stdin. */
+  onMessage: (line: string, send: (line: string) => void) => void | Promise<void>
+  maxLineBytes?: number
+  maxTotalBytes?: number
+}
 
 export interface WorkspaceProcessOptions {
   executable: string
@@ -20,6 +28,11 @@ export interface WorkspaceProcessOptions {
   outputOverflow?: 'truncate' | 'stop'
   extraInputFile?: string
   windowsVerbatimArguments?: boolean
+  /**
+   * Switch stdout/stdin to a newline-delimited protocol instead of collecting
+   * stdout as text. Used by the isolated script runner for tool calls.
+   */
+  lineProtocol?: WorkspaceLineProtocol
 }
 
 // A managed HOST process, not a sandbox. Descendants which deliberately detach can escape
@@ -31,9 +44,15 @@ export function runWorkspaceProcess(options: WorkspaceProcessOptions): Promise<{
     const child = spawn(options.executable, options.args, {
       cwd: options.cwd, env: options.env, windowsHide: true,
       windowsVerbatimArguments: options.windowsVerbatimArguments,
-      detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe', ...(inputFd === undefined ? [] : [inputFd])]
+      detached: process.platform !== 'win32', stdio: [options.lineProtocol ? 'pipe' : 'ignore', 'pipe', 'pipe', ...(inputFd === undefined ? [] : [inputFd])]
     })
     if (inputFd !== undefined) closeSync(inputFd)
+    const protocol = options.lineProtocol
+    const protocolMaxLine = protocol?.maxLineBytes ?? 2_000_000
+    const protocolMaxTotal = protocol?.maxTotalBytes ?? 32_000_000
+    const protocolDecoder = protocol ? new StringDecoder('utf8') : undefined
+    let protocolBuffer = ''
+    let protocolBytes = 0
     const stdout: Buffer[] = []
     const stderr: Buffer[] = []
     let bytes = 0
@@ -74,7 +93,50 @@ export function runWorkspaceProcess(options: WorkspaceProcessOptions): Promise<{
     }
     const abort = () => stop(new DOMException('Execution cancelled', 'AbortError'))
     const timer = setTimeout(() => stop(new Error('Execution timed out')), options.timeoutMs ?? 120_000)
+    const sendLine = (line: string) => {
+      if (finished || !child.stdin || child.stdin.destroyed) throw new Error('Process input stream is closed')
+      if (line.length > protocolMaxLine) throw new Error('Process protocol message exceeds the line limit')
+      child.stdin.write(`${line}\n`)
+    }
+    child.stdin?.on('error', () => { /* child may exit between request and response write */ })
+    const dispatchProtocolLine = (rawLine: string) => {
+      const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
+      if (!line || !protocol || finished) return
+      try {
+        void Promise.resolve(protocol.onMessage(line, sendLine)).catch((error) => {
+          stop(error instanceof Error ? error : new Error(String(error)))
+        })
+      } catch (error) {
+        stop(error instanceof Error ? error : new Error(String(error)))
+      }
+    }
+    const consumeProtocolChunk = (chunk: Buffer) => {
+      if (!protocol || finished) return
+      protocolBytes += chunk.length
+      if (protocolBytes > protocolMaxTotal) {
+        stop(new Error('Process protocol exceeded the total message limit'))
+        return
+      }
+      protocolBuffer += protocolDecoder!.write(chunk)
+      let newline = protocolBuffer.indexOf('\n')
+      while (newline !== -1) {
+        const line = protocolBuffer.slice(0, newline)
+        protocolBuffer = protocolBuffer.slice(newline + 1)
+        if (line.length > protocolMaxLine) {
+          stop(new Error('Process protocol message exceeds the line limit'))
+          return
+        }
+        dispatchProtocolLine(line)
+        if (finished) return
+        newline = protocolBuffer.indexOf('\n')
+      }
+      if (protocolBuffer.length > protocolMaxLine) stop(new Error('Process protocol message exceeds the line limit'))
+    }
     const collect = (stream: 'stdout' | 'stderr', chunks: Buffer[], chunk: Buffer) => {
+      if (stream === 'stdout' && protocol) {
+        consumeProtocolChunk(chunk)
+        return
+      }
       const available = Math.max(0, (options.maxOutputBytes ?? 128_000) - bytes)
       bytes += chunk.length
       const retained = chunk.subarray(0, available)
@@ -99,6 +161,14 @@ export function runWorkspaceProcess(options: WorkspaceProcessOptions): Promise<{
     child.once('exit', () => killTree())
     child.once('close', (code, signal) => {
       if (signal) stderr.push(Buffer.from(`\nProcess terminated by ${signal}`))
+      if (protocol && protocolDecoder) {
+        protocolBuffer += protocolDecoder.end()
+        if (protocolBuffer.trim()) {
+          if (protocolBuffer.length > protocolMaxLine) stop(new Error('Process protocol message exceeds the line limit'))
+          else dispatchProtocolLine(protocolBuffer)
+          protocolBuffer = ''
+        }
+      }
       finish(undefined, code ?? -1)
     })
     options.signal?.addEventListener('abort', abort, { once: true })

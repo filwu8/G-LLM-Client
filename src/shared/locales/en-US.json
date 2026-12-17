@@ -677,7 +677,9 @@
     "retryRecoveredSummary": "Recovered after {{count}} retries",
     "retryFailedSummary": "Still failing after {{count}} retries",
     "retryExpand": "Show request details",
-    "retryCollapse": "Hide request details"
+    "retryCollapse": "Hide request details",
+    "parallelBatch": "Parallel batch: {{count}} read calls ran together",
+    "scriptCalls": "{{count}} tool calls ran inside the script"
   },
   "agentPermission": {
     "label": "Agent permission",

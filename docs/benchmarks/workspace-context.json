@@ -1,6 +1,6 @@
 {
   "referenceTokenizer": "js-tiktoken 1.0.21 (offline rank tables; not provider billing)",
-  "methodology": "Serialized tool-call arguments and results only; excludes model reasoning, system prompts and tool schema overhead. Known task: inspect credential selection and timeout/output limits. Initial selective context is not equivalent to reading every source byte.",
+  "methodology": "Serialized tool-call arguments and results, plus deferred tool schema vs catalog presentation. Excludes model reasoning, system prompts and provider billing. Known task: inspect credential selection and timeout/output limits. Initial selective context is not equivalent to reading every source byte.",
   "cases": [
     {
       "name": "targeted-source-inspection",
@@ -8,19 +8,19 @@
       "baselineCalls": 2,
       "optimizedCalls": 3,
       "characters": {
-        "baseline": 8706,
-        "optimized": 4333
+        "baseline": 19388,
+        "optimized": 4169
       },
       "tokenizers": {
         "o200k_base": {
-          "baseline": 2310,
-          "optimized": 1245,
-          "reductionPercent": 46.1
+          "baseline": 5106,
+          "optimized": 1208,
+          "reductionPercent": 76.3
         },
         "cl100k_base": {
-          "baseline": 2296,
-          "optimized": 1233,
-          "reductionPercent": 46.3
+          "baseline": 5081,
+          "optimized": 1195,
+          "reductionPercent": 76.5
         }
       }
     },
@@ -29,18 +29,61 @@
       "note": "Initial response only. The new output retains the final summary and supports exact retrieval of the omitted middle. Reading all pages costs additional tokens.",
       "characters": {
         "baseline": 24000,
-        "optimized": 11957
+        "optimized": 34064
       },
       "tokenizers": {
         "o200k_base": {
           "baseline": 6353,
-          "optimized": 3198,
-          "reductionPercent": 49.7
+          "optimized": 9009,
+          "reductionPercent": -41.8
         },
         "cl100k_base": {
           "baseline": 6353,
-          "optimized": 3199,
-          "reductionPercent": 49.6
+          "optimized": 9010,
+          "reductionPercent": -41.8
+        }
+      }
+    },
+    {
+      "name": "deferred-tool-schemas-vs-catalog",
+      "note": "All 22 representative deferred tool schemas inline vs one-line grouped catalog (search_tools/load_tools activate full schemas only when needed).",
+      "characters": {
+        "baseline": 8847,
+        "optimized": 1970
+      },
+      "tokenizers": {
+        "o200k_base": {
+          "baseline": 1909,
+          "optimized": 567,
+          "reductionPercent": 70.3
+        },
+        "cl100k_base": {
+          "baseline": 1877,
+          "optimized": 628,
+          "reductionPercent": 66.5
+        }
+      }
+    },
+    {
+      "name": "script-tool-calls-vs-direct-results",
+      "requiredFactsPreserved": true,
+      "baselineCalls": 4,
+      "optimizedCalls": 1,
+      "note": "Direct transcript includes arguments and raw search_text/read_files results for two targets (4 tool results). Script payload includes the run_javascript source argument and its single filtered summary result. Model reasoning and system prompts excluded.",
+      "characters": {
+        "baseline": 4327,
+        "optimized": 1987
+      },
+      "tokenizers": {
+        "o200k_base": {
+          "baseline": 1245,
+          "optimized": 586,
+          "reductionPercent": 52.9
+        },
+        "cl100k_base": {
+          "baseline": 1232,
+          "optimized": 571,
+          "reductionPercent": 53.7
         }
       }
     }

@@ -118,6 +118,39 @@ test('managed processes stop on timeout, output overflow and pre-cancellation', 
   assert.throws(() => runWorkspaceProcess({ ...base, signal: controller.signal }), { name: 'AbortError' })
 })
 
+test('line protocol exchanges newline-delimited messages with the child stdin', async () => {
+  const child = `
+    const readline = require('node:readline')
+    process.stderr.write('stderr-note')
+    process.stdout.write(JSON.stringify({ type: 'read', text: '中文' }) + '\\n')
+    const rl = readline.createInterface({ input: process.stdin })
+    rl.on('line', (line) => {
+      process.stdout.write(JSON.stringify({ type: 'done', reply: JSON.parse(line) }) + '\\n', () => process.exit(0))
+    })
+  `
+  const seen: string[] = []
+  const result = await runWorkspaceProcess({
+    executable: process.execPath,
+    args: ['-e', child],
+    cwd: tmpdir(),
+    env: {},
+    timeoutMs: 10_000,
+    lineProtocol: {
+      onMessage: (line, send) => {
+        seen.push(line)
+        const message = JSON.parse(line) as { type: string; text?: string }
+        if (message.type === 'read') send(JSON.stringify({ ok: true, echo: message.text }))
+      }
+    }
+  })
+  assert.equal(result.exitCode, 0)
+  assert.equal(result.stdout, '', 'protocol lines are not collected as plain stdout')
+  assert.equal(result.stderr, 'stderr-note')
+  assert.equal(seen.length, 2)
+  assert.match(seen[0], /中文/)
+  assert.deepEqual(JSON.parse(seen[1]), { type: 'done', reply: { ok: true, echo: '中文' } })
+})
+
 test('cancellation kills ordinary descendants before they can write', { skip: process.platform === 'win32' }, async () => {
   const root = await mkdtemp(resolve(tmpdir(), 'gllm-cancel-test-'))
   const controller = new AbortController()
