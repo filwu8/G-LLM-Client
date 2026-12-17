@@ -8,7 +8,7 @@ import { ChevronDown, ChevronUp, CircleCheck, CircleHelp, Clock3, FileText, KeyR
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { isModelRetryActivity, summarizeModelRetries } from '@shared/workspaceActivity'
+import { compactActivities, isModelRetryActivity, summarizeModelRetries } from '@shared/workspaceActivity'
 import type { AgentExecutionPlan, WorkspaceToolActivity } from '@shared/types'
 import { ModelRetryNotice } from './ModelRetryNotice'
 
@@ -35,7 +35,7 @@ interface AgentActivityPanelProps {
 
 type ActivityState = 'idle' | 'running' | 'waiting' | 'completed' | 'failed'
 
-const COMPACT_LIMIT = 5
+const COMPACT_LIMIT = 2
 
 /** Tools that mutate the host or delete data: surfaced with an explicit risk marker. */
 const DANGEROUS_TOOLS = new Set([
@@ -132,11 +132,12 @@ export function AgentActivityPanel({
   // identical rows here and pushed real operations out of the compact view.
   const retrySummary = summarizeModelRetries(activities)
   const operations = useMemo(() => activities.filter((activity) => !isModelRetryActivity(activity)), [activities])
+  const compressed = useMemo(() => compactActivities(operations, COMPACT_LIMIT), [operations])
   const visible = useMemo(
-    () => (expanded ? operations.slice(-120) : operations.slice(-COMPACT_LIMIT)).slice().reverse(),
-    [operations, expanded]
+    () => (expanded ? operations.slice(-120) : compressed.visible).slice().reverse(),
+    [operations, expanded, compressed]
   )
-  const hiddenCount = Math.max(0, operations.length - COMPACT_LIMIT)
+  const hiddenCount = Math.max(0, operations.length - compressed.visible.length)
   const latestChangeAt = activities.at(-1)?.endedAt ?? activities.at(-1)?.startedAt ?? startedAt
 
   const currentTask = goal?.trim() || entries.at(-1)?.label || ''
@@ -145,7 +146,7 @@ export function AgentActivityPanel({
     <aside className={`agent-activity-panel state-${state}`} aria-label={t('activityPanel.title')}>
       <header className="aap-header">
         <div className="aap-header-main">
-          <span className={`aap-state state-${state}`}>
+          <span className={`aap-state state-${state}${state === 'running' ? ' thinking-shimmer' : ''}`}>
             {state === 'running' ? <LoaderCircle className="spin" size={12} />
               : state === 'waiting' ? <ShieldAlert size={12} />
                 : state === 'failed' ? <XCircle size={12} />
@@ -163,7 +164,7 @@ export function AgentActivityPanel({
       {currentTask && (
         <div className="aap-task" title={currentTask}>
           <small>{t('activityPanel.currentTask')}</small>
-          <span>{currentTask}</span>
+          <span className={state === 'running' ? 'thinking-shimmer' : undefined}>{currentTask}</span>
         </div>
       )}
 
@@ -218,6 +219,9 @@ export function AgentActivityPanel({
 
       {operations.length === 0 && !retrySummary && (
         <p className="aap-empty">{t('activityPanel.empty')}</p>
+      )}
+      {!expanded && compressed.quietCount > 0 && (
+        <p className="aap-quiet">{t('activityPanel.quietOperations', { count: compressed.quietCount + compressed.duplicateCount })}</p>
       )}
 
       <ol className="aap-list">

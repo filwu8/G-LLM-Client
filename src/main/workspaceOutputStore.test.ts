@@ -38,6 +38,21 @@ test('tool batches share a budget, stores are run-scoped and eviction is explici
   store.capture('next','next'.repeat(1000))
   assert.throws(()=>store.read(args),/unavailable|evicted/)
 })
+test('an exhausted error budget still captures the real failure instead of throwing', () => {
+  // Failure output is bounded by a floor so the model sees why a tool failed and
+  // stops retrying. With a zero budget, capture() cannot even hold its recovery
+  // reference and throws — which is exactly what the floor prevents upstream.
+  const store = new WorkspaceOutputStore()
+  const error = `Error: ${'permission denied on /etc'.repeat(3)}`
+  assert.throws(() => store.capture('zero', error, 0), /Output budget cannot hold the recovery reference/)
+  const MIN_ERROR_OUTPUT_CHARACTERS = 1_200
+  const spentBudget = 0, toolsRemaining = 3
+  const errorBudget = Math.max(MIN_ERROR_OUTPUT_CHARACTERS, Math.min(40_000, Math.floor(spentBudget / Math.max(1, toolsRemaining))))
+  const presented = store.capture('floored', error, errorBudget)
+  assert.equal(presented.output, error)
+  assert.equal(Math.max(0, spentBudget - presented.output.length), 0)
+})
+
 test('history compaction supplies a recoverable reference and leaves unexecuted code exact', () => {
   const store=new WorkspaceOutputStore(), text='old result\n'.repeat(1000), code='pending code\n'.repeat(1000)
   store.capture('old',text)

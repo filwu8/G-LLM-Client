@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { readWorkspaceModelEventStream, WorkspaceModelStreamParser } from './workspaceModelStream.ts'
+import { readWorkspaceModelEventStream, readWorkspaceUsage, resolveRunTokenUsage, WorkspaceModelStreamParser } from './workspaceModelStream.ts'
 
 function data(payload: unknown): string {
   return `data: ${JSON.stringify(payload)}`
@@ -69,6 +69,41 @@ test('accumulates tool-call arguments by index and withholds calls until finish_
       function: { name: 'write_file', arguments: '{"text":"hello"}' }
     }
   ])
+})
+
+test('resolveRunTokenUsage prefers reported usage over an answer-only estimate', () => {
+  // A 43-minute run with many tool loops: reported usage is orders of magnitude
+  // larger than the estimate of its final short answer.
+  const reported = { inputTokens: 180_000, outputTokens: 12_400, totalTokens: 192_400 }
+  assert.deepEqual(resolveRunTokenUsage(reported, 431), reported)
+  assert.deepEqual(resolveRunTokenUsage(undefined, 431), { inputTokens: 0, outputTokens: 431, totalTokens: 431 })
+  assert.deepEqual(resolveRunTokenUsage({ inputTokens: 0, outputTokens: 0, totalTokens: 0 }, 431), { inputTokens: 0, outputTokens: 431, totalTokens: 431 })
+})
+
+test('readWorkspaceUsage ignores absent/zero usage so the caller can fall back to an estimate', () => {
+  assert.equal(readWorkspaceUsage(undefined), undefined)
+  assert.equal(readWorkspaceUsage({}), undefined)
+  assert.equal(readWorkspaceUsage({ prompt_tokens: 0, completion_tokens: 0 }), undefined)
+  assert.deepEqual(readWorkspaceUsage({ prompt_tokens: '900', completion_tokens: '40', total_tokens: '940' }), {
+    inputTokens: 900, outputTokens: 40, totalTokens: 940
+  })
+})
+
+test('captures provider usage from the final SSE record and keeps the last report', () => {
+  const parser = new WorkspaceModelStreamParser()
+  parser.push(`${data({ choices: [{ delta: { content: 'done' } }] })}\n`)
+  // Providers emit usage in a trailing record; a later cumulative report wins.
+  parser.push(`${data({ choices: [], usage: { prompt_tokens: 120, completion_tokens: 30, total_tokens: 150 } })}\n`)
+  parser.push(`${data({ choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 120, completion_tokens: 45 } })}\n`)
+  parser.push('data: [DONE]\n')
+
+  assert.deepEqual(parser.result()?.usage, { inputTokens: 120, outputTokens: 45, totalTokens: 165 })
+})
+
+test('supports Anthropic-style usage keys and global readWorkspaceUsage', () => {
+  const parser = new WorkspaceModelStreamParser()
+  parser.push(`${data({ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }], usage: { input_tokens: 8, output_tokens: 5 } })}\n`)
+  assert.deepEqual(parser.result()?.usage, { inputTokens: 8, outputTokens: 5, totalTokens: 13 })
 })
 
 test('ignores SSE keep-alive comments while no model content has arrived', () => {

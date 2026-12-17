@@ -2,7 +2,7 @@
 import { constants } from 'node:fs'
 import { open, opendir, realpath, lstat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
-import { dirname, isAbsolute, relative, resolve, matchesGlob } from 'node:path'
+import { dirname, isAbsolute, relative, resolve, matchesGlob, sep } from 'node:path'
 import ignore, { type Ignore } from 'ignore'
 import { assertWorkspacePathAllowed, isProtectedWorkspacePath } from './workspaceAgentPolicy.ts'
 import { integerOption, safeTextEnd } from './workspaceOutputStore.ts'
@@ -13,24 +13,28 @@ const MAX_ENTRIES = 10_000
 const MAX_RESPONSE = 12_000
 const posix = (path: string) => path.replaceAll('\\', '/')
 const shown = (path: string) => JSON.stringify(path)
-export async function repositoryPath(root: string, input: unknown = '.') {
-  if (typeof input !== 'string' || input.length > 1024 || isAbsolute(input) || input.includes('\0')) throw new Error('Use a relative workspace path of at most 1024 characters')
+export async function repositoryPath(root: string, input: unknown = '.', extraRoots: readonly string[] = []) {
+  if (typeof input !== 'string' || input.length > 1024 || input.includes("\0")) throw new Error('Use a workspace or authorized folder path of at most 1024 characters')
   assertWorkspacePathAllowed(input)
-  const canonicalRoot = await realpath(root), path = resolve(canonicalRoot, input)
-  const diff = relative(canonicalRoot, path)
+  const canonicalRoot = await realpath(root)
+  const absolute = isAbsolute(input) ? resolve(input) : undefined
+  const base = absolute === undefined ? canonicalRoot : [...extraRoots].find(candidate => { const diff = relative(candidate, absolute); return !isAbsolute(diff) && diff !== '..' && !diff.startsWith('..' + sep) })
+  if (absolute !== undefined && base === undefined) throw new Error('Path is outside the authorized folders')
+  const path = absolute ?? resolve(canonicalRoot, input)
+  const diff = relative(base ?? canonicalRoot, path)
   if (diff === '..' || diff.startsWith('..' + (process.platform === 'win32' ? '\\' : '/')) || isAbsolute(diff)) throw new Error('Path is outside the workspace')
-  let current = canonicalRoot
+  let current = base ?? canonicalRoot
   for (const segment of diff.split(/[\\/]/).filter(Boolean)) {
     current = resolve(current, segment)
     if ((await lstat(current)).isSymbolicLink()) throw new Error('Repository tools do not follow symbolic links')
   }
   const actual = await realpath(path)
   if (actual !== path) throw new Error('Repository path changed or resolves through a link')
-  assertWorkspacePathAllowed(relative(canonicalRoot, actual))
+  assertWorkspacePathAllowed(relative(base ?? canonicalRoot, actual))
   return actual
 }
-export async function repositoryText(root: string, path: unknown) {
-  const target = await repositoryPath(root, path)
+export async function repositoryText(root: string, path: unknown, extraRoots: readonly string[] = []) {
+  const target = await repositoryPath(root, path, extraRoots)
   const file = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
   try {
     const before = await file.stat()
@@ -59,7 +63,7 @@ function readRange(value: unknown): ReadRange {
   if (typeof entry.path !== 'string' || entry.path.length > 1024) throw new Error('File path is required (max 1024 characters)')
   return { path: entry.path, startLine: integerOption(entry.startLine, 1, 1, 100_000_000), lineCount: integerOption(entry.lineCount, 200, 1, 10000), column: integerOption(entry.column, 0, 0, MAX_TEXT_BYTES), ...(entry.version === undefined ? {} : { version: String(entry.version) }) }
 }
-export async function readRepositoryFiles(root: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+export async function readRepositoryFiles(root: string, args: Record<string, unknown>, signal?: AbortSignal, extraRoots: readonly string[] = []): Promise<string> {
   if (!Array.isArray(args.files) || !args.files.length || args.files.length > 32) throw new Error('Read 1–32 file ranges at a time')
   const pending = args.files.map(readRange), results: string[] = [], errors: string[] = [], next: ReadRange[] = []
   let budget = integerOption(args.maxCharacters, MAX_RESPONSE, 1024, MAX_RESPONSE)
@@ -70,7 +74,7 @@ export async function readRepositoryFiles(root: string, args: Record<string, unk
     const range = pending[index]
     if (budget < 160) { next.push(...pending.slice(index)); break }
     try {
-      const file = await repositoryText(root, range.path)
+      const file = await repositoryText(root, range.path, extraRoots)
       if (range.version && file.version !== range.version) throw new Error('File changed since the previous page; restart this file from startLine=1 without version')
       const lines = file.text.split('\n', 500_001)
       if (lines.length > 500_000) throw new Error('File exceeds 500000 lines; use character-range read_file')
@@ -153,8 +157,8 @@ async function discover(root: string, start: string, signal?: AbortSignal): Prom
   result.files.sort()
   return result
 }
-export async function searchRepository(root: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
-  const start = await repositoryPath(root, args.path ?? '.')
+export async function searchRepository(root: string, args: Record<string, unknown>, signal?: AbortSignal, extraRoots: readonly string[] = []): Promise<string> {
+  const start = await repositoryPath(root, args.path ?? '.', extraRoots)
   const mode = args.mode ?? 'files'
   if (!['files', 'content', 'count', 'summary', 'paths'].includes(String(mode))) throw new Error('Invalid search mode')
   const query = String(args.query ?? '')

@@ -28,6 +28,7 @@ import { filterAvailableAssistantDelegations, removeAssistantDelegationReference
 import { normalizeGoalWebSearchDomains } from '../shared/goalWebSearch'
 import { isLatestUserTurn, latestUserRequestMessage } from '../shared/interactionTranscript'
 import { estimateTokenCount } from '../shared/tokenEstimate'
+import { resolveRunTokenUsage } from './workspaceModelStream'
 import { sanitizeWorkspaceActivity } from '../shared/workspaceActivity'
 import { withoutProjectKeys, withoutProjectRecords } from '../shared/projectScope'
 import type {
@@ -1999,10 +2000,15 @@ export function saveWorkspaceAgentResult(request: WorkspaceAgentRequest, result:
   const goal = conversation.goalTask
   const succeeded = result.plan.status === 'succeeded'
   const now = Date.now()
-  const outputTokens = estimateTokenCount(result.content)
+  // Provider-reported usage covers every model request in the run. Fall back to
+  // a content estimate only when the provider did not report any usage.
+  const usage = resolveRunTokenUsage(result.tokenUsage, estimateTokenCount(result.content))
+  const inputTokens = usage.inputTokens
+  const outputTokens = usage.outputTokens
+  const tokenCount = usage.totalTokens
   const message: ChatMessage = {
     id: `workspace_${runId}`, role: 'assistant', content: result.content, createdAt: now,
-    inputTokens: 0, outputTokens, tokenCount: outputTokens,
+    inputTokens, outputTokens, tokenCount,
     responseStartedAt: startedAt, responseCompletedAt: now,
     workspaceActivities: result.activities, workspaceChangedFiles: result.changedFiles,
     workspaceArtifactRoot: conversation.workspace.rootPath, agentPlan: result.plan,
@@ -2021,7 +2027,8 @@ export function saveWorkspaceAgentResult(request: WorkspaceAgentRequest, result:
       updatedAt: now,
       completedAt: succeeded ? now : undefined
     } : goal,
-    totalTokens: (conversation.totalTokens ?? 0) + outputTokens,
+    totalTokens: (conversation.totalTokens ?? 0) + tokenCount,
+    totalInputTokens: (conversation.totalInputTokens ?? 0) + inputTokens,
     totalOutputTokens: (conversation.totalOutputTokens ?? 0) + outputTokens,
     updatedAt: now
   }, conversation.projectId)

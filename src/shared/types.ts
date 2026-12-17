@@ -774,9 +774,9 @@ export interface ConversationWorkspace {
   kind?: 'managed' | 'external'
   rootPath: string
   displayName: string
-  /** Original folders the user linked to this conversation, shown in the workspace panel. */
+  /** Authorized folders the agent may read and write in place, by their original absolute path. */
   linkedFolders?: string[]
-  /** Maps a canonical linked-folder source path to its copy inside the workspace, so a single link can be revoked precisely. */
+  /** Legacy in-workspace copy map from older versions; new grants are in-place and never write this field. */
   linkedFolderCopies?: Record<string, string>
   permission: 'read' | 'read-write'
   approvalMode?: AgentPermissionMode
@@ -1010,6 +1010,8 @@ export interface WorkspaceAgentResult {
   changedFiles: string[]
   contextSavings?: ContextSavings
   plan: AgentExecutionPlan
+  /** Sum of provider-reported usage across every model request in this run. */
+  tokenUsage?: { inputTokens: number; outputTokens: number; totalTokens: number }
 }
 
 export interface AssistantDelegationContext {

@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import type { ConversationWorkspace } from '@shared/types'
 import { WorkspaceAgentSettingsDialog, type WorkspaceAgentSettings } from './WorkspaceAgentSettings'
 
-export function WorkspaceFilesPanel({ workspace, assistantName, busy, dragOver, conversationId, running, onPickFolder, onManage, onOpenDirectory, onUnbind, onUnlinkFolder, onAgentSettingsChange }: {
+export function WorkspaceFilesPanel({ workspace, assistantName, busy, dragOver, conversationId, running, onPickFolder, onManage, onOpenDirectory, onOpenFolder, onUnbind, onUnlinkFolder, onAgentSettingsChange }: {
   workspace?: ConversationWorkspace
   assistantName?: string
   busy: boolean
@@ -15,6 +15,7 @@ export function WorkspaceFilesPanel({ workspace, assistantName, busy, dragOver, 
   onPickFolder: () => void
   onManage: () => void
   onOpenDirectory: () => void
+  onOpenFolder?: (folderPath: string) => void
   onUnbind: () => void
   onUnlinkFolder?: (sourcePath: string) => void
   onAgentSettingsChange?: (settings: WorkspaceAgentSettings) => Promise<void>
@@ -78,9 +79,14 @@ export function WorkspaceFilesPanel({ workspace, assistantName, busy, dragOver, 
         {authorizedFolders.length > 0 ? (
           <ul className="workspace-authorized-list">
             {authorizedFolders.map((folder) => (
-              <li key={folder} title={folder}>
+              <li key={folder}>
                 <FolderOpen size={13} />
-                <span>{folder}</span>
+                <button
+                  className="workspace-authorized-path"
+                  type="button"
+                  title={`${folder}\n${t('workspaceFiles.openFolderHint')}`}
+                  onClick={() => onOpenFolder?.(folder)}
+                >{folder}</button>
                 <button
                   className="workspace-authorized-remove"
                   type="button"

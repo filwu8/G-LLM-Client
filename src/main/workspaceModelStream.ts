@@ -17,6 +17,8 @@ export interface WorkspaceModelMessage {
   tool_calls?: WorkspaceToolCall[]
   reasoningCharacters?: number
   finishReason?: string | null
+  /** Token usage reported by the provider for this single model request. */
+  usage?: { inputTokens: number; outputTokens: number; totalTokens: number }
 }
 
 type ReadWorkspaceStreamChunk = (
@@ -32,6 +34,7 @@ interface WorkspaceStreamToolCall {
 
 interface WorkspaceStreamPayload {
   error?: { message?: unknown }
+  usage?: Record<string, unknown>
   choices?: Array<{
     delta?: {
       content?: unknown
@@ -92,6 +95,36 @@ function appendStreamFragment(current: string, fragment: string): string {
 }
 
 /**
+ * Choose provider-reported usage over a local text estimate. A run's real token
+ * cost is the sum of every model request; an estimate of the final answer alone
+ * undercounts long agent runs (e.g. tens of minutes of tool loops).
+ */
+export function resolveRunTokenUsage(
+  reported: WorkspaceModelMessage['usage'],
+  estimatedOutputTokens: number
+): { inputTokens: number; outputTokens: number; totalTokens: number } {
+  if (reported && reported.totalTokens > 0) return reported
+  return { inputTokens: 0, outputTokens: estimatedOutputTokens, totalTokens: estimatedOutputTokens }
+}
+
+/** Providers report usage in the final SSE record(s); later records supersede earlier ones. */
+export function readWorkspaceUsage(usage: Record<string, unknown> | undefined): WorkspaceModelMessage['usage'] {
+  if (!usage) return undefined
+  const number = (...keys: string[]): number => {
+    for (const key of keys) {
+      const value = Number(usage[key])
+      if (Number.isFinite(value) && value > 0) return Math.round(value)
+    }
+    return 0
+  }
+  const inputTokens = number('prompt_tokens', 'input_tokens', 'inputTokens')
+  const outputTokens = number('completion_tokens', 'output_tokens', 'outputTokens', 'candidatesTokenCount')
+  if (!inputTokens && !outputTokens) return undefined
+  const totalTokens = number('total_tokens', 'totalTokens', 'totalTokenCount') || inputTokens + outputTokens
+  return { inputTokens, outputTokens, totalTokens }
+}
+
+/**
  * Incrementally aggregates an OpenAI-compatible workspace-agent response.
  * Besides standard SSE blank lines, some gateways terminate every complete
  * `data:` record with only one newline. Holding those records until the socket
@@ -102,6 +135,7 @@ export class WorkspaceModelStreamParser {
   private content = ''
   private reasoningCharacters = 0
   private finishReason: string | null = null
+  private usage: WorkspaceModelMessage['usage']
   private buffer = ''
   private isFinished = false
   private toolCallsComplete = false
@@ -145,7 +179,8 @@ export class WorkspaceModelStreamParser {
       content: this.content || null,
       tool_calls: calls.length > 0 ? calls : undefined,
       reasoningCharacters: this.reasoningCharacters,
-      finishReason: this.finishReason
+      finishReason: this.finishReason,
+      ...(this.usage ? { usage: this.usage } : {})
     }
   }
 
@@ -204,6 +239,9 @@ export class WorkspaceModelStreamParser {
       return
     }
     if (payload.error) throw new Error(String(payload.error.message ?? '模型流式响应失败'))
+
+    const usage = readWorkspaceUsage(payload.usage)
+    if (usage) this.usage = usage
 
     for (const choice of payload.choices ?? []) {
       const message = choice.delta ?? choice.message

@@ -85,7 +85,8 @@ import { WorkspaceInteractionDialog } from './WorkspaceInteractionDialog'
 import { GllmAccountPanel, isManagedGllmProvider } from './GllmAccountPanel'
 import { DesktopAccessSetupDialog, type WorkspaceAgentSettings } from './WorkspaceAgentSettings'
 import { goalTaskForWorkspaceRetry, hasUnfinishedWorkspaceTask, relocateWorkspaceLocation, shouldRegenerateWithWorkspace, usesWorkspaceAgent } from '@shared/workspaceRouting'
-import { mergeLinkedFolders, resolveWorkspaceFolder, unlinkFolder, withAssistantWorkspaceDefaults, withLinkedFolderCopy, withNewWorkspaceCapabilities, workspaceGrantSubject } from '@shared/workspaceDefaults'
+import { dequeueMessage, enqueueMessage, type MessageQueues } from '@shared/messageQueue'
+import { mergeLinkedFolders, resolveWorkspaceFolder, unlinkFolder, withAssistantWorkspaceDefaults, withNewWorkspaceCapabilities, workspaceGrantSubject } from '@shared/workspaceDefaults'
 import { canEditTranscriptMessage, interactionAnswerMessage, isInteractionAnswerMessageId, messagesForRegeneration } from '@shared/interactionTranscript'
 import { classifyDroppedFiles, droppedFileInputs, droppedFilesFromTransfer, transferHasFiles } from './droppedFiles'
 import { WebSearchModePicker } from './WebSearchModePicker'
@@ -402,6 +403,8 @@ export default function QuickChat() {
   const attachedWorkspaceRunRef = useRef<WorkspaceRunSnapshot | null>(null)
   const responseStartedAtRef = useRef<number | null>(null)
   const isStreamingRef = useRef(false)
+  type QueuedDraft = { attachments: PreparedAttachment[]; quoteRefs: KnowledgeReference[] }
+  const queuedMessagesRef = useRef<MessageQueues<QueuedDraft>>({})
   const workspaceActivitiesRef = useRef<WorkspaceToolActivity[]>([])
   const workspaceChangedFilesRef = useRef<string[]>([])
   const pendingChatChunksRef = useRef<ChatChunk[]>([])
@@ -410,6 +413,18 @@ export default function QuickChat() {
   function updateStreaming(value: boolean) {
     isStreamingRef.current = value
     setIsStreaming(value)
+    if (!value) {
+      const queued = dequeueMessage(queuedMessagesRef.current, conversationRef.current?.id ?? 'draft', 'draft')
+      queuedMessagesRef.current = queued.queues
+      if (queued.message) {
+        const payload = queued.message.payload
+        if (payload) {
+          setPendingAttachments(payload.attachments)
+          setPendingQuoteRefs(payload.quoteRefs)
+        }
+        setTimeout(() => void sendMessage(queued.message!.text, payload ?? undefined), 0)
+      }
+    }
   }
 
   function beginQuickResponse(startedAt = Date.now()) {
@@ -1022,24 +1037,17 @@ export default function QuickChat() {
     const base = conversation ?? createQuickConversation(assistant, t('workspaceFiles.title'), activeProjectId || undefined)
     const baseWorkspace = currentWorkspace ?? await window.gllm.ensureConversationWorkspace(base.id, base.projectId)
     if (baseWorkspace.permission !== 'read-write') throw new Error(t('workspaceFiles.readOnly'))
-    let totalFiles = 0
-    let totalSkipped = 0
     const importedSources: string[] = []
-    const importedCopies: Array<[string, string]> = []
     for (const source of sources) {
       const result = await window.gllm.importWorkspaceFolder(baseWorkspace.rootPath, source)
-      totalFiles += result.fileCount
-      totalSkipped += result.skippedCount
       if (result.sourcePath) {
         importedSources.push(result.sourcePath)
-        importedCopies.push([result.sourcePath, result.relativePath])
       }
     }
     let workspace: ConversationWorkspace = {
       ...baseWorkspace,
       linkedFolders: mergeLinkedFolders(baseWorkspace.linkedFolders, importedSources)
     }
-    for (const [sourcePath, relativePath] of importedCopies) workspace = withLinkedFolderCopy(workspace, sourcePath, relativePath)
     if (!conversation) setDraftWorkspace(workspace)
     else await saveDesktopWorkspace(workspace)
     const subject = workspaceGrantSubject(workspace, assistant)
@@ -1048,9 +1056,7 @@ export default function QuickChat() {
       : t('workspaceFiles.grantConversation')
     setStatus(t('workspaceFiles.folderAuthorized', {
       who,
-      path: workspace.rootPath,
-      count: totalFiles,
-      skipped: totalSkipped
+      path: importedSources[0] ?? workspace.rootPath
     }))
   }
 
@@ -1872,8 +1878,27 @@ export default function QuickChat() {
     draftTextareaRef.current?.focus()
   }
 
-  async function sendMessage(content = draft) {
-    if (!settings || isPickingAttachment || preparingWorkspaceRef.current || isStreamingRef.current) return
+  async function sendMessage(content = draft, queued?: QueuedDraft) {
+    if (isStreamingRef.current) {
+      if (!settings || isPickingAttachment || preparingWorkspaceRef.current) return
+      const text = content.trim()
+      if (!text && !pendingAttachments.length && !pendingQuoteRefs.length) return
+      queuedMessagesRef.current = enqueueMessage(queuedMessagesRef.current, conversationRef.current?.id ?? 'draft', {
+        id: crypto.randomUUID(),
+        text,
+        payload: {
+          attachments: queued?.attachments ?? pendingAttachments,
+          quoteRefs: queued?.quoteRefs ?? pendingQuoteRefs
+        } as QueuedDraft
+      })
+      setDraft('')
+      persistComposerDraft(quickDraftStorageKey, '')
+      setPendingAttachments([])
+      setPendingQuoteRefs([])
+      setStatus(t('app.messageQueued'))
+      return
+    }
+    if (!settings || isPickingAttachment || preparingWorkspaceRef.current) return
     flushComposerDraftPersist(quickDraftStorageKey)
     if (getSkillInstallIntent(content)) {
       await installQuickConversationSkill(content.trim())
@@ -1891,10 +1916,11 @@ export default function QuickChat() {
     }
 
     const text = content.trim()
-    if (!text && pendingQuoteRefs.length === 0 && pendingAttachments.length === 0) return
-    const messageText = text || (pendingQuoteRefs.length > 0
+    const activeQuoteRefs = queued?.quoteRefs ?? pendingQuoteRefs
+    if (!text && activeQuoteRefs.length === 0 && (queued?.attachments ?? pendingAttachments).length === 0) return
+    const messageText = text || (activeQuoteRefs.length > 0
       ? t('quickChat.answerWithQuote')
-      : pendingAttachments.some((attachment) => attachment.kind === 'image')
+      : (queued?.attachments ?? pendingAttachments).some((attachment) => attachment.kind === 'image')
         ? t('quickChat.analyzeImage')
         : t('quickChat.analyzeAttachment'))
 
@@ -1910,12 +1936,12 @@ export default function QuickChat() {
       catch (error) { setStatus(error instanceof Error ? error.message : String(error)); return }
       finally { preparingWorkspaceRef.current = false }
     }
-    let imported = pendingAttachments
+    let imported = queued?.attachments ?? pendingAttachments
     preparingWorkspaceRef.current = true
     try { if (imported.length) imported = await window.gllm.importWorkspaceAttachments(requestWorkspace.rootPath, imported) }
     catch (error) { setStatus(error instanceof Error ? error.message : String(error)); return }
     finally { preparingWorkspaceRef.current = false }
-    const userMessage = createMessage('user', messageText, imported, pendingQuoteRefs)
+    const userMessage = createMessage('user', messageText, imported, activeQuoteRefs)
     const nextConversation: Conversation = {
       ...baseConversation,
       workspace: requestWorkspace,
@@ -2474,7 +2500,7 @@ export default function QuickChat() {
       {messages.length > 0 && !isNearMessageBottom && (
         <button className="quick-scroll-latest-button" type="button" onClick={() => scrollToLatest('smooth')}>
           <ArrowDown size={15} />
-          <span>{isStreaming ? t('app.aiResponding') : t('app.scrollLatest')}</span>
+          <span className={isStreaming ? 'thinking-shimmer' : undefined}>{isStreaming ? t('app.aiResponding') : t('app.scrollLatest')}</span>
         </button>
       )}
       </div>
@@ -2683,6 +2709,9 @@ export default function QuickChat() {
             onOpen={() => void window.gllm.openWorkspaceDirectory(currentWorkspace.rootPath).catch((error) => {
               setStatus(error instanceof Error ? error.message : t('workspace.openDirectoryFailed'))
             })}
+            onOpenFolder={folder => void window.gllm.openWorkspaceDirectory(folder).catch((error) => {
+              setStatus(error instanceof Error ? error.message : t('workspace.openDirectoryFailed'))
+            })}
             onAgentSettingsChange={(settings) => changeQuickWorkspaceApproval(currentWorkspace.approvalMode ?? 'ask', settings)}
             running={isStreaming}
             onUnbind={() => void unbindQuickWorkspace()}
@@ -2743,7 +2772,7 @@ export default function QuickChat() {
             value={draft}
             disabled={!settings}
             rows={1}
-            placeholder={needsApiKey ? (isManagedGllmProvider(selectedProvider) ? t('account.signInFirst') : t('app.configureApiKey')) : t('app.inputPlaceholder')}
+            placeholder={needsApiKey ? (isManagedGllmProvider(selectedProvider) ? t('account.signInFirst') : t('app.configureApiKey')) : isStreaming ? t('app.queuedMessagePlaceholder') : t('app.inputPlaceholder')}
             onChange={(event) => {
               setDraft(event.target.value)
               persistComposerDraft(quickDraftStorageKey, event.target.value)
@@ -2822,6 +2851,9 @@ export default function QuickChat() {
             onModelReasoningChange={changeModelAndReasoning}
             onChange={changeModel}
           />
+          {isStreaming && Boolean(draft.trim()) && (
+            <button className="icon-button compact queue-send-button" type="button" onClick={() => void sendMessage()} title={t('app.queueSend')}><Send size={15} /></button>
+          )}
           <button
             className={`quick-send-button send-button${isStreaming ? ' stop' : ''}`}
             disabled={!settings || (!isStreaming && (isPickingAttachment || (!draft.trim() && pendingQuoteRefs.length === 0 && pendingAttachments.length === 0)))}

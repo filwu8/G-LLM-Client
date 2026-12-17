@@ -1312,7 +1312,11 @@ function createQuickWindow(anchorBounds?: Rectangle): BrowserWindow {
     title: mainT('quickChat.title', getSettings().language),
     backgroundColor: '#00000000',
     icon: getAppIconPath(),
-    vibrancy: process.platform === 'darwin' ? 'under-window' : undefined,
+    // The panel paints its own opaque rounded surface (quick-shell). On macOS
+    // a vibrancy layer behind an already-opaque surface adds no visible blur,
+    // but forces the whole window to re-composite on every frame animation,
+    // which shows up as flicker under alwaysOnTop/floating. Keep transparency
+    // for the rounded corners, drop the redundant system material.
     webPreferences: {
       preload: join(__dirname, '../preload/index.mjs'),
       sandbox: false,
@@ -1364,8 +1368,10 @@ function showQuickWindow(anchorBounds?: Rectangle): void {
   }
   hideFloatingLogo()
 
+  // createQuickWindow already applies the bounds both on first creation and
+  // when reusing an existing window. Calling setBounds again every time the
+  // panel opens makes macOS redraw the transparent window and reads as a flash.
   const window = createQuickWindow(anchorBounds)
-  window.setBounds(getQuickWindowBounds(anchorBounds), false)
   quickWindowShowPending = true
   if (quickWindowReady) {
     quickWindowShowPending = false

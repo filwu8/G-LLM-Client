@@ -186,3 +186,63 @@ test('the task checklist is one step per line, not a wrapped grid of columns', (
   assert.doesNotMatch(steps, /auto-fit|auto-fill/, 'a repeating track sizes to the widest title and wraps the rest')
   assert.match(ruleBody('.agent-plan-step > span:last-child'), /min-width:\s*0/, 'without this the title cannot shrink and pushes the row wide')
 })
+
+// The model puts the repository summary in `context`, which used to render as a
+// bordered, height-capped code preview. Long prose was clipped to one line and
+// sat inside a box; it belongs in the normal text flow right under the header.
+test("an interaction context wraps as prose instead of a clipped code box", () => {
+  const dialog = readFileSync(new URL("../renderer/src/WorkspaceInteractionDialog.tsx", import.meta.url), "utf8")
+  assert.match(dialog, /<p className="interaction-context">\{request\.context\}<\/p>/, "the context must render as a paragraph")
+  assert.doesNotMatch(dialog, /<pre className="workspace-code-preview"><code>\{request\.context\}/, "a code preview clips long prose into a narrow box")
+  const context = ruleBody(".interaction-context")
+  assert.match(context, /white-space:\s*pre-wrap/, "explicit newlines must survive")
+  assert.match(context, /overflow-wrap:\s*anywhere/, "a long unbroken token must not widen the card")
+  assert.doesNotMatch(context, /border:/, "a box is the complaint")
+  assert.doesNotMatch(context, /max-height:/, "a height cap hides the rest of the sentence")
+  assert.doesNotMatch(context, /overflow:\s*(auto|hidden)/, "the question body already scrolls")
+})
+
+// A running agent only needs a subtle cue, not a wall of repeated tool rows.
+// The sweep must use semantic theme variables so light, dark and gold all work.
+test('the active-text shimmer follows the current theme', () => {
+  const shimmer = ruleBody('.thinking-shimmer::after')
+  assert.match(shimmer, /background:[^;]*var\(--primary\)/, "hardcoded hues would break the gold and light themes")
+  assert.match(shimmer, /animation:\s*thinking-shimmer-sweep/)
+  assert.ok(stylesheet.includes('@keyframes thinking-shimmer-sweep'))
+  // The sweep must be a composited transform. Animating background-position
+  // repaints the layer every frame and makes the macOS transparent quick
+  // window flicker, so keep it off the shimmer and off the plan bar too.
+  assert.ok(!shimmer.includes('background-position'), "the shimmer must not animate background-position")
+  assert.match(stylesheet, /@keyframes thinking-shimmer-sweep\s*\{[^}]*transform:/)
+  const planBar = ruleBody('.aap-plan.is-running .aap-plan-bar > i::after')
+  assert.ok(!planBar.includes('background-position'), "the plan bar sweep must be composited too")
+  assert.match(planBar, /animation:\s*aap-bar-sweep/)
+  assert.match(stylesheet, /@keyframes aap-bar-sweep\s*\{[^}]*transform:/)
+  const rawStylesheet = readFileSync(new URL('../renderer/src/styles.css', import.meta.url), 'utf8')
+  assert.match(rawStylesheet, /prefers-reduced-motion[\s\S]*thinking-shimmer::after[^}]*animation:\s*none/)
+})
+
+// The token activity view used to size each day cell to 100% of a 34px column
+// while capping its height at 13px. That produced a stack of horizontal bars,
+// which reads as a list rather than the calendar heatmap it was meant to be.
+test("token activity renders square day cells aligned to a weekday axis", () => {
+  const cell = ruleBody(".usage-heatmap-day")
+  assert.match(cell, /width:\s*[0-9]+px/, "day cells need a fixed square width")
+  assert.match(cell, /height:\s*[0-9]+px/, "day cells need a fixed square height")
+  assert.doesNotMatch(cell, /width:\s*100%/, "a full-width cell becomes a bar that reads as a list")
+  const grid = ruleBody(".usage-heatmap")
+  assert.doesNotMatch(grid, /minmax\(\s*34px/, "grid columns must not stretch cells into bars")
+  const component = readFileSync(new URL("../renderer/src/UsageAnalytics.tsx", import.meta.url), "utf8")
+  assert.match(component, /usage-heatmap-weekdays/, "a weekday axis is what makes the grid read as a calendar")
+  assert.match(component, /usage-heatmap-day empty/, "blank cells align days to real weekdays")
+})
+
+test("each calendar week has exactly one month label so days stay aligned", () => {
+  const component = readFileSync(new URL("../renderer/src/UsageAnalytics.tsx", import.meta.url), "utf8")
+  const week = component.slice(component.indexOf("weeks.map((week"), component.indexOf("usage-heatmap-legend"))
+  const labels = week.match(/<small>/g) || []
+  const placeholders = week.match(/<small>\&nbsp;\<\/small>/g) || []
+  assert.equal(labels.length, 2, "one month label and one placeholder branch")
+  assert.equal(placeholders.length, 1, "no extra label may shift the seven day cells")
+  assert.doesNotMatch(week, /week\[0\]${b}?\.key/, "month labels must follow the first real day, not a leading blank")
+})

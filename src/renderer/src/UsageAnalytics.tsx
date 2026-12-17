@@ -63,7 +63,19 @@ export function UsageAnalyticsPanel({
   const { t, i18n } = useTranslation()
   const formatter = new Intl.DateTimeFormat(i18n.language, { month: 'short', day: 'numeric' })
   const maximum = Math.max(0, ...stats.days.map((day) => day.tokens))
-  const weeks = Array.from({ length: Math.ceil(stats.days.length / 7) }, (_, index) => stats.days.slice(index * 7, index * 7 + 7))
+  const weekdayLabels = i18n.language.startsWith('zh')
+    ? ['一', '二', '三', '四', '五', '六', '日']
+    : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+  // Align the earliest day to its real weekday (Monday-first), then pad the
+  // last week. Without this the grid was just 7-day slices and the day cells
+  // stretched to full column width, which read as rows in a list.
+  const leadingBlanks = stats.days.length ? (new Date(stats.days[0].timestamp).getDay() + 6) % 7 : 0
+  const cells: Array<(typeof stats.days)[number] | null> = [
+    ...Array.from({ length: leadingBlanks }, () => null),
+    ...stats.days
+  ]
+  while (cells.length % 7) cells.push(null)
+  const weeks = Array.from({ length: cells.length / 7 }, (_, index) => cells.slice(index * 7, index * 7 + 7))
 
   return (
     <div className="settings-tab-panel analytics-settings-panel">
@@ -92,23 +104,35 @@ export function UsageAnalyticsPanel({
           </div>
           <span>{t('analytics.localOnly')}</span>
         </div>
-        <div className="usage-heatmap-scroll">
-          <div className="usage-heatmap" aria-label={t('analytics.tokenActivity')}>
-            {weeks.map((week, weekIndex) => (
-              <div className="usage-heatmap-week" key={week[0]?.key ?? weekIndex}>
-                {week.map((day) => (
-                  <span
-                    aria-label={t(day.generatedImages > 0 ? 'analytics.dayDetailWithImages' : 'analytics.dayDetail', { date: formatter.format(day.timestamp), tokens: day.tokens, messages: day.messages, images: day.generatedImages })}
-                    className={`usage-heatmap-day level-${heatLevel(day.tokens, maximum)}`}
-                    key={day.key}
-                    title={t(day.generatedImages > 0 ? 'analytics.dayDetailWithImages' : 'analytics.dayDetail', { date: formatter.format(day.timestamp), tokens: compactNumber(day.tokens), messages: day.messages, images: day.generatedImages })}
-                  />
-                ))}
-                {(weekIndex === 0 || weekIndex === weeks.length - 1 || weekIndex % 4 === 0) && (
-                  <small>{formatter.format(week[0]?.timestamp ?? Date.now())}</small>
-                )}
-              </div>
-            ))}
+        <div className="usage-calendar">
+          <div className="usage-heatmap-weekdays" aria-hidden="true">
+            <span />
+            {weekdayLabels.map((label) => <span key={label}>{label}</span>)}
+          </div>
+          <div className="usage-heatmap-scroll">
+            <div className="usage-heatmap" aria-label={t('analytics.tokenActivity')}>
+              {weeks.map((week, weekIndex) => {
+                const firstRealDay = week.find(Boolean)
+                const showMonth = weekIndex === 0 || firstRealDay?.key?.endsWith('-01')
+                return (
+                  <div className="usage-heatmap-week" key={firstRealDay?.key ?? weekIndex}>
+                    {showMonth
+                      ? <small>{formatter.format(firstRealDay?.timestamp ?? Date.now())}</small>
+                      : <small>&nbsp;</small>}
+                    {week.map((day, dayIndex) => day ? (
+                      <span
+                        aria-label={t(day.generatedImages > 0 ? 'analytics.dayDetailWithImages' : 'analytics.dayDetail', { date: formatter.format(day.timestamp), tokens: day.tokens, messages: day.messages, images: day.generatedImages })}
+                        className={`usage-heatmap-day level-${heatLevel(day.tokens, maximum)}`}
+                        key={day.key}
+                        title={t(day.generatedImages > 0 ? 'analytics.dayDetailWithImages' : 'analytics.dayDetail', { date: formatter.format(day.timestamp), tokens: compactNumber(day.tokens), messages: day.messages, images: day.generatedImages })}
+                      />
+                    ) : (
+                      <span aria-hidden="true" className="usage-heatmap-day empty" key={`empty-${weekIndex}-${dayIndex}`} />
+                    ))}
+                  </div>
+                )
+              })}
+            </div>
           </div>
         </div>
         <div className="usage-heatmap-legend">

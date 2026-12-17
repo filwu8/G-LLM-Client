@@ -167,12 +167,13 @@ export function WorkspaceOperationApprovalDialog({ prompt, onRespond }: {
   )
 }
 
-export function WorkspaceBar({ workspace, conversationId, onOpen, onUnbind, onUnlinkFolder, onAgentSettingsChange, running = false }: {
+export function WorkspaceBar({ workspace, conversationId, onOpen, onOpenFolder, onUnbind, onUnlinkFolder, onAgentSettingsChange, running = false }: {
   workspace: ConversationWorkspace
   conversationId?: string | null
   running?: boolean
   onAgentSettingsChange?: (settings: WorkspaceAgentSettings) => Promise<void>
   onOpen?: () => void
+  onOpenFolder?: (folderPath: string) => void
   onUnbind: () => void
   onUnlinkFolder?: (sourcePath: string) => void
 }) {
@@ -251,9 +252,14 @@ export function WorkspaceBar({ workspace, conversationId, onOpen, onUnbind, onUn
             </div>
             <ul className="workspace-authorized-list">
               {(workspace.linkedFolders?.length ? workspace.linkedFolders : [workspace.rootPath]).map((folder) => (
-                <li key={folder} title={folder}>
+                <li key={folder}>
                   <FolderOpen size={13} />
-                  <span>{folder}</span>
+                  <button
+                    className="workspace-authorized-path"
+                    type="button"
+                    title={`${folder}\n${t('workspaceFiles.openFolderHint')}`}
+                    onClick={() => onOpenFolder?.(folder)}
+                  >{folder}</button>
                   <button
                     className="workspace-authorized-remove"
                     type="button"

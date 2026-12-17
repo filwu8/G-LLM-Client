@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { isModelRetryActivity, sanitizeWorkspaceActivity, summarizeModelRetries } from './workspaceActivity.ts'
+import { compactActivities, isModelRetryActivity, sanitizeWorkspaceActivity, summarizeModelRetries } from './workspaceActivity.ts'
 import type { WorkspaceToolActivity } from './types'
 
 function retry(id: string, status: WorkspaceToolActivity['status'], extra: Partial<WorkspaceToolActivity> = {}): WorkspaceToolActivity {
@@ -78,4 +78,20 @@ test('the endpoint survives persistence and junk is dropped', () => {
   const invalid = sanitizeWorkspaceActivity({ id: 'b', tool: 't', label: 'l', status: 'pending' as never })
   assert.equal(invalid.status, 'completed', 'an unknown status must not render as running forever')
   assert.equal(invalid.endpoint, undefined, 'no endpoint means "unknown", not an empty chip')
+})
+
+test('compact activity collapses repeated reads and consecutive identical rows', () => {
+  const activity = (id: string, tool: string, label: string): WorkspaceToolActivity => ({ id, tool, label, status: 'completed' })
+  const rows = [
+    activity('1', 'search_text', '搜索相关内容'),
+    activity('2', 'read_files', '批量读取文件'),
+    activity('3', 'write_file', '写入文件'),
+    activity('4', 'write_file', '写入文件'),
+    activity('5', 'git_write', '提交改动')
+  ]
+  const compact = compactActivities(rows)
+  assert.deepEqual(compact.visible.map(row => row.tool), ['write_file', 'git_write'])
+  assert.equal(compact.quietCount, 2)
+  assert.equal(compact.duplicateCount, 1)
+  assert.equal(compactActivities(rows, 1).visible.length, 1)
 })

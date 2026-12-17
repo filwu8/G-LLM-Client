@@ -8225,36 +8225,62 @@ img.space-logo {
   color: hsl(var(--primary));
 }
 
+/* A calendar heatmap: square day cells in columns of seven, with a weekday
+   axis on the left. The old layout stretched each cell to the full width of a
+   34px column but capped it at 13px tall, so it looked like a list of bars. */
+.usage-calendar {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.usage-heatmap-weekdays {
+  display: grid;
+  grid-template-rows: 18px repeat(7, 13px);
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.usage-heatmap-weekdays span {
+  color: hsl(var(--muted-foreground));
+  font-size: 9px;
+  line-height: 13px;
+  text-align: right;
+}
+
 .usage-heatmap-scroll {
   overflow-x: auto;
-  margin-top: 14px;
   padding-bottom: 3px;
 }
 
 .usage-heatmap {
-  display: grid;
-  min-width: 540px;
-  grid-template-columns: repeat(12, minmax(34px, 1fr));
-  gap: 5px;
+  display: flex;
+  gap: 4px;
+  width: max-content;
 }
 
 .usage-heatmap-week {
   display: grid;
-  min-width: 0;
-  grid-template-rows: repeat(7, 13px) 18px;
+  grid-template-rows: 18px repeat(7, 13px);
   gap: 4px;
+  min-width: 0;
 }
 
 .usage-heatmap-day,
 .usage-heatmap-legend i {
   display: block;
-  border-radius: 4px;
+  border-radius: 3px;
   background: hsl(var(--secondary));
 }
 
 .usage-heatmap-day {
-  width: 100%;
-  min-width: 10px;
+  width: 13px;
+  height: 13px;
+}
+
+.usage-heatmap-day.empty {
+  background: transparent;
 }
 
 .usage-heatmap-day.level-1,
@@ -8275,6 +8301,7 @@ img.space-logo {
   overflow: visible;
   color: hsl(var(--muted-foreground));
   font-size: 9px;
+  line-height: 18px;
   white-space: nowrap;
 }
 
@@ -10269,9 +10296,17 @@ img.space-logo {
 .aap-plan { display: flex; flex-direction: column; gap: 5px; }
 .aap-plan-head { display: flex; justify-content: space-between; font-size: 10px; font-weight: 600; color: hsl(var(--muted-foreground)); }
 .aap-plan-bar { height: 4px; border-radius: 999px; background: hsl(var(--muted)); overflow: hidden; }
-.aap-plan-bar > i { display: block; height: 100%; border-radius: inherit; background: hsl(var(--primary)); transition: width .3s ease; }
-.aap-plan.is-running .aap-plan-bar > i { background-image: linear-gradient(90deg, hsl(var(--primary)) 0%, hsl(var(--primary) / .55) 50%, hsl(var(--primary)) 100%); background-size: 200% 100%; animation: aap-bar-sweep 1.6s linear infinite; }
-@keyframes aap-bar-sweep { from { background-position: 0% 0; } to { background-position: 200% 0; } }
+.aap-plan-bar > i { position: relative; display: block; height: 100%; border-radius: inherit; background: hsl(var(--primary)); transition: width .3s ease; overflow: hidden; }
+/* Sweep a light band with a composited transform. Animating background-position
+   repaints on every frame and makes the transparent macOS quick window flicker. */
+.aap-plan.is-running .aap-plan-bar > i::after {
+  content: ""; position: absolute; inset: 0; width: 50%;
+  background: linear-gradient(90deg, transparent 0%, hsl(var(--primary) / .55) 50%, transparent 100%);
+  will-change: transform;
+  animation: aap-bar-sweep 1.6s linear infinite;
+}
+@keyframes aap-bar-sweep { from { transform: translateX(-110%); } to { transform: translateX(240%); } }
+@media (prefers-reduced-motion: reduce) { .aap-plan.is-running .aap-plan-bar > i::after { animation: none; width: 100%; } }
 .aap-plan-steps { list-style: none; margin: 3px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
 .aap-plan-steps li { display: flex; align-items: flex-start; gap: 5px; font-size: 10px; line-height: 1.4; color: hsl(var(--muted-foreground)); }
 .aap-plan-steps li.status-running { color: hsl(var(--primary)); }
@@ -10291,6 +10326,31 @@ img.space-logo {
 .aap-section-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: hsl(var(--muted-foreground)); font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
 .aap-section-head small { border-radius: 999px; background: hsl(var(--muted)); padding: 1px 5px; font-size: 9px; letter-spacing: 0; }
 .aap-empty { margin: 0; color: hsl(var(--muted-foreground)); font-size: 10px; line-height: 1.45; }
+/* A soft band crossing active text is enough to show the agent is still
+   working. Semantic primary color keeps the sweep in the light, dark and
+   gold themes without hardcoding a theme-specific hue. */
+.thinking-shimmer { position: relative; overflow: hidden; isolation: isolate; }
+/* Sweep a composited layer instead of repainting a large gradient each frame:
+   doing the latter makes macOS transparent windows (the quick panel) flicker. */
+.thinking-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: -2px 0;
+  z-index: 1;
+  pointer-events: none;
+  width: 45%;
+  background: linear-gradient(100deg, transparent 0%, hsl(var(--primary) / .16) 42%, hsl(var(--primary) / .28) 50%, hsl(var(--primary) / .16) 58%, transparent 100%);
+  will-change: transform;
+  animation: thinking-shimmer-sweep 2.4s linear infinite;
+}
+@keyframes thinking-shimmer-sweep {
+  from { transform: translateX(-120%); }
+  to { transform: translateX(340%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .thinking-shimmer::after { animation: none; width: 100%; background: hsl(var(--primary) / .1); }
+}
+.aap-quiet { margin: 0; color: hsl(var(--muted-foreground)); font-size: 10px; line-height: 1.45; }
 .aap-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .aap-item { border-radius: 7px; }
 .aap-item-main {
@@ -10537,6 +10597,10 @@ img.space-logo {
 }
 .workspace-interaction-dialog header small { display: inline-flex; align-items: center; gap: 4px; }
 .interaction-description { margin: 0; color: hsl(var(--muted-foreground)); font-size: 12.5px; line-height: 1.55; }
+/* The model uses `context` for a plain-language summary. Rendering it as a
+   code preview put a border around the sentence, capped its height and clipped
+   it to one line; keep it in the normal flow directly under the header. */
+.interaction-context { margin: 0; color: hsl(var(--muted-foreground)); font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .interaction-options { display: grid; gap: 8px; }
 .interaction-option {
   display: grid; gap: 4px; width: 100%; cursor: pointer; text-align: left;
@@ -11168,7 +11232,11 @@ img.space-logo {
 .workspace-authorized-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .workspace-authorized-list li { display: flex; min-width: 0; align-items: center; gap: 6px; padding: 3px 5px; border-radius: 5px; background: hsl(var(--card) / .7); }
 .workspace-authorized-list li > svg { flex: 0 0 auto; opacity: .7; }
-.workspace-authorized-list li span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; direction: ltr; text-align: left; }
+.workspace-authorized-list li span,
+.workspace-authorized-list li .workspace-authorized-path { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; direction: ltr; text-align: left; }
+.workspace-authorized-list li .workspace-authorized-path { flex: 1 1 auto; padding: 0; border: 0; background: transparent; color: hsl(var(--foreground)); cursor: pointer; }
+.workspace-authorized-list li .workspace-authorized-path:hover { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: 2px; }
+.workspace-authorized-list li .workspace-authorized-path:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 1px; border-radius: 3px; }
 .workspace-authorized-remove { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; margin-inline-start: auto; padding: 2px; border: 0; border-radius: 4px; background: transparent; color: hsl(var(--muted-foreground)); cursor: pointer; }
 .workspace-authorized-remove:hover:not(:disabled) { color: hsl(var(--destructive)); background: hsl(var(--destructive) / .1); }
 .workspace-authorized-remove:disabled { opacity: .5; cursor: default; }

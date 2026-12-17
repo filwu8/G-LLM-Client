@@ -138,7 +138,8 @@ import { ModelResponseWait, WorkspaceActivityLog, WorkspaceApprovalDialog, Works
 import { WorkspaceInteractionDialog } from './WorkspaceInteractionDialog'
 import { DesktopAccessSetupDialog, prefetchWorkspaceAgentSettings, prefetchWorkspaceExecutionCheck, type WorkspaceAgentSettings } from './WorkspaceAgentSettings'
 import { goalTaskForWorkspaceRetry, hasUnfinishedWorkspaceTask, relocateWorkspaceLocation, shouldRegenerateWithWorkspace, usesWorkspaceAgent } from '@shared/workspaceRouting'
-import { mergeLinkedFolders, rememberCapabilities, resolveWorkspaceFolder, unlinkFolder, withAssistantWorkspaceDefaults, withLinkedFolderCopy, withNewWorkspaceCapabilities, workspaceGrantSubject } from '@shared/workspaceDefaults'
+import { dequeueMessage, enqueueMessage, type MessageQueues } from '@shared/messageQueue'
+import { mergeLinkedFolders, rememberCapabilities, resolveWorkspaceFolder, unlinkFolder, withAssistantWorkspaceDefaults, withNewWorkspaceCapabilities, workspaceGrantSubject } from '@shared/workspaceDefaults'
 import { WorkspaceFilesPanel } from './WorkspaceFilesPanel'
 import { classifyDroppedFiles, droppedFileInputs, droppedFilesFromTransfer, transferHasFiles } from './droppedFiles'
 import { getModelDisplayLabel, getModelOptions, ModelAccessTierBadge, ModelPickerMenu } from './ModelPicker'
@@ -962,6 +963,9 @@ export default function App() {
   const toolNoticeTimerRef = useRef<number | null>(null)
   const streamingConversationDraftsRef = useRef<Record<string, Conversation>>({})
   const conversationRunStatesRef = useRef<ConversationRunStates>({})
+  type QueuedDraft = { attachments: PreparedAttachment[]; quoteRefs: KnowledgeReference[]; knowledgeRefs: KnowledgeReference[] }
+  const queuedMessagesRef = useRef<MessageQueues<QueuedDraft>>({})
+  const queuedKeyFor = (conversationId?: string) => conversationId ?? newConversationDraftRef.current?.id ?? 'draft'
   const activeConversationIdRef = useRef<string | null>(null)
   const activeProjectIdRef = useRef('')
   const workspaceActivitiesRef = useRef<Record<string, WorkspaceToolActivity[]>>({})
@@ -1061,6 +1065,17 @@ export default function App() {
         outcome
       )
     )
+    const queued = dequeueMessage(queuedMessagesRef.current, conversationId, 'draft')
+    queuedMessagesRef.current = queued.queues
+    if (queued.message) {
+      const payload = queued.message.payload
+      if (payload) {
+        setPendingAttachments(payload.attachments)
+        setPendingQuoteRefs(payload.quoteRefs)
+        setPendingKnowledgeRefs(payload.knowledgeRefs)
+      }
+      setTimeout(() => void sendMessage(queued.message!.text), 0)
+    }
   }
 
   function discardConversationRun(conversationId: string) {
@@ -2092,17 +2107,11 @@ export default function App() {
     if (!activeConversation) newConversationDraftRef.current = base
     const baseWorkspace = currentWorkspace ?? await window.gllm.ensureConversationWorkspace(base.id, base.projectId)
     if (baseWorkspace.permission !== 'read-write') throw new Error(t('workspaceFiles.readOnly'))
-    let totalFiles = 0
-    let totalSkipped = 0
     const importedSources: string[] = []
-    const importedCopies: Array<[string, string]> = []
     for (const source of sources) {
       const result = await window.gllm.importWorkspaceFolder(baseWorkspace.rootPath, source)
-      totalFiles += result.fileCount
-      totalSkipped += result.skippedCount
       if (result.sourcePath) {
         importedSources.push(result.sourcePath)
-        importedCopies.push([result.sourcePath, result.relativePath])
       }
     }
     if (composerSessionKeyRef.current !== session) return
@@ -2110,7 +2119,6 @@ export default function App() {
       ...baseWorkspace,
       linkedFolders: mergeLinkedFolders(baseWorkspace.linkedFolders, importedSources)
     }
-    for (const [sourcePath, relativePath] of importedCopies) workspace = withLinkedFolderCopy(workspace, sourcePath, relativePath)
     if (activeConversation) {
       const saved = await window.gllm.saveConversation({ ...activeConversation, workspace, updatedAt: Date.now() })
       setConversations(current => [saved, ...current.filter(item => item.id !== saved.id)])
@@ -2125,9 +2133,7 @@ export default function App() {
       : t('workspaceFiles.grantConversation')
     showToolNotice(t('workspaceFiles.folderAuthorized', {
       who,
-      path: workspace.rootPath,
-      count: totalFiles,
-      skipped: totalSkipped
+      path: importedSources[0] ?? workspace.rootPath
     }))
   }
 
@@ -3675,8 +3681,28 @@ export default function App() {
     textarea?.focus()
   }
 
-  async function sendMessage(content = draft) {
-    if (!settings || isPickingAttachment || preparingWorkspaceRef.current || isConversationRunning(conversationRunStatesRef.current, activeConversation?.id)) return
+  async function sendMessage(content = draft, queued?: QueuedDraft) {
+    if (isConversationRunning(conversationRunStatesRef.current, activeConversation?.id)) {
+      if (!settings || isPickingAttachment || preparingWorkspaceRef.current) return
+      const text = content.trim()
+      if (!text && !pendingAttachments.length && !pendingQuoteRefs.length && !pendingKnowledgeRefs.length) return
+      queuedMessagesRef.current = enqueueMessage(queuedMessagesRef.current, queuedKeyFor(activeConversation?.id), {
+        id: crypto.randomUUID(),
+        text,
+        payload: {
+          attachments: queued?.attachments ?? pendingAttachments,
+          quoteRefs: queued?.quoteRefs ?? pendingQuoteRefs,
+          knowledgeRefs: queued?.knowledgeRefs ?? pendingKnowledgeRefs
+        } as QueuedDraft
+      })
+      setDraft('')
+      setPendingAttachments([])
+      setPendingQuoteRefs([])
+      setPendingKnowledgeRefs([])
+      showToolNotice(t('app.messageQueued'))
+      return
+    }
+    if (!settings || isPickingAttachment || preparingWorkspaceRef.current) return
     flushComposerDraftPersist(getComposerDraftStorageKey(composerSessionKey))
     if (getSkillInstallIntent(content)) {
       await installConversationSkill(content.trim())
@@ -3698,7 +3724,7 @@ export default function App() {
     }
 
     const text = content.trim()
-    const contextRefs = [...pendingQuoteRefs, ...pendingKnowledgeRefs]
+    const contextRefs = [...(queued?.quoteRefs ?? pendingQuoteRefs), ...(queued?.knowledgeRefs ?? pendingKnowledgeRefs)]
     if (!text && pendingAttachments.length === 0 && contextRefs.length === 0) return
     const messageText =
       text ||
@@ -3728,7 +3754,7 @@ export default function App() {
     // flips back to "request approval" and the agent downgrades on the first
     // message of a fresh conversation that had selected full access.
     requestWorkspace = withApprovalMode(requestWorkspace, agentPermissionMode) ?? requestWorkspace
-    let attachments = pendingAttachments
+    let attachments = queued?.attachments ?? pendingAttachments
     preparingWorkspaceRef.current = true
     try { if (attachments.length) attachments = await window.gllm.importWorkspaceAttachments(requestWorkspace.rootPath, attachments) }
     catch (error) { showToolNotice(error instanceof Error ? error.message : String(error)); return }
@@ -4249,6 +4275,7 @@ export default function App() {
             conversationId={activeConversationId} running={isStreaming}
             onPickFolder={() => void pickWorkspaceFolder()} onManage={() => setSpaceCenterOpen(true)}
             onOpenDirectory={() => { if (currentWorkspace) void openWorkspaceDirectory(currentWorkspace.rootPath) }}
+            onOpenFolder={folder => void openWorkspaceDirectory(folder)}
             onUnbind={() => void unbindConversationWorkspace()}
             onUnlinkFolder={sourcePath => void unlinkSingleFolder(sourcePath)}
             onAgentSettingsChange={async (settings) => {
@@ -4678,7 +4705,7 @@ export default function App() {
               type="button"
               onClick={() => scrollToLatest('smooth')}
             >
-              {isStreaming ? `${t('app.aiResponding')} · ↓` : `↓ ${t('app.scrollLatest')}`}
+              <span className={isStreaming ? 'thinking-shimmer' : undefined}>{isStreaming ? `${t('app.aiResponding')} · ↓` : `↓ ${t('app.scrollLatest')}`}</span>
             </button>
           )}
           </div>
@@ -4877,7 +4904,7 @@ export default function App() {
                     sendMessage()
                   }
                 }}
-                placeholder={needsApiKey ? t(isManagedGllmProvider(conversationProvider) ? 'account.signInFirst' : 'app.configureApiKey') : t('app.messageAssistant', { assistant: activeAssistantDisplay.name })}
+                placeholder={needsApiKey ? t(isManagedGllmProvider(conversationProvider) ? 'account.signInFirst' : 'app.configureApiKey') : isStreaming ? t('app.queuedMessagePlaceholder') : t('app.messageAssistant', { assistant: activeAssistantDisplay.name })}
                 rows={1}
               />
             </div>
@@ -4958,6 +4985,9 @@ export default function App() {
                   onModelReasoningChange={changeActiveConversationModelAndReasoning}
                   onChange={changeActiveConversationModel}
                 />
+                {isStreaming && Boolean(draft.trim()) && (
+                  <button className="icon-button compact queue-send-button" type="button" onClick={() => void sendMessage()} title={t('app.queueSend')}><Send size={15} /></button>
+                )}
                 <button
                   className={`send-button${isStreaming ? ' stop' : ''}`}
                   disabled={

@@ -66,6 +66,20 @@ test('search paginates stable results, counts occurrences and honors inherited i
   await writeFile(resolve(root,'src','a.ts'),'needle changed')
   await assert.rejects(searchRepository(root,first.next),/changed since/)
 }))
+test('an authorized folder is readable by absolute path, an unrelated one is refused', async () => {
+  const root = await mkdtemp(resolve(tmpdir(), 'gllm-auth-root-'))
+  const external = await mkdtemp(resolve(tmpdir(), 'gllm-auth-folder-'))
+  try {
+    const canonical = await (await import('node:fs/promises')).realpath(external)
+    await writeFile(resolve(external, 'granted.ts'), 'granted\n')
+    const file = await repositoryText(root, resolve(external, 'granted.ts'), [canonical])
+    assert.match(file.text, /granted/)
+    await assert.rejects(repositoryText(root, resolve(external, 'granted.ts')), /authorized/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+    await rm(external, { recursive: true, force: true })
+  }
+})
 test('binary skips are explicit and protected files, traversal and links stay inaccessible', async () => fixture(async root => {
   await writeFile(resolve(root,'.env'),'TOKEN=secret-needle')
   await writeFile(resolve(root,'visible.ts'),'needle')

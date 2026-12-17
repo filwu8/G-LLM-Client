@@ -87,3 +87,33 @@ export function sanitizeWorkspaceActivity(
     endpoint: endpoint || undefined
   }
 }
+
+/** Read-only lookups repeat many times in one task and say nothing new. */
+export const QUIET_ACTIVITY_TOOLS = new Set([
+  'read_files', 'search_text', 'list_directory', 'inspect_file', 'read_tool_output', 'snapshot_workspace'
+])
+
+export interface CompactActivities {
+  visible: WorkspaceToolActivity[]
+  quietCount: number
+  duplicateCount: number
+}
+
+/**
+ * The compact panel only needs to prove the agent is still working. Repeated
+ * reads and searches are counted, not listed; consecutive identical rows are
+ * collapsed into one. Expanding the panel still shows the full timeline.
+ */
+export function compactActivities(activities: readonly WorkspaceToolActivity[], limit = 2): CompactActivities {
+  let quietCount = 0, duplicateCount = 0
+  const major: WorkspaceToolActivity[] = []
+  let previous = ''
+  for (const activity of activities) {
+    if (QUIET_ACTIVITY_TOOLS.has(activity.tool) && activity.status === 'completed') { quietCount++; continue }
+    const signature = `${activity.tool}|${activity.label}|${activity.detail ?? ''}`
+    if (signature === previous) { duplicateCount++; continue }
+    previous = signature
+    major.push(activity)
+  }
+  return { visible: major.slice(-Math.max(1, limit)), quietCount, duplicateCount }
+}

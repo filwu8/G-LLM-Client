@@ -84,7 +84,7 @@ export function WorkspaceInteractionDialog({ request, busy = false, variant = 'm
         */}
         <div className="interaction-body">
           {request.description && <p className="interaction-description">{request.description}</p>}
-          {request.context && <pre className="workspace-code-preview"><code>{request.context}</code></pre>}
+          {request.context && <p className="interaction-context">{request.context}</p>}
 
           {expired ? (
             <p className="interaction-expired">{t('interaction.expired')}</p>
