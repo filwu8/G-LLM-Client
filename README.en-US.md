@@ -4,7 +4,7 @@
 
 Current code version: [V2.0.39](docs/releases/v2.0.39.md)
 
-Current public Microsoft Store version: [V2.0.36](https://apps.microsoft.com/detail/9MVD547V4ZN9), released on 2026-12-08. Latest GitHub stable release: [V2.0.38](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.38), released on 2026-12-16.
+Current public Microsoft Store version: [V2.0.36](https://apps.microsoft.com/detail/9MVD547V4ZN9), released on 2026-12-08. Latest GitHub stable release: [V2.0.39](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.39), released on 2026-12-17.
 
 > Starting with V1.1.0, the source is licensed under BUSL-1.1 for free personal and internal business use; each version's conversion date is defined by the `LICENSE` included with that release. V1.0.10 and earlier remain under the AGPL-3.0-only license included in their release tags.
 
