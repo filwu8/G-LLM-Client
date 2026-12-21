@@ -9,7 +9,15 @@ import test from 'node:test'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
-import { HARNESS_EXTRA_PEERS, manifestPeerMismatches, peerInstallSpecs, peerInstallVersion } from './harnessRuntimePeers.ts'
+import {
+  DEFAULT_DSH_VERSION,
+  DEFAULT_NODE_VERSION,
+  HARNESS_EXTRA_PEERS,
+  harnessRuntimeManifestSpecifiers,
+  manifestPeerMismatches,
+  peerInstallSpecs,
+  peerInstallVersion
+} from './harnessRuntimePeers.ts'
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
 
@@ -61,4 +69,31 @@ test('the preparation script self-checks the generated manifest against the mapp
   assert.match(script, /manifestPeerMismatches\(/, 'release builds must verify the written manifest')
   assert.match(script, /readFileSync\(manifestPath/, 'the check must read back the manifest it wrote')
   assert.match(script, /if \(mismatches\.length\)/, 'a mismatch must fail the prepare step')
+})
+
+test('the canonical runtime manifest specifiers match the pnpm lockfile importer', async () => {
+  const lockfile = await readFile(join(repoRoot, 'pnpm-lock.yaml'), 'utf8')
+  const section = lockfile.match(/^  resources\/harness-runtime:\r?\n([\s\S]*?)(?=^  \S)/m)?.[1]
+  assert.ok(section, 'pnpm-lock.yaml must contain the resources/harness-runtime importer')
+
+  const actual: Record<string, string> = {}
+  for (const match of section.matchAll(/^      ('?)([^':]+)\1:\r?\n        specifier: (.+)$/gm)) {
+    actual[match[2]] = match[3]
+  }
+  assert.deepEqual(
+    actual,
+    harnessRuntimeManifestSpecifiers(DEFAULT_DSH_VERSION, DEFAULT_NODE_VERSION)
+  )
+})
+
+test('the prepare script restores the lockfile-compatible manifest after installing', async () => {
+  const script = await readFile(join(repoRoot, 'scripts', 'prepare-harness-runtime.mjs'), 'utf8')
+  assert.match(script, /harnessRuntimeManifestSpecifiers\(/, 'the script must derive the canonical specifiers from the shared mapping')
+  const finallyIndex = script.lastIndexOf('} finally {')
+  assert.ok(finallyIndex >= 0, 'restoration must survive a failed install or handshake')
+  assert.match(
+    script.slice(finallyIndex),
+    /writeFileSync\(manifestPath, JSON\.stringify\(canonicalManifest/,
+    'the finally block must restore the lockfile-compatible manifest'
+  )
 })

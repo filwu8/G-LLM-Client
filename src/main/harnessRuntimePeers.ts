@@ -16,6 +16,9 @@
  * Kept here, outside the script, so the mapping is testable without running a
  * 600 MB install.
  */
+export const DEFAULT_DSH_VERSION = '0.2.2-rc.1'
+export const DEFAULT_NODE_VERSION = '24.22.3'
+
 export const HARNESS_EXTRA_PEERS = [
   '@deepseek-ai/dsh-sdk-protocol',
   '@deepseek-ai/dsh-llm',
@@ -49,6 +52,27 @@ export function peerInstallVersion(packageName: string, dshVersion: string): str
 
 export function peerInstallSpecs(dshVersion: string): string[] {
   return HARNESS_EXTRA_PEERS.map((name) => `${name}@${peerInstallVersion(name, dshVersion)}`)
+}
+
+/**
+ * Specifiers that must remain in resources/harness-runtime/package.json after
+ * preparation. The prepare script installs exact versions, but pnpm treats the
+ * directory as a workspace importer and compares this file to pnpm-lock.yaml;
+ * writing exact versions there breaks `pnpm install --frozen-lockfile`.
+ */
+export function harnessRuntimeManifestSpecifiers(
+  dshVersion = DEFAULT_DSH_VERSION,
+  nodeVersion = DEFAULT_NODE_VERSION
+): Record<string, string> {
+  const dependencies: Record<string, string> = {
+    node: `^${nodeVersion}`,
+    '@deepseek-ai/dsh': `^${dshVersion}`,
+    '@deepseek-ai/dsh-sdk-client': `^${dshVersion}`
+  }
+  for (const name of HARNESS_EXTRA_PEERS) {
+    dependencies[name] = `^${peerInstallVersion(name, dshVersion)}`
+  }
+  return dependencies
 }
 
 /**
