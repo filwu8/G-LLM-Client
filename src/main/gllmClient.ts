@@ -72,6 +72,11 @@ import {
   type SearchPlanInput
 } from './webSearchPolicy'
 import {
+  buildWebSearchTriggerPrompt,
+  parseWebSearchTriggerDecision,
+  shouldAskModelForWebSearch
+} from './webSearchTrigger.ts'
+import {
   buildResearchRecoveryAnswer,
   governWebResearch,
   isAbnormalWebResearchAnswer,
@@ -116,7 +121,7 @@ interface ChatStreamEvent extends ParsedChatStreamEvent {
 }
 
 export interface ChatDiagnosticEvent {
-  stage: 'web_plan' | 'web_research' | 'research_answer'
+  stage: 'web_trigger' | 'web_plan' | 'web_research' | 'research_answer'
   outcome: 'completed' | 'fallback' | 'failed' | 'retrying'
   details?: Record<string, string | number | boolean | undefined>
 }
@@ -1106,6 +1111,55 @@ async function planWebSearch(request: ChatRequest, signal?: AbortSignal): Promis
   } catch (error) {
     signal?.throwIfAborted()
     return sanitizeSearchPlan(null, fallbackQuery, { mode: 'fallback', error: getPlanningFailureMessage(error) }, request.messages)
+  }
+}
+
+async function shouldAutoSearchWithModel(
+  request: ChatRequest,
+  signal: AbortSignal | undefined,
+  onDiagnostic?: (event: ChatDiagnosticEvent) => void
+): Promise<boolean> {
+  if (request.webSearchEnabled || request.purpose === 'translation') return false
+  if (!shouldAskModelForWebSearch(request.webSearchMode, request.messages)) return false
+
+  const context = getSearchPlanningContext(request.messages)
+  if (!context) return false
+
+  try {
+    const messages: OpenAiMessage[] = [
+      { role: 'system', content: buildWebSearchTriggerPrompt(context) }
+    ]
+    const outcome = await requestProviderText(request.provider, {
+      messages,
+      temperature: 0,
+      maxTokens: 120,
+      jsonMode: true,
+      timeoutMs: 8_000,
+      signal
+    })
+    if (!outcome.ok) {
+      onDiagnostic?.({
+        stage: 'web_trigger',
+        outcome: 'fallback',
+        details: { reason: `http_${outcome.status}` }
+      })
+      return false
+    }
+    const decision = parseWebSearchTriggerDecision(outcome.text)
+    if (!decision) {
+      onDiagnostic?.({ stage: 'web_trigger', outcome: 'fallback', details: { reason: 'invalid_json' } })
+      return false
+    }
+    onDiagnostic?.({
+      stage: 'web_trigger',
+      outcome: 'completed',
+      details: { needsWebSearch: decision.needsWebSearch }
+    })
+    return decision.needsWebSearch
+  } catch {
+    signal?.throwIfAborted()
+    onDiagnostic?.({ stage: 'web_trigger', outcome: 'fallback', details: { reason: 'request_failed' } })
+    return false
   }
 }
 
@@ -2140,9 +2194,12 @@ export async function* streamGllmChat(
     return
   }
 
+  const autoWebSearchEnabled = await shouldAutoSearchWithModel(request, signal, onDiagnostic)
+  const webSearchEnabled = request.webSearchEnabled || autoWebSearchEnabled
+
   let webContext = ''
   let researchRecoveryAnswer = ''
-  if (request.webSearchEnabled && request.purpose !== 'translation') {
+  if (webSearchEnabled && request.purpose !== 'translation') {
     const fallbackQuery = getLastUserQuery(request.messages)
     if (fallbackQuery) {
       yield {
@@ -2412,7 +2469,7 @@ export async function* streamGllmChat(
     throw new Error(`${request.provider.name} 请求失败：${response.status} ${detail}`.trim())
   }
 
-  const shouldValidateResearchAnswer = request.webSearchEnabled && request.purpose !== 'translation' && Boolean(webContext)
+  const shouldValidateResearchAnswer = webSearchEnabled && request.purpose !== 'translation' && Boolean(webContext)
   if (!shouldValidateResearchAnswer) {
     for await (const event of streamChatResponseEvents(response, signal)) yield { ...event, contextSavings }
     return
