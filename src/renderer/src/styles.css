@@ -2339,7 +2339,7 @@ img.space-logo {
   user-select: none;
 }
 
-.message:hover .message-actions {
+.message-actions:hover {
   opacity: 1;
 }
 
@@ -8917,7 +8917,7 @@ img.space-logo {
   opacity: 0.72;
 }
 
-.quick-message:hover .quick-message-actions {
+.quick-message-actions:hover {
   opacity: 1;
 }
 
