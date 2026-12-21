@@ -109,7 +109,7 @@ jobs:
       - name: Restore harness runtime cache (Windows ACL sandbox)
         if: runner.os == 'Windows'
         id: harness-cache
-        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: resources/harness-runtime
           key: harness-runtime-${{ runner.os }}-${{ hashFiles('scripts/prepare-harness-runtime.mjs', 'src/main/harnessRuntimePeers.ts') }}
