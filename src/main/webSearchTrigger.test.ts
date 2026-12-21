@@ -39,6 +39,8 @@ test('parses model trigger decisions and rejects malformed output', () => {
     { needsWebSearch: true, reason: '陌生实体' }
   )
   assert.deepEqual(parseWebSearchTriggerDecision('{"needsWebSearch":"no"}'), { needsWebSearch: false, reason: undefined })
+  assert.deepEqual(parseWebSearchTriggerDecision('需要联网搜索，因为这是陌生实体'), { needsWebSearch: true, reason: '因为这是陌生实体' })
+  assert.deepEqual(parseWebSearchTriggerDecision('不需要，这属于通用常识'), { needsWebSearch: false, reason: '这属于通用常识' })
   assert.equal(parseWebSearchTriggerDecision('我建议联网'), null)
 })
 
