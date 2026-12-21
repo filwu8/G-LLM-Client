@@ -10,10 +10,7 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import {
-  DEFAULT_DSH_VERSION,
-  DEFAULT_NODE_VERSION,
   HARNESS_EXTRA_PEERS,
-  harnessRuntimeManifestSpecifiers,
   manifestPeerMismatches,
   peerInstallSpecs,
   peerInstallVersion
@@ -71,18 +68,25 @@ test('the preparation script self-checks the generated manifest against the mapp
   assert.match(script, /if \(mismatches\.length\)/, 'a mismatch must fail the prepare step')
 })
 
-test('the canonical runtime manifest specifiers match the pnpm lockfile importer', async () => {
-  const lockfile = await readFile(join(repoRoot, 'pnpm-lock.yaml'), 'utf8')
-  const section = lockfile.match(/^  resources\/harness-runtime:\r?\n([\s\S]*?)(?=^  \S)/m)?.[1]
-  assert.ok(section, 'pnpm-lock.yaml must contain the resources/harness-runtime importer')
+test('the npm-installed harness runtime is not a pnpm workspace importer', async () => {
+  const workspace = await readFile(join(repoRoot, 'pnpm-workspace.yaml'), 'utf8')
+  const packagesBlock = workspace.match(/^packages:\r?\n([\s\S]*?)(?=^\S)/m)?.[1]
+  assert.ok(
+    packagesBlock,
+    'pnpm-workspace.yaml must declare packages explicitly; the default scan also adopts packaged harness copies'
+  )
+  const entries = packagesBlock.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  assert.deepEqual(entries, ["- '.'"], 'only the root package may be a workspace importer')
 
-  const actual: Record<string, string> = {}
-  for (const match of section.matchAll(/^      ('?)([^':]+)\1:\r?\n        specifier: (.+)$/gm)) {
-    actual[match[2]] = match[3]
-  }
+  // The harness tree is installed by npm with its own peer closure. Making it a
+  // pnpm importer means install walks its node_modules; on Windows a restored
+  // actions/cache tree then fails with EPERM on realpath.
+  const lockfile = await readFile(join(repoRoot, 'pnpm-lock.yaml'), 'utf8')
+  const importers = lockfile.match(/^  [^ ].*:\s*$/gm) ?? []
   assert.deepEqual(
-    actual,
-    harnessRuntimeManifestSpecifiers(DEFAULT_DSH_VERSION, DEFAULT_NODE_VERSION)
+    importers.filter((line) => line.includes('harness-runtime')),
+    [],
+    'harness-runtime must not appear as a pnpm importer'
   )
 })
 

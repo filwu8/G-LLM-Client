@@ -104,8 +104,9 @@ function main() {
     ].join('\n') + '\n')
     run(nodeExe(), [probe])
 
-    // pnpm treats this directory as a workspace importer. Restore the specifiers
-    // recorded in pnpm-lock.yaml before the main install runs on a cache miss.
+    // Keep the manifest canonical. The harness tree is deliberately outside the
+    // pnpm workspace (see pnpm-workspace.yaml) and installed here with npm, but a
+    // stable manifest keeps the peer self-check deterministic across rebuilds.
     writeFileSync(manifestPath, JSON.stringify(canonicalManifest, null, 2) + '\n')
     writeFileSync(markerPath, new Date().toISOString())
 
