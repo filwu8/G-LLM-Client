@@ -8,6 +8,8 @@ import { RefreshCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { ShimmeringText } from './ShimmeringText'
+
 interface ChatErrorRetryProps {
   error: string
   retryAt?: number
@@ -56,7 +58,7 @@ export function ChatErrorRetry({ error, retryAt, disabled, onRetry, endpointBase
     <div className="message-error-actions">
       {retryAt && remainingSeconds > 0 && (
         <p className="message-retry-countdown" aria-live="polite">
-          <span className="retry-sweep">{t('errors.autoRetry', { seconds: remainingSeconds })}</span>
+          <ShimmeringText>{t('errors.autoRetry', { seconds: remainingSeconds })}</ShimmeringText>
           {endpoint && <code className="message-retry-endpoint">{endpoint}</code>}
         </p>
       )}

@@ -1056,6 +1056,7 @@
       "providers": "Model providers",
       "personalization": "Personalization",
       "analytics": "Data insights",
+      "agentRuns": "Task run history",
       "storage": "Data storage",
       "about": "About",
       "extensions": "Extensions & skills"
@@ -1698,7 +1699,10 @@
       "failed": "Failed",
       "interrupted": "Interrupted"
     },
-    "changedFiles": "{{count}} files changed",
-    "error": "Error: {{category}}"
+ "changedFiles": "{{count}} files changed",
+ "error": "Error: {{category}}",
+ "previousPage": "Previous",
+ "nextPage": "Next",
+ "pageInfo": "Page {{page}} of {{pages}} · {{start}}–{{end}} of {{total}}"
   }
 }

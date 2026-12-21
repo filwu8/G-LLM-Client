@@ -16,7 +16,9 @@ import {
   extractResearchKeywords,
   getSearchAnchors,
   matchesSearchAnchors,
-  shouldUseModelSearchPlanner
+  shouldUseModelSearchPlanner,
+  getConversationResearchQuery,
+  extractRequestedPageUrls
 } from './webSearchPolicy.ts'
 
 test('turns a website evaluation request into focused research queries when model planning fails', () => {
@@ -101,8 +103,73 @@ test('accepts structured planning fields while retaining deterministic entities 
   assert.equal(plan.budget.maxRounds, 2)
 })
 
-test('uses deterministic planning for direct sites and reserves model planning for nuanced requests', () => {
-  assert.equal(shouldUseModelSearchPlanner('帮我看看 https://gprophet.com 是做什么的'), false)
-  assert.equal(shouldUseModelSearchPlanner('量子计算最近有什么进展？'), false)
+test('follow-up turns inherit the last topic-bearing user message instead of searching the follow-up itself', () => {
+  const topic = '帮我调研以下 pico space pro 是否值得入手，另外他们什么时候会推出下一代的设备'
+  const messages = [
+    { id: '1', role: 'user', content: topic, createdAt: 1 },
+    { id: '2', role: 'assistant', content: '这是一段很长的回答', createdAt: 2 },
+    { id: '3', role: 'user', content: '开启联网搜索了，你继续', createdAt: 3 }
+  ]
+
+  const query = getConversationResearchQuery(messages)
+  assert.match(query, /pico space pro/i)
+  assert.ok(!/你继续|开启联网/.test(query))
+})
+
+test('a complaint about search results still inherits the original research topic', () => {
+  const messages = [
+    { id: '1', role: 'user', content: '调研 PICO Space Pro 的参数和价格', createdAt: 1 },
+    { id: '2', role: 'assistant', content: '回答', createdAt: 2 },
+    { id: '3', role: 'user', content: '为什么会联网搜不到，我自己打开浏览器都能搜到', createdAt: 3 }
+  ]
+
+  const query = getConversationResearchQuery(messages)
+  assert.match(query, /PICO Space Pro/i)
+  assert.ok(!/浏览器|搜不到/.test(query))
+})
+
+test('a standalone new topic is not replaced by an older one', () => {
+  const messages = [
+    { id: '1', role: 'user', content: '调研 PICO Space Pro 的参数', createdAt: 1 },
+    { id: '2', role: 'assistant', content: '回答', createdAt: 2 },
+    { id: '3', role: 'user', content: '帮我查一下今天美元兑人民币汇率', createdAt: 3 }
+  ]
+
+  const query = getConversationResearchQuery(messages)
+  assert.match(query, /汇率/)
+  assert.ok(!/PICO/.test(query))
+})
+
+test('keeps the full product URL path when the user supplies a direct link', () => {
+  const urls = extractRequestedPageUrls('https://www.picoxr.com/cn/products/pico-space-pro 这不就是官网吗')
+
+  assert.deepEqual(urls, ['https://www.picoxr.com/cn/products/pico-space-pro'])
+})
+
+test('does not treat a bare domain or an email as a full page URL', () => {
+  assert.deepEqual(extractRequestedPageUrls('看看 www.picoxr.com 这个网站'), [])
+  assert.deepEqual(extractRequestedPageUrls('联系 a@example.com'), [])
+})
+
+test('routes every substantive query through the model planner, including how-to, current and URL queries', () => {
+  assert.equal(shouldUseModelSearchPlanner('将消息或者文档发送给飞书，你认为的方式有哪些?'), true)
+  assert.equal(shouldUseModelSearchPlanner('量子计算最近有什么进展？'), true)
+  assert.equal(shouldUseModelSearchPlanner('pico space pro 是否值得入手'), true)
   assert.equal(shouldUseModelSearchPlanner('核实 Acme 与 Beta 的说法是否一致，并分别寻找原始证据和反例'), true)
+  assert.equal(shouldUseModelSearchPlanner('帮我看看 https://gprophet.com 是做什么的'), true)
+  assert.equal(shouldUseModelSearchPlanner('   '), false)
+})
+
+test('splits a long Chinese how-to sentence into matchable keywords instead of one whole sentence', () => {
+  const keywords = extractResearchKeywords('将消息或者文档发送给飞书，你认为的方式有哪些?')
+
+  assert.ok(keywords.includes('飞书'), `expected 飞书 in ${JSON.stringify(keywords)}`)
+  assert.ok(keywords.includes('消息'), `expected 消息 in ${JSON.stringify(keywords)}`)
+  assert.ok(keywords.includes('文档'), `expected 文档 in ${JSON.stringify(keywords)}`)
+  assert.ok(!keywords.some((keyword) => keyword.length > 8), `whole sentence leaked into keywords: ${JSON.stringify(keywords)}`)
+  assert.ok(!keywords.includes('你认为'), `conversational filler leaked into keywords: ${JSON.stringify(keywords)}`)
+})
+
+test('keeps a compact Chinese compound keyword intact', () => {
+  assert.deepEqual(extractResearchKeywords('你怎么看最近的生成式 AI 监管政策进展？'), ['生成式', 'ai', '监管政策'])
 })

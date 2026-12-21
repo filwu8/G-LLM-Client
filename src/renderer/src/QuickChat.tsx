@@ -41,6 +41,7 @@ import { useTranslation } from 'react-i18next'
 
 import logo from './assets/gllm-logo.png'
 import { ChatErrorRetry } from './ChatErrorRetry'
+import { ShimmeringText } from './ShimmeringText'
 import { getChatErrorPresentation } from './chatErrors'
 import { coalesceChatChunks, mergeConversationChange } from './chatPerformance'
 import { replaceUserMessageBranch } from './conversationEditing'
@@ -2500,7 +2501,7 @@ export default function QuickChat() {
       {messages.length > 0 && !isNearMessageBottom && (
         <button className="quick-scroll-latest-button" type="button" onClick={() => scrollToLatest('smooth')}>
           <ArrowDown size={15} />
-          <span className={isStreaming ? 'thinking-shimmer' : undefined}>{isStreaming ? t('app.aiResponding') : t('app.scrollLatest')}</span>
+          <ShimmeringText active={isStreaming}>{isStreaming ? t('app.aiResponding') : t('app.scrollLatest')}</ShimmeringText>
         </button>
       )}
       </div>

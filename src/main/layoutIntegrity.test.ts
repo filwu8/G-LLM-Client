@@ -38,7 +38,8 @@ function withoutMediaQueries(css: string): string {
   return out
 }
 
-const stylesheet = withoutMediaQueries(readFileSync(new URL('../renderer/src/styles.css', import.meta.url), 'utf8'))
+const rawStylesheet = readFileSync(new URL('../renderer/src/styles.css', import.meta.url), 'utf8')
+const stylesheet = withoutMediaQueries(rawStylesheet)
 
 function ruleBody(selector: string): string {
   const pattern = new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`)
@@ -46,6 +47,46 @@ function ruleBody(selector: string): string {
   assert.ok(match, `${selector} must be declared in styles.css`)
   return match[1]
 }
+
+// The usage summary is the first thing in the analytics tab and must stay
+// readable at every window size. Its children default to flex-shrink: 1, so a
+// tall heatmap (the day view) used to compress the metric grid instead of
+// scrolling the panel; overflow:hidden then clipped the numbers mid-glyph.
+test('the analytics summary never shrinks when the panel runs out of room', () => {
+  assert.match(
+    ruleBody('.analytics-settings-panel > *'),
+    /flex:\s*0\s+0\s+auto/,
+    'a shrinkable metric grid is clipped by its own overflow:hidden before the panel can scroll'
+  )
+})
+
+// The run history used to share the analytics tab, where it competed with the
+// heatmap for height and got hidden on short windows. It now owns a tab, so it
+// must never be display:none and the analytics panel keeps a single scrollbar.
+const appSource = readFileSync(new URL('../renderer/src/App.tsx', import.meta.url), 'utf8')
+
+test('the run history is a standalone settings tab instead of a hidden section', () => {
+  assert.match(
+    appSource,
+    /type SettingsTab =[^\n]*'agentRuns'/,
+    'SettingsTab must include the standalone agentRuns tab'
+  )
+  assert.match(
+    appSource,
+    /const settingsTabs: SettingsTab\[\] = \[[^\]]*'agentRuns'/,
+    'agentRuns must appear in the settings tab list'
+  )
+  assert.match(
+    appSource,
+    /activeSettingsTab === 'agentRuns' && \(/,
+    'the run history must render only on its own tab'
+  )
+  assert.doesNotMatch(
+    rawStylesheet,
+    /\.agent-runs-panel\s*\{[^}]*display:\s*none/,
+    'a standalone tab must never be hidden by CSS'
+  )
+})
 
 test('the chat panel clamps its column so long content cannot widen it', () => {
   const body = ruleBody('.chat-panel')
@@ -101,24 +142,93 @@ test('the model name colour still tells paid from free', () => {
   assert.notEqual(paidColor, freeColor, 'paid and free must not share a colour')
 })
 
-// A retrying run fills the log with identical rows and looks frozen. The notice
-// sweeps a highlight through the text so it reads as active; the sweep is pure
-// decoration, so it must switch off for users who ask for reduced motion.
-test('the model retry notice sweeps its label and can be turned off', () => {
-  const sweep = ruleBody('.retry-sweep')
-  // Anchored at the line start: '-webkit-background-clip: text' also contains the
-  // unprefixed substring, so a loose match would pass without the real rule.
-  assert.ok(sweep.includes('\n  background-clip: text'), 'the highlight has to travel inside the glyphs, not across the row')
-  assert.ok(sweep.includes('animation: retry-sheen'), 'without the animation the row looks static again')
+// A retrying run fills the log with identical rows and looks frozen. The label
+// uses the shared shimmering-text treatment: a soft highlight travels *inside*
+// the glyphs, so the row reads as active without a spinning wheel. Every working
+// state shares one implementation — if it ever forks, the look drifts apart.
+test('the model retry notice uses the shared shimmering-text treatment', () => {
+  const notice = readFileSync(new URL('../renderer/src/ModelRetryNotice.tsx', import.meta.url), 'utf8')
+  assert.match(notice, /<ShimmeringText\b/, 'the retry label must render the shared component, not a bespoke class')
+  const shimmer = ruleBody('.text-shimmer')
+  assert.match(shimmer, /animation:\s*text-shimmer/)
+  assert.match(shimmer, /background-clip:\s*text/, 'the highlight must travel inside the glyphs')
+  assert.match(shimmer, /-webkit-text-fill-color:\s*transparent/)
+})
 
-  // The override lives in its own media block right after the rule set, so the
-  // window starts at the rule and is long enough to reach the block.
+// The shimmer is the single source of truth for every "still working" label.
+// It must be a low-saturation grey with a soft light band sliding across the
+// glyphs, seamless at the loop boundary, slow, and theme-aware. A repainted
+// background-position on text is acceptable here (unlike a large transparent
+// window surface): the band is narrow and the glyph layer is tiny.
+test('the shared shimmer is a seamless, slow, theme-aware glyph highlight', () => {
+  const shimmer = ruleBody('.text-shimmer')
+  assert.match(shimmer, /background-clip:\s*text/, 'the highlight must live inside the glyphs')
+  assert.match(shimmer, /-webkit-text-fill-color:\s*transparent/)
+  assert.match(shimmer, /background-image:[^;]*var\(--muted-foreground\)/, 'the base must be a low-saturation grey')
+  assert.match(shimmer, /linear-gradient/, 'the highlight is a soft gradient, not a hard colour flip')
+  assert.match(shimmer, /animation:\s*text-shimmer\s+3s\s+linear\s+infinite/, 'slow and even so it never reads as a blink')
+
   const raw = readFileSync(new URL('../renderer/src/styles.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
-  const from = raw.indexOf('.retry-sweep')
-  const window = raw.slice(from, from + 2400)
-  assert.ok(window.includes('prefers-reduced-motion: reduce'), 'the sweep needs a reduced-motion override')
-  assert.ok(window.includes('animation: none'), 'reduced motion must stop the sweep')
-  assert.ok(window.includes('-webkit-text-fill-color: currentColor'), 'a transparent fill would leave reduced-motion users with no text at all')
+  const keyframes = raw.slice(raw.indexOf('@keyframes text-shimmer'), raw.indexOf('@keyframes text-shimmer') + 240)
+  assert.match(keyframes, /background-position:\s*100%/, 'the sweep must stay inside the safe 0%-100% range')
+  assert.match(keyframes, /background-position:\s*0%/, 'so the highlight band never slides off the label')
+
+  const from = raw.indexOf('.text-shimmer')
+  const window = raw.slice(from, from + 2600)
+  assert.ok(window.includes('prefers-reduced-motion: reduce'), 'the shimmer needs a reduced-motion override')
+  assert.match(window, /\.text-shimmer\s*\{[^}]*animation:\s*none/, 'reduced motion must stop the shimmer and leave static text')
+})
+
+// The glyphs get their colour from a background painted wider than the text and
+// slid by background-position. CSS positions that band by百分比: position p%
+// puts the band's p% point over the container's p% point, so its left edge sits
+// at (1 - width) * p of the container width. With background-size 240% the band
+// only covers the whole label while p is between 0% and 100%. Sweeping 120% to
+// -120% (an earlier attempt to make the band enter/exit fully) parks the band
+// clear of the text at the ends: text-fill is transparent, so the label vanishes
+// for a beat and pops back on the next loop. Keep the whole sweep inside the
+// covered range and land on the flat grey ends so the loop has no seam.
+test('the shimmer band keeps the glyphs covered for the entire sweep', () => {
+  const shimmer = ruleBody('.text-shimmer')
+  const widthPercent = Number(shimmer.match(/background-size:\s*(\d+)%/)?.[1])
+  assert.ok(widthPercent > 100, 'the band must be wider than the text for a sweep to happen')
+
+  const raw = readFileSync(new URL('../renderer/src/styles.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+  const from = raw.indexOf('@keyframes text-shimmer')
+  const keyframes = raw.slice(from, from + 240)
+  const positions = Array.from(keyframes.matchAll(/background-position:\s*(-?\d+)%/g), (m) => Number(m[1]))
+  assert.equal(positions.length, 2, 'the sweep needs a start and an end position')
+  const width = widthPercent / 100
+
+  // CSS background-position: p% aligns the band's p% point with the box's p%
+  // point, so left edge = (1 - width) * p (box normalised to 1).
+  const coverAt = (p: number): number => {
+    const left = (1 - width) * (p / 100)
+    const right = left + width
+    return Math.max(0, Math.min(right, 1) - Math.max(left, 0))
+  }
+  for (const p of positions) {
+    assert.ok(
+      coverAt(p) >= 0.999,
+      `at background-position ${p}% the band covers only ${(coverAt(p) * 100).toFixed(0)}% of the label — transparent glyphs would vanish`
+    )
+  }
+  // Sweep 100% -> 0%, so sample the interior too (not just the endpoints).
+  for (let p = Math.min(...positions); p <= Math.max(...positions); p += 10) {
+    assert.ok(coverAt(p) >= 0.999, `the band leaves the label mid-sweep at ${p}%`)
+  }
+
+  // The two loop ends show different slices of the gradient: at 100% the label
+  // reads gradient 58.3%-100%, at 0% it reads 0%-41.7%. Both slices must be flat
+  // grey, or the bright band jumps from one end of the word to the other when
+  // the animation wraps — a visible flicker. The bright band therefore has to
+  // stay inside 41.7%-58.3%, the overlap of the two visible slices.
+  const mutedStops = Array.from(shimmer.matchAll(/hsl\(var\(--muted-foreground\)\)\s+(\d+)%/g), (m) => Number(m[1]))
+  assert.ok(mutedStops.length >= 4, 'the gradient needs flat grey tails on both sides')
+  const leftGreyEnd = mutedStops[1]
+  const rightGreyStart = mutedStops[mutedStops.length - 2]
+  assert.ok(leftGreyEnd >= 41.7, `bright band starts at ${leftGreyEnd}%, inside the slice shown at the loop end`)
+  assert.ok(rightGreyStart <= 58.3, `bright band runs to ${rightGreyStart}%, inside the slice shown at the loop start`)
 })
 
 // Opening the activity panel is a read-only action. It used to reserve 236px of
@@ -202,24 +312,22 @@ test("an interaction context wraps as prose instead of a clipped code box", () =
   assert.doesNotMatch(context, /overflow:\s*(auto|hidden)/, "the question body already scrolls")
 })
 
-// A running agent only needs a subtle cue, not a wall of repeated tool rows.
-// The sweep must use semantic theme variables so light, dark and gold all work.
-test('the active-text shimmer follows the current theme', () => {
-  const shimmer = ruleBody('.thinking-shimmer::after')
-  assert.match(shimmer, /background:[^;]*var\(--primary\)/, "hardcoded hues would break the gold and light themes")
-  assert.match(shimmer, /animation:\s*thinking-shimmer-sweep/)
-  assert.ok(stylesheet.includes('@keyframes thinking-shimmer-sweep'))
-  // The sweep must be a composited transform. Animating background-position
-  // repaints the layer every frame and makes the macOS transparent quick
-  // window flicker, so keep it off the shimmer and off the plan bar too.
-  assert.ok(!shimmer.includes('background-position'), "the shimmer must not animate background-position")
-  assert.match(stylesheet, /@keyframes thinking-shimmer-sweep\s*\{[^}]*transform:/)
+// Every working-state text label (agent panel, quick chat, model wait, search
+// synthesis) shares the one shimmering-text implementation. The progress *bar*
+// is a different surface — a wide translucent area where a repainted
+// background-position would flicker the transparent macOS quick window — so it
+// deliberately keeps its composited transform sweep.
+test('working text shares the shimmer while the progress bar stays composited', () => {
+  const thinking = ruleBody('.text-shimmer')
+  assert.match(thinking, /animation:\s*text-shimmer/, 'the agent label must use the shared glyph shimmer')
+  assert.match(thinking, /background-clip:\s*text/)
+  const panel = readFileSync(new URL('../renderer/src/AgentActivityPanel.tsx', import.meta.url), 'utf8')
+  assert.match(panel, /<ShimmeringText\b/, 'the agent panel must render the shared component')
+
   const planBar = ruleBody('.aap-plan.is-running .aap-plan-bar > i::after')
-  assert.ok(!planBar.includes('background-position'), "the plan bar sweep must be composited too")
+  assert.ok(!planBar.includes('background-position'), 'the plan bar sweep must be composited')
   assert.match(planBar, /animation:\s*aap-bar-sweep/)
   assert.match(stylesheet, /@keyframes aap-bar-sweep\s*\{[^}]*transform:/)
-  const rawStylesheet = readFileSync(new URL('../renderer/src/styles.css', import.meta.url), 'utf8')
-  assert.match(rawStylesheet, /prefers-reduced-motion[\s\S]*thinking-shimmer::after[^}]*animation:\s*none/)
 })
 
 // Day cells now fill the whole card width, so they must derive their height
@@ -317,22 +425,45 @@ test("managed workspace root is not presented as an authorized folder", () => {
   assert.match(zh, /"noLinkedFolders": "[^"]*尚未授权文件夹/)
 })
 
-// The run history is secondary: the 18 newest runs stay available in a short
-// scrollable viewport with a visible thin scrollbar, without pushing the
-// heatmap out of view.
-test("run history shows 18 compact rows in its own scrollable viewport", () => {
-  const styles = readFileSync(new URL("../renderer/src/styles.css", import.meta.url), "utf8")
-  const panel = styles.match(/\.agent-runs-panel \{[^}]*\}/)?.[0] ?? ""
-  assert.match(panel, /flex: 0 0 auto/, "the run history must not grow with its content")
-  const list = styles.match(/\.agent-runs-list \{[^}]*\}/)?.[0] ?? ""
-  assert.match(list, /max-height:\s*120px/, "the list has a short viewport")
-  assert.match(list, /overflow-y:\s*auto/, "older runs stay reachable by scrolling")
-  assert.match(list, /scrollbar-width:\s*thin/, "the scrollbar stays slim and visible")
-  assert.match(styles, /\.agent-runs-list::-webkit-scrollbar-thumb/, "the scrollbar thumb is styled")
-  const app = readFileSync(new URL("../renderer/src/App.tsx", import.meta.url), "utf8")
-  assert.match(app, /agentRuns\.runs\.slice\(0, 18\)\.map/, "the 18 newest runs render")
+// The run history owns a tab with one scrollbar, and its rows are paged so the
+// full ledger stays reachable instead of being truncated to the newest 18.
+test('run history fills its tab and repaginates when the window changes', () => {
+  const styles = readFileSync(new URL('../renderer/src/styles.css', import.meta.url), 'utf8')
+  const panel = withoutMediaQueries(styles)
+  const list = panel.match(/\.agent-runs-list \{[^}]*\}/)?.[0] ?? ''
+  assert.doesNotMatch(list, /max-height:/, 'a nested height cap would reintroduce a second scrollbar')
+  assert.doesNotMatch(list, /overflow-y:/, 'the tab panel already supplies the only scrollbar')
+  assert.match(
+    panel.match(/\.settings-tab-panel \{[^}]*\}/)?.[0] ?? '',
+    /overflow-y:\s*auto/,
+    'the standalone tab needs a scrollbar for older runs'
+  )
+  assert.match(panel, /\.agent-runs-pagination\s*\{[^}]*justify-content:\s*flex-end/, 'page controls sit below the rows')
+  assert.match(panel, /\.agent-runs-page-button:disabled\s*\{[^}]*opacity:/, 'unavailable pages are visibly disabled')
+
+  const app = readFileSync(new URL('../renderer/src/App.tsx', import.meta.url), 'utf8')
+  assert.match(
+    app,
+    /paginateAgentRuns\(agentRuns\.runs, agentRunsPage, agentRunsPageSize\)/,
+    'the number of visible rows must follow the measured panel height'
+  )
+  assert.match(app, /new ResizeObserver\(measure\)/, 'window resizes recompute the page size')
+  assert.match(app, /observer\.observe\(panel\)/, 'the tab panel drives the measurement')
+  assert.match(app, /Math\.max\(5, Math\.floor\(available \/ rowHeight\)\)/, 'rows fill the available height with a safe minimum')
+  assert.match(app, /agentRunPage\.items\.map/, 'the current page renders')
+  assert.doesNotMatch(app, /agentRuns\.runs\.slice\(0, 18\)/, 'the ledger must not be truncated to one page')
+  assert.match(app, /className="agent-runs-pagination"/, 'page navigation is rendered')
+  assert.match(app, /disabled=\{agentRunPage\.page === 0\}/, 'previous page is disabled at the start')
+  assert.match(app, /agentRunPage\.page >= agentRunPage\.pageCount - 1/, 'next page stops at the last page')
+  assert.match(app, /scrollTo\(\{ top: 0 \}\)/, 'turning a page returns to the top of the list')
   assert.match(app, /activeSettingsTab === 'analytics' && \(\s*<UsageAnalyticsPanel/)
-  assert.match(app, /activeSettingsTab === 'analytics' && agentRuns/)
+
+  for (const locale of ['zh-CN', 'en-US']) {
+    const text = readFileSync(new URL(`../shared/locales/${locale}.json`, import.meta.url), 'utf8')
+    assert.match(text, /"previousPage":/, `${locale} needs a previous-page label`)
+    assert.match(text, /"nextPage":/, `${locale} needs a next-page label`)
+    assert.match(text, /"pageInfo":[^}]*\{\{page\}\}/, `${locale} needs a page indicator`)
+  }
 })
 
 // The activity card spans the whole drawer and the cells scale with it. Run
@@ -351,4 +482,73 @@ test("usage card fills the drawer while run history renders as compact lines", (
   assert.doesNotMatch(analytics, /analytics\.localScope/, "the title no longer carries a long paragraph")
   assert.match(analytics, /<strong>\{t\('analytics\.title'\)\}<\/strong>/, "the title stays as a single line")
   assert.doesNotMatch(styles, /\.analytics-scope-note p/, "no scope paragraph style remains")
+})
+
+// On Windows the native title-bar overlay paints an opaque strip over the
+// rightmost system buttons. A border-bottom inside the web title bar is hidden
+// there, so the separator must live just below the 44px overlay instead.
+test("the Windows title-bar separator reaches the native buttons", () => {
+  const styles = readFileSync(new URL("../renderer/src/styles.css", import.meta.url), "utf8")
+  const titlebar = styles.match(/\.windows-titlebar \{[^}]*\}/)?.[0] ?? ""
+  assert.doesNotMatch(
+    titlebar,
+    /border-bottom:\s*1px/,
+    "a line inside the title bar is covered by the native overlay"
+  )
+  const separator = styles.match(/\.app-shell\.windows-framed::before \{[^}]*\}/)?.[0] ?? ""
+  assert.match(separator, /position:\s*absolute/, "the separator must not join the grid flow")
+  assert.match(separator, /top:\s*44px/, "it starts below the native title-bar overlay")
+  assert.match(separator, /right:\s*0/, "it reaches the right window edge")
+  assert.match(separator, /height:\s*1px/, "it stays a single hairline")
+  assert.match(separator, /pointer-events:\s*none/, "it must not steal clicks from the UI")
+  assert.match(
+    styles,
+    /\.theme-gold \.app-shell\.windows-framed::before \{[^}]*gold-metal/,
+    "the gold theme keeps its tinted separator all the way across"
+  )
+})
+
+// The full-width separator above must be the only hairline at y=44. In the
+// gold theme the three content panels used to draw their own inset top
+// highlight there; stacked on the separator they made the line look uneven
+// (thicker/darker over the panels, thinner under the native buttons).
+test("the title-bar separator is not doubled by panel top highlights", () => {
+  const styles = readFileSync(new URL("../renderer/src/styles.css", import.meta.url), "utf8")
+  for (const panel of ["rail", "history", "topbar"]) {
+    const block = styles.match(new RegExp(`\\.theme-gold \\.${panel} \\{[^}]*\\}`))?.[0] ?? ""
+    assert.doesNotMatch(
+      block,
+      /inset\s+0\s+1px\s+0/,
+      `.theme-gold .${panel} must not paint a second top hairline over the separator`
+    )
+  }
+})
+
+// A window created on a 125% display keeps the native buttons at that physical
+// height after being dragged to a differently scaled display, covering the
+// web separator at y=44 on the right. The main process must re-apply the
+// title-bar overlay when the window crosses displays / scale factors.
+test("the title-bar overlay is re-applied when the window changes display", () => {
+  const main = readFileSync(new URL("../renderer/../main/index.ts", import.meta.url), "utf8")
+  assert.match(
+    main,
+    /shouldRefreshTitleBarOverlay/,
+    "the display-change decision helper must be used by the main process"
+  )
+  assert.match(
+    main,
+    /getDisplayMatching\(/,
+    "the current display must be resolved to detect a cross-display move"
+  )
+  assert.match(
+    main,
+    /applyNativeWindowColors\(/,
+    "the overlay must be re-applied so Windows repaints the buttons at the new scale"
+  )
+  const moveHandler = main.match(/mainWindow\.on\('move', \(\) => \{[\s\S]*?\n  \}\)/)?.[0] ?? ""
+  assert.match(
+    moveHandler,
+    /shouldRefreshTitleBarOverlay|refreshTitleBarOverlay/,
+    "the display check must run on window move, not only at startup"
+  )
 })

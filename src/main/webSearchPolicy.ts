@@ -176,14 +176,55 @@ export function matchesSearchAnchors(value: string, anchors: string[]): boolean 
   return anchors.some((anchor) => normalized.includes(anchor))
 }
 
+/**
+ * Full URLs the user pasted explicitly must be fetched verbatim, including the
+ * path (e.g. a product page). Bare domains and email addresses are excluded so
+ * they keep going through the normal domain-homepage path.
+ */
+export function extractRequestedPageUrls(value: string): string[] {
+  const matches = Array.from(value.matchAll(/https?:\/\/[^\s，。！？、,;；)"'<>]+/gi), (match) => match[0])
+  const urls: string[] = []
+  for (const raw of matches) {
+    try {
+      const parsed = new URL(raw.replace(/[.!?。！？]+$/, ''))
+      if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname.includes('.')) continue
+      const hasPath = parsed.pathname.length > 1
+      const hasQuery = Boolean(parsed.search)
+      if (!hasPath && !hasQuery) continue
+      parsed.hash = ''
+      const normalized = parsed.toString()
+      if (!urls.includes(normalized)) urls.push(normalized)
+    } catch {
+      continue
+    }
+  }
+  return urls.slice(0, 4)
+}
+
+// Chinese has no word separators, so a contiguous run of Han characters can
+// swallow an entire how-to sentence (e.g. "将消息或者文档发送给飞书"). Without
+// splitting, no candidate can ever contain that 12-character keyword and every
+// result is rejected as low relevance. Split only on the structural connectors
+// that glue a verb, its object and its target in "把消息发送给飞书" questions.
+// Deliberately exclude common single-character fillers such as 到/和/对: using
+// them shatters ordinary phrases ("打开浏览器都能搜到" -> "打开浏览器都能搜")
+// and breaks follow-up topic inheritance, which relies on whole-phrase matches.
+const chineseKeywordSplitPattern = /(?:将|把|给|发送给|发送至|发给|或者|以及)/u
+
+function splitLongChineseKeyword(value: string): string[] {
+  if (value.length <= 4) return [value]
+  return value.split(chineseKeywordSplitPattern).filter((part) => part.length >= 2)
+}
+
 export function extractResearchKeywords(value: string): string[] {
   const cleaned = extractResearchFocus(value)
-    .replace(/帮我|帮忙|请问|麻烦|看看|查查|查询|搜索|检索|了解|知道|介绍|分析|梳理|说说|聊聊|谈谈|告诉我|怎么看|怎么样|如何|为什么|哪些|什么|是否|一下|相关|信息|情况|最近|近期|最新|今天|今日|当前|现在|进展|看到/gu, ' ')
+    .replace(/帮我|帮忙|请问|麻烦|看看|查查|查询|搜索|检索|了解|知道|介绍|分析|梳理|说说|聊聊|谈谈|告诉我|你怎么看|你认为|你觉得|我想知道|怎么看|怎么样|如何|为什么|哪些|什么|是否|一下|相关|信息|情况|最近|近期|最新|今天|今日|当前|现在|进展|看到/gu, ' ')
     .replace(/[的了和与及在是有吗呢吧]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim()
   const keywords = Array.from(cleaned.matchAll(/[\p{Script=Han}]{2,12}|[a-zA-Z][a-zA-Z0-9._-]{1,31}|\d{3,8}/gu))
-    .map((match) => normalizeSearchMatchText(match[0]))
+    .flatMap((match) => splitLongChineseKeyword(match[0]))
+    .map((keyword) => normalizeSearchMatchText(keyword))
     .filter((keyword) => keyword.length >= 2)
 
   return Array.from(new Set(keywords)).slice(0, 16)
@@ -205,22 +246,15 @@ export function getAutomaticResearchDepth(taskType: WebResearchTaskType): WebRes
 }
 
 /**
- * Most direct lookups and explicit website requests can be planned more
- * reliably by the deterministic planner. Reserving an extra model call for
- * genuinely nuanced requests avoids spending time and tokens asking an
- * unstable/free model to restate information the client can derive locally.
+ * Every substantive query is planned by the model so it can interpret the real
+ * question (entities, intent, complementary queries) instead of relying on
+ * regex keyword splitting. The only query that skips the model is an empty one:
+ * there is nothing to plan. A failed model call still falls back to the
+ * deterministic planner in planWebSearch() — that is a resilience path, not a
+ * gate on which questions are allowed to use the model.
  */
 export function shouldUseModelSearchPlanner(value: string): boolean {
-  const query = sanitizePublicSearchQuery(value)
-  if (!query || extractSearchDomains(query).length > 0) return false
-
-  const taskType = detectResearchTaskType(query)
-  const hasComplexStructure =
-    query.length > 140 ||
-    /分别|同时|综合|结合|多角度|从.{0,16}(?:方面|角度)|前者|后者|利弊|权衡|条件|反例|争议/iu.test(query)
-
-  if (hasComplexStructure) return true
-  return taskType === 'compare' || taskType === 'verify'
+  return Boolean(sanitizePublicSearchQuery(value))
 }
 
 export function getResearchBudget(depth: WebResearchDepth): ResearchBudget {
@@ -301,6 +335,39 @@ export function getLocalResearchQueries(value: string): string[] {
     .slice(0, 4)
   const subject = [...entities, ...supportingKeywords].join(' ').trim() || extractResearchFocus(value)
   return getTaskQueryVariants(subject, taskType)
+}
+
+/**
+ * Follow-up turns such as "继续" / "为什么搜不到" / "这不就是官网吗" carry no
+ * standalone search topic. Searching the follow-up sentence itself is why the
+ * client finds nothing while the same query works in a browser. Such turns must
+ * inherit the most recent topic-bearing user message.
+ */
+const continuationKeywordPattern = /继续|接着|然后呢|开启联网|开了联网|联网搜索|搜不到|查不到|浏览器|能搜到|这不就|这就是|是不是官网|官网吗|为什么|怎么回事|上面的|上述|刚才|前面|改写|简洁|总结|翻译|前者|后者|是的|好的|收到|谢谢|确认/i
+
+function hasStandaloneSearchTopic(text: string): boolean {
+  if (extractRequiredSearchEntities(text).length > 0) return true
+  const keywords = extractResearchKeywords(text)
+  if (keywords.length === 0) return false
+  return keywords.some((keyword) => !continuationKeywordPattern.test(normalizeSearchMatchText(keyword)))
+}
+
+export function getConversationResearchQuery(messages: Array<{ role: string; content: string }>): string {
+  const userTexts = messages
+    .filter((message) => message.role === 'user' && message.content.trim())
+    .map((message) => message.content.trim())
+  if (userTexts.length === 0) return ''
+
+  const latest = userTexts[userTexts.length - 1]
+  if (hasStandaloneSearchTopic(latest)) return latest
+
+  for (let index = userTexts.length - 2; index >= 0; index -= 1) {
+    const candidate = userTexts[index]
+    if (!hasStandaloneSearchTopic(candidate)) continue
+    const latestEntities = extractRequiredSearchEntities(latest)
+    return latestEntities.length > 0 ? `${candidate}；${latest}` : candidate
+  }
+  return latest
 }
 
 export function buildResilientSearchPlan(

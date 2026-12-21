@@ -36,6 +36,14 @@ test('auto respects an explicit per-message request not to browse', () => {
   })
 })
 
+test('auto enables search for purchase decisions and upcoming product launches', () => {
+  assert.equal(decideWebSearch('auto', '帮我调研 pico space pro 是否值得入手').enabled, true)
+  assert.equal(decideWebSearch('auto', '他们什么时候会推出下一代的设备').enabled, true)
+  assert.equal(decideWebSearch('auto', '这款耳机值不值得买').enabled, true)
+  assert.equal(decideWebSearch('auto', 'iPhone 18 什么时候发布').enabled, true)
+  assert.equal(decideWebSearch('auto', 'Which one should I buy, compare these two laptops').enabled, true)
+})
+
 test('conversation decision uses the latest user message', () => {
   assert.equal(decideConversationWebSearch('auto', [
     { id: '1', role: 'user', content: '今天有什么新闻', createdAt: 1 },

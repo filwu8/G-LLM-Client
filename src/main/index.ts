@@ -40,9 +40,12 @@ import { getSuggestedImageSaveName } from '../shared/imageSaveName'
 import { getSvgClipboardFormat } from '../shared/svgClipboard'
 import { copyMermaidSvgAsPng } from './mermaidPng'
 import { closeAgentBrowser, isAgentBrowserOpen, setAgentBrowserStateListener, showAgentBrowser } from './agentBrowser'
+import { createWebPageTextRenderer } from './webPageRenderer.ts'
+import { setPageTextRenderer } from './webPageReader.ts'
 import { mcpRuntimeManager } from './mcpClient'
 import { formatBuildCode, resolveBuildCode } from './buildCode'
 import { isWindowControlTool } from './windowControlPolicy'
+import { shouldRefreshTitleBarOverlay, type TitleBarDisplayState } from './titleBarDisplay'
 import { getConversationSkillInstallIntent, resolveSkillInstallationSource, SkillInstallationError } from './skillInstallation'
 
 import type {
@@ -364,6 +367,11 @@ async function maybeUpdateProjectMemory(conversation: Conversation): Promise<voi
   }
 }
 let lastMainWindowBounds: Rectangle | null = null
+// Windows paints the native title-bar buttons at the physical height implied by
+// the display's scale when setTitleBarOverlay runs. Track which display the
+// window was on so a cross-DPI move can re-apply the overlay (otherwise the
+// stale physical height covers the web separator on the right).
+let lastTitleBarDisplay: TitleBarDisplayState | null = null
 let floatingLogoBounds: Rectangle | null = null
 let floatingLogoDragOffset: Point | null = null
 let floatingMascotHintTimer: ReturnType<typeof setTimeout> | null = null
@@ -805,7 +813,18 @@ function createWindow(): BrowserWindow {
   mainWindow.setMenuBarVisibility(false)
   mainWindow.setSkipTaskbar(false)
   mainWindow.on('move', () => {
-    if (mainWindow && !mainWindow.isMinimized()) lastMainWindowBounds = mainWindow.getBounds()
+    if (mainWindow && !mainWindow.isMinimized()) {
+      const bounds = mainWindow.getBounds()
+      lastMainWindowBounds = bounds
+      if (process.platform === 'win32') {
+        const display = screen.getDisplayMatching(bounds)
+        const current: TitleBarDisplayState = { displayId: display.id, scaleFactor: display.scaleFactor }
+        if (shouldRefreshTitleBarOverlay(lastTitleBarDisplay, current)) {
+          applyNativeWindowColors(getSettings())
+        }
+        lastTitleBarDisplay = current
+      }
+    }
   })
   mainWindow.on('resize', () => {
     if (mainWindow && !mainWindow.isMinimized()) lastMainWindowBounds = mainWindow.getBounds()
@@ -845,6 +864,10 @@ function createWindow(): BrowserWindow {
   registerExternalLinkHandler(mainWindow)
   loadRenderer(mainWindow)
   lastMainWindowBounds = mainWindow.getBounds()
+  if (process.platform === 'win32') {
+    const display = screen.getDisplayMatching(lastMainWindowBounds)
+    lastTitleBarDisplay = { displayId: display.id, scaleFactor: display.scaleFactor }
+  }
   if (process.platform === 'darwin') app.focus({ steal: true })
   return mainWindow
 }
@@ -1786,6 +1809,8 @@ process.on('unhandledRejection', (reason) => {
 })
 
 app.whenReady().then(() => {
+  // Let web research render JavaScript-built pages when a plain fetch is only a shell.
+  setPageTextRenderer(createWebPageTextRenderer())
   // Remember approved git operations per conversation, across restarts.
   configureGitWriteGrantStorage(() => getDataLocationInfo().activePath)
   configureApprovalGrantStorage(() => getDataLocationInfo().activePath)
@@ -3047,6 +3072,14 @@ app.whenReady().then(() => {
   autoUpdateManager.scheduleAutomaticChecks()
 
   screen.on('display-metrics-changed', () => {
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isMinimized()) {
+      const display = screen.getDisplayMatching(mainWindow.getBounds())
+      const current: TitleBarDisplayState = { displayId: display.id, scaleFactor: display.scaleFactor }
+      if (shouldRefreshTitleBarOverlay(lastTitleBarDisplay, current)) {
+        applyNativeWindowColors(getSettings())
+      }
+      lastTitleBarDisplay = current
+    }
     if (floatingLogoWindow?.isVisible()) {
       setFloatingLogoBounds(getFloatingLogoBounds())
       positionFloatingMascotHint()

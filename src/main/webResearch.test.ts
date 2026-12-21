@@ -185,6 +185,52 @@ test('recognizes internal safety labels without rejecting a real safety analysis
   assert.equal(isPotentialAbnormalWebResearchAnswer('User Safety: safe\nHere is the actual answer.'), false)
 })
 
+test('adopts relevant Chinese how-to results instead of filtering all as low relevance', () => {
+  const query = '将消息或者文档发送给飞书，你认为的方式有哪些?'
+  const plan = buildResilientSearchPlan(null, query, { mode: 'fallback' })
+  const governed = governWebResearch([
+    {
+      title: '飞书开放平台 - 发送消息接口',
+      url: 'https://open.feishu.cn/document/im/message',
+      sourceDomain: 'open.feishu.cn',
+      snippet: '调用飞书消息接口向用户或群组发送消息，支持多种消息类型。'
+    },
+    {
+      title: '飞书开发者文档 - 上传文件',
+      url: 'https://open.feishu.cn/document/drive/upload',
+      sourceDomain: 'open.feishu.cn',
+      snippet: '在飞书中上传文件并将文件发送给指定成员的接口与参数说明。'
+    },
+    {
+      title: '飞书帮助中心 - 群机器人',
+      url: 'https://feishu.cn/help/custom-bot',
+      sourceDomain: 'feishu.cn',
+      snippet: '配置自定义机器人实现消息推送，向群内自动发送文本与卡片。'
+    },
+    {
+      title: '把文档分享到飞书会话',
+      url: 'https://www.feishu.cn/hc/sharing',
+      sourceDomain: 'feishu.cn',
+      snippet: '在飞书聊天窗口选中文档，拖拽或点击分享即可发送给同事。'
+    },
+    {
+      title: '飞书 API 参考',
+      url: 'https://open.feishu.cn/document/api',
+      sourceDomain: 'open.feishu.cn',
+      snippet: '飞书官方 API 参考，覆盖消息、云文档、通讯录等能力。'
+    },
+    {
+      title: '飞书消息卡片概览',
+      url: 'https://open.feishu.cn/document/card',
+      sourceDomain: 'open.feishu.cn',
+      snippet: '消息卡片的结构、发送渠道与可视化搭建介绍。'
+    }
+  ], plan, query)
+
+  assert.ok(governed.accepted.length >= 2, `expected relevant 飞书 results to be adopted, got ${governed.accepted.length}`)
+  assert.ok(governed.lowRelevanceCount < 6, `expected fewer than 6 low-relevance rejections, got ${governed.lowRelevanceCount}`)
+})
+
 test('builds an attributable recovery answer instead of leaving a failed request empty', () => {
   const query = 'Acme 是否值得使用？'
   const plan = buildResilientSearchPlan(null, query)

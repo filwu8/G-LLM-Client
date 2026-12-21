@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { WebSearchActivity } from '@shared/types'
+import { ShimmeringText } from './ShimmeringText'
 
 function getUrlHost(url: string): string {
   try {
@@ -88,7 +89,7 @@ export function WebSearchActivityCard({ activity, model, running = false, starte
           )}
         </span>
         <div>
-          <strong>{title}</strong>
+          <ShimmeringText as="strong" active={isPlanning || isSearching}>{title}</ShimmeringText>
           <small>{activity.intent || activity.query}</small>
         </div>
       </div>
@@ -169,7 +170,7 @@ export function WebSearchActivityCard({ activity, model, running = false, starte
       )}
       {isSynthesizing && (
         <div className="web-search-synthesis-status" aria-live="polite" role="status">
-          <span className="web-search-synthesis-shimmer">{t('webActivity.synthesizing')}</span>
+          <ShimmeringText className="web-search-synthesis-label">{t('webActivity.synthesizing')}</ShimmeringText>
           <span className="typing-dots compact" aria-hidden="true"><i /><i /><i /></span>
           <small>{t('webActivity.synthesizingElapsed', { duration: elapsedDuration, model: model || 'AI' })}</small>
         </div>

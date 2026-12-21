@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next'
 import { activityBatchSizes, compactActivities, isModelRetryActivity, summarizeModelRetries } from '@shared/workspaceActivity'
 import type { AgentExecutionPlan, WorkspaceToolActivity } from '@shared/types'
 import { ModelRetryNotice } from './ModelRetryNotice'
+import { ShimmeringText } from './ShimmeringText'
 
 export interface OutlineEntry {
   id: string
@@ -149,13 +150,12 @@ export function AgentActivityPanel({
     <aside className={`agent-activity-panel state-${state}`} aria-label={t('activityPanel.title')}>
       <header className="aap-header">
         <div className="aap-header-main">
-          <span className={`aap-state state-${state}${state === 'running' ? ' thinking-shimmer' : ''}`}>
-            {state === 'running' ? <LoaderCircle className="spin" size={12} />
-              : state === 'waiting' ? <ShieldAlert size={12} />
+          <span className={`aap-state state-${state}`}>
+            {state === 'waiting' ? <ShieldAlert size={12} />
                 : state === 'failed' ? <XCircle size={12} />
                   : state === 'completed' ? <CircleCheck size={12} />
                     : <Clock3 size={12} />}
-            {stateLabel}
+            <ShimmeringText active={state === 'running'}>{stateLabel}</ShimmeringText>
           </span>
           <strong>{t('activityPanel.title')}</strong>
         </div>
@@ -167,7 +167,7 @@ export function AgentActivityPanel({
       {currentTask && (
         <div className="aap-task" title={currentTask}>
           <small>{t('activityPanel.currentTask')}</small>
-          <span className={state === 'running' ? 'thinking-shimmer' : undefined}>{currentTask}</span>
+          <ShimmeringText active={state === 'running'}>{currentTask}</ShimmeringText>
         </div>
       )}
 

@@ -276,6 +276,26 @@ textarea:focus-visible {
   padding-top: 44px;
 }
 
+/* Windows draws its own opaque title-bar buttons over the rightmost 150px of
+   the page. A border on the web title bar disappears under that strip, so the
+   separator is painted just below it and reaches the window edge. */
+.app-shell.windows-framed::before {
+  content: '';
+  position: absolute;
+  top: 44px;
+  left: 0;
+  right: 0;
+  z-index: 69;
+  height: 1px;
+  background: hsl(var(--border));
+  pointer-events: none;
+}
+
+:root.theme-gold .app-shell.windows-framed::before {
+  background: hsl(var(--gold-metal) / 0.62);
+  box-shadow: 0 1px 0 hsl(var(--gold-bright) / 0.08);
+}
+
 .windows-titlebar {
   position: absolute;
   top: 0;
@@ -286,7 +306,6 @@ textarea:focus-visible {
   height: 44px;
   align-items: center;
   gap: 9px;
-  border-bottom: 1px solid hsl(var(--border));
   background: #f8fafc;
   color: #334155;
   font-size: 13px;
@@ -305,18 +324,15 @@ textarea:focus-visible {
 }
 
 :root.theme-dark .windows-titlebar {
-  border-bottom-color: hsl(var(--border));
   background: #0b1220;
   color: #cbd5e1;
 }
 
 :root.theme-gold .windows-titlebar {
-  border-bottom-color: hsl(var(--gold-metal) / 0.62);
   background:
     radial-gradient(circle at 22% -80%, hsl(var(--gold-metal) / 0.26), transparent 42%),
     linear-gradient(90deg, #16090b 0%, #281508 46%, #1c1008 100%);
   color: hsl(var(--gold-bright));
-  box-shadow: inset 0 -1px 0 hsl(var(--gold-bright) / 0.08);
   letter-spacing: 0.02em;
 }
 
@@ -1955,6 +1971,11 @@ img.space-logo {
   animation: web-search-shimmer 1.65s linear infinite;
 }
 
+@keyframes web-search-shimmer {
+  from { background-position: 120% 0; }
+  to { background-position: -120% 0; }
+}
+
 .web-search-query-list span.completed::before {
   content: '✓';
   color: hsl(var(--primary));
@@ -1963,32 +1984,9 @@ img.space-logo {
   margin-right: 4px;
 }
 
-.web-search-card.searching .web-search-head strong {
+.web-search-head strong {
   width: fit-content;
   max-width: 100%;
-  background: linear-gradient(
-    100deg,
-    hsl(var(--muted-foreground)) 15%,
-    hsl(var(--foreground)) 38%,
-    hsl(var(--primary)) 50%,
-    hsl(var(--foreground)) 62%,
-    hsl(var(--muted-foreground)) 85%
-  );
-  background-clip: text;
-  background-size: 240% 100%;
-  color: transparent;
-  animation: web-search-shimmer 1.8s linear infinite;
-  -webkit-background-clip: text;
-}
-
-@keyframes web-search-shimmer {
-  from {
-    background-position: 120% 0;
-  }
-
-  to {
-    background-position: -120% 0;
-  }
 }
 
 .assistant-status-badge {
@@ -2014,45 +2012,16 @@ img.space-logo {
   padding: 10px 2px 1px;
 }
 
-.web-search-synthesis-shimmer {
+.web-search-synthesis-label {
   width: fit-content;
   max-width: 100%;
-  background: linear-gradient(
-    100deg,
-    hsl(var(--muted-foreground)) 10%,
-    hsl(var(--foreground)) 38%,
-    hsl(var(--primary)) 50%,
-    hsl(var(--foreground)) 62%,
-    hsl(var(--muted-foreground)) 90%
-  );
-  background-clip: text;
-  background-size: 240% 100%;
-  color: transparent;
   font-size: 12px;
   font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  animation: web-search-shimmer 1.8s linear infinite;
-  -webkit-background-clip: text;
 }
 
-.model-wait-shimmer {
-  width: fit-content;
-  background: linear-gradient(
-    100deg,
-    hsl(var(--muted-foreground)) 10%,
-    hsl(var(--foreground)) 38%,
-    hsl(var(--primary)) 50%,
-    hsl(var(--foreground)) 62%,
-    hsl(var(--muted-foreground)) 90%
-  );
-  background-clip: text;
-  background-size: 240% 100%;
-  color: transparent;
-  animation: web-search-shimmer 3.6s ease-in-out infinite;
-  -webkit-background-clip: text;
-}
 
 .web-search-synthesis-status small {
   min-width: 0;
@@ -2070,14 +2039,6 @@ img.space-logo {
 
   .web-search-synthesis-status small {
     grid-column: 1 / -1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .web-search-synthesis-shimmer,
-  .model-wait-shimmer {
-    animation: none;
-    color: hsl(var(--foreground));
   }
 }
 
@@ -6857,23 +6818,16 @@ img.space-logo {
   overflow-y: auto;
   padding-right: 2px;
 }
-/* The run history is secondary to the statistics above it. Keep a short
-   viewport with its own scrollbar so the 18 newest runs stay reachable
-   without pushing the heatmap out of view. */
-.agent-runs-panel { flex: 0 0 auto; }
-.agent-runs-panel h3 { margin: 16px 0 10px; font-size: 14px; font-weight: 500; }
+/* The run history owns its own tab. It uses the panel's single scrollbar
+   (from .settings-tab-panel) instead of a nested scroll area; the visible
+   rows are sized to fill the panel and the rest stay reachable via paging. */
+.agent-runs-panel h3 { margin: 0 0 10px; font-size: 14px; font-weight: 500; }
 .agent-runs-list {
   display: flex;
   flex-direction: column;
   gap: 0;
-  max-height: 120px;
-  overflow-y: auto;
   padding-right: 4px;
-  scrollbar-width: thin;
-  scrollbar-color: hsl(var(--border)) transparent;
 }
-.agent-runs-list::-webkit-scrollbar { width: 5px; }
-.agent-runs-list::-webkit-scrollbar-thumb { border-radius: 999px; background: hsl(var(--border)); }
 .agent-run-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; border: 0; border-bottom: 1px solid hsl(var(--border) / .5); border-radius: 0; min-width: 0; }
 .agent-run-row:last-child { border-bottom: 0; }
 .agent-run-status { flex: none; font-size: 11px; font-weight: 500; min-width: 64px; }
@@ -6884,6 +6838,29 @@ img.space-logo {
 .agent-run-main strong { flex: 0 1 auto; min-width: 0; font-size: 11px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-run-main small { flex: 0 1 auto; min-width: 0; font-size: 10px; color: hsl(var(--muted-foreground)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-run-error { flex: 0 1 30%; font-size: 10px; color: hsl(var(--muted-foreground)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-runs-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 10px 0 2px;
+  font-size: 11px;
+}
+.agent-runs-page-button {
+  flex: none;
+  min-height: 26px;
+  padding: 0 10px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 6px;
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+.agent-runs-page-button:hover:not(:disabled) { background: hsl(var(--muted)); }
+.agent-runs-page-button:disabled { opacity: .45; cursor: default; }
+.agent-runs-page-info { color: hsl(var(--muted-foreground)); white-space: nowrap; }
 
 .personalization-settings-panel,
 .analytics-settings-panel,
@@ -8130,6 +8107,13 @@ img.space-logo {
 .analytics-settings-panel {
   gap: 14px;
   padding-bottom: 4px;
+}
+
+/* The metric grid has overflow:hidden. If the column's children may shrink,
+   the tall day heatmap compresses it and clips the numbers mid-glyph instead
+   of handing the overflow to the panel's own scrollbar. */
+.analytics-settings-panel > * {
+  flex: 0 0 auto;
 }
 
 .analytics-scope-note {
@@ -9721,7 +9705,6 @@ img.space-logo {
   background: linear-gradient(155deg, hsl(350 42% 8%), hsl(348 34% 4%) 58%, hsl(28 48% 6%));
   box-shadow:
     inset -1px 0 0 hsl(var(--gold-bright) / 0.14),
-    inset 0 1px 0 hsl(var(--gold-bright) / 0.08),
     10px 0 40px hsl(348 70% 2% / 0.28);
 }
 
@@ -9730,7 +9713,6 @@ img.space-logo {
   background: linear-gradient(205deg, hsl(350 42% 8%), hsl(348 34% 4%) 58%, hsl(28 48% 6%));
   box-shadow:
     inset 1px 0 0 hsl(var(--gold-bright) / 0.14),
-    inset 0 1px 0 hsl(var(--gold-bright) / 0.08),
     -10px 0 40px hsl(348 70% 2% / 0.28);
 }
 
@@ -9743,9 +9725,7 @@ img.space-logo {
     hsl(350 42% 7%) 68%,
     hsl(28 50% 8%)
   );
-  box-shadow:
-    inset 0 1px 0 hsl(var(--gold-bright) / 0.16),
-    0 12px 34px hsl(348 80% 2% / 0.46);
+  box-shadow: 0 12px 34px hsl(348 80% 2% / 0.46);
 }
 
 .theme-gold .topbar::after {
@@ -10403,29 +10383,45 @@ img.space-logo {
 .aap-section-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: hsl(var(--muted-foreground)); font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
 .aap-section-head small { border-radius: 999px; background: hsl(var(--muted)); padding: 1px 5px; font-size: 9px; letter-spacing: 0; }
 .aap-empty { margin: 0; color: hsl(var(--muted-foreground)); font-size: 10px; line-height: 1.45; }
-/* A soft band crossing active text is enough to show the agent is still
-   working. Semantic primary color keeps the sweep in the light, dark and
-   gold themes without hardcoding a theme-specific hue. */
-.thinking-shimmer { position: relative; overflow: hidden; isolation: isolate; }
-/* Sweep a composited layer instead of repainting a large gradient each frame:
-   doing the latter makes macOS transparent windows (the quick panel) flicker. */
-.thinking-shimmer::after {
-  content: "";
-  position: absolute;
-  inset: -2px 0;
-  z-index: 1;
-  pointer-events: none;
-  width: 45%;
-  background: linear-gradient(100deg, transparent 0%, hsl(var(--primary) / .16) 42%, hsl(var(--primary) / .28) 50%, hsl(var(--primary) / .16) 58%, transparent 100%);
-  will-change: transform;
-  animation: thinking-shimmer-sweep 2.4s linear infinite;
+/* Shimmering text — the one "still working" treatment for every text label in
+   the app (agent panel, quick chat, model wait, search synthesis, retry).
+   A low-saturation grey carries the glyphs; a soft light band slides from left
+   to right *inside* the glyphs so the text itself looks like energy is flowing,
+   instead of a spinner sitting next to dead text. The gradient starts and ends
+   on the same grey, so the loop has no seam; 3s linear keeps it calm rather
+   than blinky. Semantic variables keep it readable in light, dark and gold. */
+.text-shimmer {
+  width: fit-content;
+  background-image: linear-gradient(
+    100deg,
+    hsl(var(--muted-foreground)) 0%,
+    hsl(var(--muted-foreground)) 42%,
+    hsl(var(--foreground)) 47%,
+    hsl(var(--foreground)) 50%,
+    hsl(var(--foreground)) 53%,
+    hsl(var(--muted-foreground)) 58%,
+    hsl(var(--muted-foreground)) 100%
+  );
+  background-size: 240% 100%;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  animation: text-shimmer 3s linear infinite;
 }
-@keyframes thinking-shimmer-sweep {
-  from { transform: translateX(-120%); }
-  to { transform: translateX(340%); }
+@keyframes text-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0% 0; }
 }
+
 @media (prefers-reduced-motion: reduce) {
-  .thinking-shimmer::after { animation: none; width: 100%; background: hsl(var(--primary) / .1); }
+  .text-shimmer {
+    animation: none;
+    background-image: none;
+    -webkit-text-fill-color: currentColor;
+    color: hsl(var(--muted-foreground));
+  }
 }
 .aap-quiet { margin: 0; color: hsl(var(--muted-foreground)); font-size: 10px; line-height: 1.45; }
 .aap-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -10800,32 +10796,6 @@ img.space-logo {
 .model-retry-notice.status-running .model-retry-icon { color: hsl(var(--primary)); }
 .model-retry-notice.status-failed .model-retry-icon { color: hsl(var(--destructive)); }
 .model-retry-label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 浮光掠影: a highlight travels through the glyphs themselves, so the row reads
-   as active even when no character changes for a minute. Base and highlight are
-   theme variables, keeping contrast valid in light and dark. */
-.retry-sweep {
-  background-image: linear-gradient(
-    100deg,
-    hsl(var(--muted-foreground)) 0%,
-    hsl(var(--muted-foreground)) 32%,
-    hsl(var(--primary)) 46%,
-    hsl(var(--info)) 50%,
-    hsl(var(--primary)) 54%,
-    hsl(var(--muted-foreground)) 68%,
-    hsl(var(--muted-foreground)) 100%
-  );
-  background-size: 260% 100%;
-  background-repeat: no-repeat;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  color: transparent;
-  animation: retry-sheen 2.2s linear infinite;
-}
-@keyframes retry-sheen {
-  from { background-position: 160% 0; }
-  to { background-position: -60% 0; }
-}
 .model-retry-endpoint { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 5px; border-radius: 5px; background: hsl(var(--secondary)); color: hsl(var(--muted-foreground)); font-size: 11px; }
 .model-retry-elapsed { flex: 0 0 auto; margin-left: auto; color: hsl(var(--muted-foreground)); font-size: 11px; font-variant-numeric: tabular-nums; }
 .model-retry-main > svg { flex: 0 0 auto; margin-left: auto; color: hsl(var(--muted-foreground)); }
@@ -10837,15 +10807,6 @@ img.space-logo {
 .model-retry-row > strong { color: hsl(var(--foreground)); font-weight: 600; }
 .model-retry-row.is-reason { display: grid; gap: 2px; }
 .model-retry-row.is-reason p { margin: 0; overflow-wrap: anywhere; color: hsl(var(--muted-foreground)); }
-
-@media (prefers-reduced-motion: reduce) {
-  .retry-sweep {
-    animation: none;
-    background-image: none;
-    -webkit-text-fill-color: currentColor;
-    color: hsl(var(--primary));
-  }
-}
 
 
 .theme-gold .workspace-message-activities,

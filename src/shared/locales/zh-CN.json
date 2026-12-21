@@ -1056,6 +1056,7 @@
       "providers": "模型供应商设置",
       "personalization": "个性设置",
       "analytics": "数据统计",
+      "agentRuns": "任务运行记录",
       "storage": "数据存储设置",
       "about": "关于本系统",
       "extensions": "扩展与技能"
@@ -1698,7 +1699,10 @@
       "failed": "失败",
       "interrupted": "已中断"
     },
-    "changedFiles": "改动 {{count}} 个文件",
-    "error": "错误：{{category}}"
+ "changedFiles": "改动 {{count}} 个文件",
+ "error": "错误：{{category}}",
+ "previousPage": "上一页",
+ "nextPage": "下一页",
+ "pageInfo": "第 {{page}} / {{pages}} 页 · {{start}}–{{end}} / {{total}} 条"
   }
 }

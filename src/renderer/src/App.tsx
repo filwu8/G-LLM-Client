@@ -75,6 +75,7 @@ import { useTranslation } from 'react-i18next'
 
 import logo from './assets/gllm-logo.png'
 import { ChatErrorRetry } from './ChatErrorRetry'
+import { ShimmeringText } from './ShimmeringText'
 import { GllmAccountPanel, isManagedGllmProvider } from './GllmAccountPanel'
 import { getChatErrorPresentation } from './chatErrors'
 import { findMainConversationTarget } from '@shared/conversationHandoff'
@@ -161,6 +162,7 @@ import { parseSkillMarkdown } from '@shared/skillMarkdown'
 import { getSkillInstallIntent } from '@shared/skillInstallation'
 import { prepareSkillInstallationConversation, saveSkillInstallationFailure } from './conversationSkillInstallation'
 import { decideConversationWebSearch } from '@shared/webSearchMode'
+import { paginateAgentRuns } from '@shared/agentRunPagination'
 import {
   DEFAULT_PROVIDER,
   DEFAULT_PROVIDER_ID,
@@ -302,7 +304,7 @@ interface ConversationContextMenu {
   conversationId: string
 }
 
-type SettingsTab = 'providers' | 'extensions' | 'personalization' | 'analytics' | 'storage' | 'about'
+type SettingsTab = 'providers' | 'extensions' | 'personalization' | 'analytics' | 'agentRuns' | 'storage' | 'about'
 
 interface SpaceFormPayload {
   name: string
@@ -318,7 +320,7 @@ interface WorkspaceArtifactContextMenu {
   relativePath: string
 }
 
-const settingsTabs: SettingsTab[] = ['providers', 'extensions', 'personalization', 'analytics', 'storage', 'about']
+const settingsTabs: SettingsTab[] = ['providers', 'extensions', 'personalization', 'analytics', 'agentRuns', 'storage', 'about']
 
 function ModalBackdrop({
   className = 'assistant-modal-backdrop',
@@ -4705,7 +4707,7 @@ export default function App() {
               type="button"
               onClick={() => scrollToLatest('smooth')}
             >
-              <span className={isStreaming ? 'thinking-shimmer' : undefined}>{isStreaming ? `${t('app.aiResponding')} · ↓` : `↓ ${t('app.scrollLatest')}`}</span>
+              <ShimmeringText active={isStreaming}>{isStreaming ? `${t('app.aiResponding')} · ↓` : `↓ ${t('app.scrollLatest')}`}</ShimmeringText>
             </button>
           )}
           </div>
@@ -4772,12 +4774,11 @@ export default function App() {
             )}
             {isStreaming && (
               <section className="composer-run-status" aria-live="polite" role="status">
-                <RefreshCw className="spin" size={14} />
-                <span className="model-wait-shimmer">
+                <ShimmeringText>
                   {currentWorkspace
                     ? t(workspaceActivities.length > 0 ? 'workspace.operating' : 'workspace.understanding')
                     : t('app.waitingForModel', { model: conversationProvider.defaultModel })}
-                </span>
+                </ShimmeringText>
                 <ResponseDuration running startedAt={activeRunStartedAt} />
               </section>
             )}
@@ -7864,8 +7865,39 @@ function SettingsPanel({
   const [apiKeyVisible, setApiKeyVisible] = useState(false)
   const [activeSettingsTab, setActiveSettingsTab] = useState<SettingsTab>(initialTab)
   const [agentRuns, setAgentRuns] = useState<import('../../shared/types').AgentRunSnapshot | null>(null)
+  const [agentRunsPage, setAgentRunsPage] = useState(0)
+  const [agentRunsPageSize, setAgentRunsPageSize] = useState(18)
+  const agentRunsPanelRef = useRef<HTMLElement | null>(null)
+  const agentRunPage = agentRuns
+    ? paginateAgentRuns(agentRuns.runs, agentRunsPage, agentRunsPageSize)
+    : null
+  const goToAgentRunsPage = (nextPage: number) => {
+    setAgentRunsPage(nextPage)
+    agentRunsPanelRef.current?.scrollTo({ top: 0 })
+  }
   useEffect(() => {
-    if (activeSettingsTab !== 'analytics') return
+    if (activeSettingsTab !== 'agentRuns') return
+    const panel = agentRunsPanelRef.current
+    if (!panel || typeof ResizeObserver === 'undefined') return
+    const measure = () => {
+      const row = panel.querySelector('.agent-run-row')
+      if (!row) return
+      const styles = getComputedStyle(panel)
+      const heading = panel.querySelector('h3')?.getBoundingClientRect().height ?? 24
+      const navigation = panel.querySelector('.agent-runs-pagination')?.getBoundingClientRect().height ?? 36
+      const padding = parseFloat(styles.paddingTop || '0') + parseFloat(styles.paddingBottom || '0')
+      const rowHeight = row.getBoundingClientRect().height || 26
+      const available = panel.clientHeight - heading - navigation - padding - 8
+      const nextSize = Math.max(5, Math.floor(available / rowHeight))
+      setAgentRunsPageSize(previous => previous === nextSize ? previous : nextSize)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(panel)
+    return () => observer.disconnect()
+  }, [activeSettingsTab, agentRuns?.runs.length])
+  useEffect(() => {
+    if (activeSettingsTab !== 'analytics' && activeSettingsTab !== 'agentRuns') return
     let alive = true
     void window.gllm.getAgentRuns().then((snapshot) => { if (alive) setAgentRuns(snapshot) }).catch(() => undefined)
     return () => { alive = false }
@@ -8921,21 +8953,54 @@ function SettingsPanel({
           />
         )}
 
-        {activeSettingsTab === 'analytics' && agentRuns && agentRuns.runs.length > 0 && (
-          <section className="settings-tab-panel agent-runs-panel">
+        {activeSettingsTab === 'agentRuns' && (
+          <section className="settings-tab-panel agent-runs-panel" ref={agentRunsPanelRef}>
             <h3>{t('agentRuns.title')}</h3>
-            <div className="agent-runs-list">
-              {agentRuns.runs.slice(0, 18).map((run) => (
-                <div className="agent-run-row" key={run.id}>
-                  <span className={`agent-run-status ${run.status}`}>{t(`agentRuns.status.${run.status}`)}</span>
-                  <span className="agent-run-main">
-                    <strong>{run.providerId}{run.modelId ? ` · ${run.modelId}` : ''}</strong>
-                    <small>{new Date(run.startedAt).toLocaleString()}{run.changedFiles ? ` · ${t('agentRuns.changedFiles', { count: run.changedFiles })}` : ''}</small>
-                  </span>
-                  {run.errorCategory && <span className="agent-run-error">{t('agentRuns.error', { category: run.errorCategory })}</span>}
+            {agentRunPage && agentRunPage.total > 0 ? (
+              <>
+                <div className="agent-runs-list">
+                  {agentRunPage.items.map((run) => (
+                    <div className="agent-run-row" key={run.id}>
+                      <span className={`agent-run-status ${run.status}`}>{t(`agentRuns.status.${run.status}`)}</span>
+                      <span className="agent-run-main">
+                        <strong>{run.providerId}{run.modelId ? ` · ${run.modelId}` : ''}</strong>
+                        <small>{new Date(run.startedAt).toLocaleString()}{run.changedFiles ? ` · ${t('agentRuns.changedFiles', { count: run.changedFiles })}` : ''}</small>
+                      </span>
+                      {run.errorCategory && <span className="agent-run-error">{t('agentRuns.error', { category: run.errorCategory })}</span>}
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+                <nav className="agent-runs-pagination" aria-label={t('agentRuns.title')}>
+                  <button
+                    type="button"
+                    className="agent-runs-page-button"
+                    disabled={agentRunPage.page === 0}
+                    onClick={() => goToAgentRunsPage(agentRunPage.page - 1)}
+                  >
+                    {t('agentRuns.previousPage')}
+                  </button>
+                  <span className="agent-runs-page-info">
+                    {t('agentRuns.pageInfo', {
+                      page: agentRunPage.page + 1,
+                      pages: agentRunPage.pageCount,
+                      start: agentRunPage.start,
+                      end: agentRunPage.end,
+                      total: agentRunPage.total
+                    })}
+                  </span>
+                  <button
+                    type="button"
+                    className="agent-runs-page-button"
+                    disabled={agentRunPage.page >= agentRunPage.pageCount - 1}
+                    onClick={() => goToAgentRunsPage(agentRunPage.page + 1)}
+                  >
+                    {t('agentRuns.nextPage')}
+                  </button>
+                </nav>
+              </>
+            ) : (
+              <p className="usage-ranking-empty">{t('analytics.noActivity')}</p>
+            )}
           </section>
         )}
 

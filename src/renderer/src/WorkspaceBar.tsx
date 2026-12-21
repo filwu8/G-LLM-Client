@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 
 import { useTranslation } from 'react-i18next'
 
 import { ModelRetryNotice } from './ModelRetryNotice'
+import { ShimmeringText } from './ShimmeringText'
 import { WorkspaceAgentSettingsDialog, type WorkspaceAgentSettings } from './WorkspaceAgentSettings'
 import { isModelRetryActivity, summarizeModelRetries } from '@shared/workspaceActivity'
 
@@ -54,7 +55,7 @@ export function ModelResponseWait({ model, startedAt }: { model: string; started
     <div className="pending-response-content">
       <span className="typing-dots" aria-hidden="true"><i /><i /><i /></span>
       <span className="pending-response-copy">
-        <span className="model-wait-shimmer">{t('app.waitingForModel', { model })}</span>
+        <ShimmeringText>{t('app.waitingForModel', { model })}</ShimmeringText>
         <small>{t('workspace.waitingElapsed', { duration })}</small>
       </span>
     </div>

@@ -63,8 +63,9 @@ import {
 } from './imageGenerationContext'
 import {
   buildResilientSearchPlan,
+  extractRequestedPageUrls,
   extractSearchDomains,
-  extractRequiredSearchEntities,
+  getConversationResearchQuery,
   sanitizePublicSearchQuery,
   shouldUseModelSearchPlanner,
   type ResearchPlan,
@@ -89,6 +90,7 @@ import {
   type ChatStreamEvent as ParsedChatStreamEvent
 } from './chatStreamParser'
 import { retrieveKnowledgeContext } from './knowledgeRetrieval.ts'
+import { resolvePageExcerpt } from './webPageReader.ts'
 import {
   buildChatRequest,
   buildModelListRequest,
@@ -1023,12 +1025,7 @@ function getSearchPlanningContext(messages: ChatMessage[]): string {
 }
 
 function getResearchFallbackQuery(messages: ChatMessage[]): string {
-  const userMessages = messages.filter((message) => message.role === 'user' && message.content.trim())
-  const latest = userMessages.at(-1)?.content.trim() ?? ''
-  if (!latest || extractRequiredSearchEntities(latest).length > 0) return latest
-  if (!/(?:^|[，。！？\s])(它|这个|那个|该(?:网站|产品|软件|公司|政策|说法|事情)|前者|后者)(?:[，。！？\s]|$)/u.test(latest)) return latest
-  const previous = userMessages.slice(0, -1).reverse().find((message) => message.content.trim())?.content.trim()
-  return previous ? `${previous.slice(0, 180)}；${latest}` : latest
+  return getConversationResearchQuery(messages)
 }
 
 function sanitizeSearchPlan(
@@ -1139,9 +1136,10 @@ async function fetchPageSnapshot(url: string, maxCharacters: number, signal?: Ab
   const readable = html
     .replace(/<(?:nav|footer|aside|form|noscript)[^>]*>[\s\S]*?<\/(?:nav|footer|aside|form|noscript)>/gi, ' ')
     .replace(/<head[^>]*>[\s\S]*?<\/head>/gi, ' ')
+  const resolved = await resolvePageExcerpt(readable, finalUrl, maxCharacters, signal)
   return {
     title,
-    excerpt: stripHtml(readable).slice(0, maxCharacters),
+    excerpt: resolved.text,
     links: /text\/html/i.test(contentType)
       ? extractSameSitePageLinks(html, finalUrl, requestedDomain, 5)
       : []
@@ -1153,6 +1151,25 @@ async function fetchPageExcerpt(url: string, maxCharacters: number, signal?: Abo
 }
 
 async function fetchRequestedWebsiteResults(query: string, plan: ResearchPlan, signal?: AbortSignal): Promise<WebSearchResult[]> {
+  const explicitPages = extractRequestedPageUrls(query)
+  const explicitResults = await Promise.all(explicitPages.slice(0, plan.budget.maxQueries).map(async (url) => {
+    const snapshot = await fetchPageSnapshot(url, plan.budget.maxExcerptCharacters, signal).catch(() => {
+      signal?.throwIfAborted()
+      return undefined
+    })
+    if (!snapshot || snapshot.excerpt.length < 80) return []
+    let domain = ''
+    try { domain = new URL(url).hostname.replace(/^www\./, '').toLocaleLowerCase() } catch { domain = '' }
+    return [{
+      title: snapshot.title || url,
+      url,
+      snippet: snapshot.excerpt.slice(0, 320),
+      excerpt: snapshot.excerpt,
+      source: domain,
+      sourceDomain: domain
+    }]
+  }))
+
   const batches = await Promise.all(extractSearchDomains(query).slice(0, plan.budget.maxQueries).map(async (domain) => {
     const url = `https://${domain}/`
     const snapshot = await fetchPageSnapshot(url, plan.budget.maxExcerptCharacters, signal).catch(() => {
@@ -1188,7 +1205,7 @@ async function fetchRequestedWebsiteResults(query: string, plan: ResearchPlan, s
     return [homepage, ...internalPages.filter((item): item is WebSearchResult => item !== undefined)]
   }))
 
-  return batches.flat()
+  return [...explicitResults.flat(), ...batches.flat()]
 }
 
 async function searchWeb(query: string, signal?: AbortSignal): Promise<WebSearchResult[]> {

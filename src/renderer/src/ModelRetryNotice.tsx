@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { ModelRetrySummary } from '@shared/workspaceActivity'
+import { ShimmeringText } from './ShimmeringText'
 
 function formatClock(timestamp: number | undefined, language: string): string {
   if (!timestamp) return ''
@@ -84,7 +85,7 @@ export function ModelRetryNotice({ summary, compact = false }: ModelRetryNoticeP
         <span className="model-retry-icon">
           {running ? <LoaderCircle className="spin" size={13} /> : summary.status === 'failed' ? <RotateCcw size={13} /> : <RadioTower size={13} />}
         </span>
-        <span className={running ? 'model-retry-label retry-sweep' : 'model-retry-label'}>{label}</span>
+        <ShimmeringText className="model-retry-label" active={running}>{label}</ShimmeringText>
         {endpoint && !compact && <code className="model-retry-endpoint">{endpoint}</code>}
         {running && elapsed > 0 && <small className="model-retry-elapsed">{formatElapsed(elapsed, language)}</small>}
         {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
