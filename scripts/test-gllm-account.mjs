@@ -132,7 +132,8 @@ if(phase !== 'callback') {
       await wait(async()=> (await connection()).reason==='models','model failure must retain a saved credential');
       await wait(()=>window.isVisible()&&!window.isMinimized(),'callback did not restore the existing main window');
       const encrypted=raw().providers.find(p=>p.id==='provider_gllm').apiKey;
-      assert.ok(encrypted.startsWith('gllm-os-encrypted:v1:'));
+      const expectedPrefix=process.platform==='darwin'?'gllm-local-encrypted:v1:':'gllm-os-encrypted:v1:';
+      assert.ok(encrypted.startsWith(expectedPrefix),'credential must be sealed by the current platform backend');
       assert.ok(!readFileSync(config,'utf8').includes(token('a'.repeat(64))),'plaintext credential leaked to configuration');
       catalogMode='ready'; await invoke('retryGllmConnection');
       await wait(async()=> (await connection()).status==='success','model retry did not complete');

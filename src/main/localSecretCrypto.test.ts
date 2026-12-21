@@ -36,6 +36,7 @@ test('built account acceptance does not gate macOS on the retired keychain backe
   const source = await readFile(new URL('../../scripts/test-gllm-account.mjs', import.meta.url), 'utf8')
   assert.match(source, /const secure = process\.platform==='darwin'/, 'macOS must be checked against the local key-file backend')
   assert.match(source, /local-secret-key-v1\.bin/, 'the fixture must use the same key file as the product')
+  assert.match(source, /expectedPrefix=process\.platform==='darwin'\?'gllm-local-encrypted:v1:':'gllm-os-encrypted:v1:'/, 'the sealed prefix must match the current platform backend')
   const secureBlock = source.slice(source.indexOf('const secure ='), source.indexOf('if(!secure)'))
   const darwinIndex = secureBlock.indexOf("process.platform==='darwin'")
   const safeStorageIndex = secureBlock.indexOf('safeStorage.isEncryptionAvailable()')
