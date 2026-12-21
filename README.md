@@ -2,9 +2,9 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-当前代码版本：[V2.0.40](docs/releases/v2.0.40.md)
+当前代码版本：[V2.0.41](docs/releases/v2.0.41.md)
 
-Microsoft Store 当前公开版：[V2.0.36](https://apps.microsoft.com/detail/9MVD547V4ZN9)，发布于 2026-12-08。最近 GitHub 稳定发布：[V2.0.40](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.40)，发布于 2026-12-17。
+Microsoft Store 当前公开版：[V2.0.36](https://apps.microsoft.com/detail/9MVD547V4ZN9)，发布于 2026-12-08。最近 GitHub 稳定发布：[V2.0.40](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.40)，发布于 2026-12-17；V2.0.41 正在发布。
 
 > V1.1.0 起采用 BUSL-1.1，允许个人和企业免费内部使用；各版本的转换日期以对应发布版本中附带的 `LICENSE` 为准。V1.0.10 及以前版本继续适用其发布标签中的 AGPL-3.0-only。
 
@@ -24,7 +24,13 @@ Microsoft Store 当前公开版：[V2.0.36](https://apps.microsoft.com/detail/9M
 | --- | --- |
 | ![暗色主题中的 PDF 压缩任务](./docs/images/gllm-dark-file-tools.png) | ![亮色主题中的 PDF 压缩任务](./docs/images/gllm-light-file-tools.png) |
 
-## V2.0.40 更安静的本地使用体验
+## V2.0.41 联网搜索与状态显示改进
+
+- 联网模式改为自动时，由当前模型判断是否需要检索：像「某某公司是什么」这类实体事实问题不再因为不含「最新/官网」等关键词而被跳过，收费模型也能参与决定是否联网。判断失败或返回非 JSON 时保守回退，不会硬联网。
+- 模型返回的纯文本判断（需要/不需要、true/false、yes/no）现在也能识别，不再误判为解析失败。联网搜索会抓取候选页面正文，回答附带真实采用的来源。
+- 所有「工作中」状态文字统一为一套柔和流光组件；修复消息操作按钮在鼠标未靠近时反复明暗闪烁的问题，按钮只在自身被悬停时才变亮。
+
+## V2.0.39 更安静的本地使用体验
 
 - macOS 凭据改用本地加密密钥文件，不再调用系统钥匙串；ad-hoc 签名版本升级不会再弹出「客户端想要访问钥匙串」的授权提示，旧钥匙串密文明确标记为不可用。
 - 顶部工作区面板只显示已授权文件夹、能力徽标与「打开工作文件夹」，不再枚举成千上万个子文件；完整目录交给系统文件管理器浏览。
