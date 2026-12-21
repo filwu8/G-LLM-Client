@@ -37,7 +37,7 @@ import { app, BrowserWindow, net, shell, safeStorage } from 'electron';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, existsSync, readdirSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
 const root = ${JSON.stringify(root)}, fixture = ${JSON.stringify(fixture)}, phase = process.argv[2];
 const config = ${JSON.stringify(configPath)};
@@ -90,9 +90,14 @@ if(phase !== 'callback') {
     const connection = () => invoke('getGllmConnectionState');
     const capture = async name => {const dir=join(root,'.cache','account-ui');mkdirSync(dir,{recursive:true});writeFileSync(join(dir,name+'.png'),(await window.webContents.capturePage()).toPNG());};
     const refreshPanel = async text => {await window.webContents.executeJavaScript('Array.from(document.querySelectorAll(".gllm-account-actions button")).find(button=>button.textContent.includes("Refresh allowance"))?.click()');await wait(async()=> (await window.webContents.executeJavaScript('document.body.innerText')).includes(text),'quota UI state missing');};
-    const secure = safeStorage.isEncryptionAvailable() && (process.platform!=='linux'||safeStorage.getSelectedStorageBackend()!=='basic_text');
+    // macOS no longer uses the keychain: the product stores a 0600 local key
+    // file instead. Do not ask safeStorage here — that is the prompt 82cd69d
+    // removed, and headless CI reports it as unavailable.
+    const secure = process.platform==='darwin'
+      ? (()=>{const keyPath=join(app.getPath('userData'),'local-secret-key-v1.bin');try{if(!existsSync(keyPath))writeFileSync(keyPath,randomBytes(32),{mode:0o600,flag:'wx'});return true}catch{return false}})()
+      : safeStorage.isEncryptionAvailable() && (process.platform!=='linux'||safeStorage.getSelectedStorageBackend()!=='basic_text');
     if(!secure) {
-      assert.equal(process.platform,'linux','Windows/macOS require a usable OS credential store');
+      assert.equal(process.platform,'linux','Windows/macOS require a usable secure credential backend');
       if(phase==='interactive') {
         app.emit('second-instance', {}, ['fixture', callback('a'.repeat(64))], fixture);
         await wait(async()=> (await connection()).status==='error','plaintext fallback was not rejected');

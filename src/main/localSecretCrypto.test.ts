@@ -32,6 +32,17 @@ test('the macOS backend selection never calls safeStorage on that platform', asy
   t.diagnostic('macOS secret backend is isolated from safeStorage')
 })
 
+test('built account acceptance does not gate macOS on the retired keychain backend', async () => {
+  const source = await readFile(new URL('../../scripts/test-gllm-account.mjs', import.meta.url), 'utf8')
+  assert.match(source, /const secure = process\.platform==='darwin'/, 'macOS must be checked against the local key-file backend')
+  assert.match(source, /local-secret-key-v1\.bin/, 'the fixture must use the same key file as the product')
+  const secureBlock = source.slice(source.indexOf('const secure ='), source.indexOf('if(!secure)'))
+  const darwinIndex = secureBlock.indexOf("process.platform==='darwin'")
+  const safeStorageIndex = secureBlock.indexOf('safeStorage.isEncryptionAvailable()')
+  assert.ok(darwinIndex > -1, 'macOS must have its own backend branch')
+  assert.ok(safeStorageIndex > darwinIndex, 'the keychain gate must only be the non-macOS fallback')
+})
+
 test('local ciphertext round-trips, hides plaintext and reuses the same key file', () => {
   const { dir, keyPath } = tempKeyPath()
   try {
