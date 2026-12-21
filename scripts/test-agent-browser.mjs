@@ -14,15 +14,27 @@ const temporary = await mkdtemp(join(tmpdir(), 'gllm-browser-test-'))
 try {
   await writeFile(join(temporary, 'package.json'), '{"type":"commonjs"}')
   const sources = windows
-    ? ['main/windowControl', 'main/windowControl.integration', 'main/workspaceProcess', 'shared/serialTaskQueue']
+    ? ['main/windowControl', 'main/windowControl.integration', 'main/workspaceProcess']
     : ['main/appIcon', 'main/agentBrowser', 'main/agentBrowserScript', 'main/agentBrowser.integration']
-  sources.push('main/desktopToolPolicy', 'main/windowControlPolicy', 'main/browserCdpPolicy', 'main/workspaceAgentPolicy', 'main/executionPolicy')
+  sources.push(
+    'main/desktopToolPolicy', 'main/windowControlPolicy', 'main/browserCdpPolicy',
+    'main/workspaceAgentPolicy', 'main/executionPolicy', 'shared/approvalQuiet', 'shared/serialTaskQueue'
+  )
   await mkdir(join(temporary, 'main'))
-  if (windows) await mkdir(join(temporary, 'shared'))
+  await mkdir(join(temporary, 'shared'))
   for (const name of sources) {
     const source = await readFile(resolve('src', `${name}.ts`), 'utf8')
     const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true, rewriteRelativeImportExtensions: true } })
     await writeFile(join(temporary, `${name}.js`), compiled.outputText)
+  }
+  for (const name of sources) {
+    const compiled = await readFile(join(temporary, `${name}.js`), 'utf8')
+    for (const match of compiled.matchAll(/require\(['"]\.\.\/shared\/([^'"]+)['"]\)/g)) {
+      const dependency = `shared/${match[1].replace(/\.js$/, '')}`
+      if (!sources.includes(dependency)) {
+        throw new Error(`${name} requires ${dependency} but the harness did not copy it`)
+      }
+    }
   }
   if (process.argv.includes('--built')) {
     // Extract the compiled browser functions without executing the app startup
