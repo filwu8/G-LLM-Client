@@ -527,18 +527,18 @@ const WORKSPACE_CONTEXT_CHECKPOINT_CHARACTERS = 50_000
 const MIN_ERROR_OUTPUT_CHARACTERS = 1_200
 // A long unattended run can spend several turns reading and cross-checking
 // before a write; ten quiet turns is a real stall, four was a false alarm.
-const MAX_STALLED_WORKSPACE_TURNS = 10
+export const MAX_STALLED_WORKSPACE_TURNS = 10
 // A single operation that fails this many times in a row is a retry loop, even
-// if the model sprinkles successful reads between attempts. Two, not four: an
-// identical call that has already failed twice has nothing new to learn from a
-// third attempt. The recorded ERPv3 run spent three identical failing commits
-// and four user questions before the old threshold of four was reached.
-const MAX_REPEATED_OPERATION_FAILURES = 4
+// if the model sprinkles successful reads between attempts. Four is the
+// observed point where another identical call adds no information; the recorded
+// ERPv3 run spent three identical failing commits and four user questions before
+// the loop stopped being useful.
+export const MAX_REPEATED_OPERATION_FAILURES = 4
 // How many times the client sends a failing project check back before it stops
-// looping and asks the user. Two is enough to fix an ordinary mistake; a third
-// round means the build is red for a reason the model cannot see from inside
-// this task (a broken toolchain, a missing dependency, a pre-existing failure).
-const MAX_DEV_CHECK_ROUNDS = 3
+// looping and asks the user. Three rounds cover an ordinary fix; a failure that
+// survives them is likely outside this task (a broken toolchain, a missing
+// dependency, a pre-existing failure) and needs the user's decision.
+export const MAX_DEV_CHECK_ROUNDS = 3
 // A check that never returns is worse than one that fails: it burns the whole
 // run. Five minutes is generous for `tsc` and still short enough that a hung
 // test suite cannot make the client look frozen.

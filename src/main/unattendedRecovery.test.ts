@@ -112,9 +112,9 @@ test('pauseForAnswer performs automatic recovery before building a dialog', () =
 
 test('client fuses allow a long unattended run', () => {
   const main = read('src/main/workspaceAgent.ts')
-  assert.match(main, /const MAX_STALLED_WORKSPACE_TURNS = 10\b/)
-  assert.match(main, /const MAX_REPEATED_OPERATION_FAILURES = 4\b/)
-  assert.match(main, /const MAX_DEV_CHECK_ROUNDS = 3\b/)
+  assert.match(main, /export const MAX_STALLED_WORKSPACE_TURNS = 10\b/)
+  assert.match(main, /export const MAX_REPEATED_OPERATION_FAILURES = 4\b/)
+  assert.match(main, /export const MAX_DEV_CHECK_ROUNDS = 3\b/)
   assert.match(main, /const MAX_TOOL_CALLS_PER_TURN = 12\b/)
   assert.match(main, /callIndex >= MAX_TOOL_CALLS_PER_TURN/)
 })

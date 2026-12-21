@@ -19,7 +19,8 @@ async function main() {
   const storage = await import('./storage')
   const attachments = await import('./attachments')
   const { createDocxDocument } = await import('./docxDocument')
-  const { runWorkspaceAgent } = await import('./workspaceAgent')
+  const { runWorkspaceAgent, MAX_STALLED_WORKSPACE_TURNS, MAX_DEV_CHECK_ROUNDS, MAX_REPEATED_OPERATION_FAILURES } = await import('./workspaceAgent')
+  const { AUTO_RECOVERY_PER_BLOCKER } = await import('./workspaceAgentPolicy')
   const configuration = await import('./applicationConfiguration')
   const { listWorkspaceFiles } = await import('./workspaceFiles')
   const now = Date.now()
@@ -91,12 +92,13 @@ async function main() {
     if (scenario === 'document') {
       delta = step === 0 ? call('read_document', { path: imported[0].workspaceRelativePath })
         : step === 1 ? call('create_directory', { path: 'outputs' })
-        : step === 2 ? call('create_docx', { output: 'outputs/review.docx', title: '合同审阅', content: '合同审阅\n供货方：甲公司\n采购方：乙公司\n交付期限：30 天\n付款期限：验收后 15 天\n建议明确验收标准。' })
-        : step === 3 ? verdict('已生成审阅稿', '已完成')
-        : step === 4 ? call('create_docx', { output: 'outputs/checklist.docx', title: '验收清单', content: '核对交付数量和日期。' })
+        : step === 2 ? call('load_tools', { tools: ['create_docx'] })
+        : step === 3 ? call('create_docx', { output: 'outputs/review.docx', title: '合同审阅', content: '合同审阅\n供货方：甲公司\n采购方：乙公司\n交付期限：30 天\n付款期限：验收后 15 天\n建议明确验收标准。' })
+        : step === 4 ? verdict('已生成审阅稿', '已完成')
+        : step === 5 ? call('create_docx', { output: 'outputs/checklist.docx', title: '验收清单', content: '核对交付数量和日期。' })
         : verdict('审阅稿和验收清单均已生成。', '已交付审阅稿和验收清单。')
       if (step === 1) assert.match(JSON.stringify(request.messages), /30 天/)
-      if (step === 4) assert.match(request.messages.at(-1).content, /缺少 checklist\.docx/)
+      if (step === 5) assert.match(request.messages.at(-1).content, /缺少 checklist\.docx/)
     } else if (scenario === 'long') {
       if (checkpointRequest) {
         assert.equal(request.tools, undefined)
@@ -243,14 +245,16 @@ async function main() {
         delta = { role: 'assistant', content: 'source.txt 看过了，其余仓库应该没问题。' }
       }
     } else if (scenario === 'retry-breaker') {
-      // The same read fails twice, the client stops that operation and asks.
-      // The user answers "retry this step" — the run must actually get a new
-      // attempt. Keeping the streak at the limit meant the model's next move
-      // was answered with the same breaker, whose question was already asked,
-      // so the run ended on the spot with the model's work already done.
-      if (step <= 1) {
+      // The same read fails until the product's breaker trips. Engine pauses
+      // are auto-recovered before the user is asked, so the fixture must also
+      // survive those prompts before it sees the retry note.
+      const retryWriteStep = MAX_REPEATED_OPERATION_FAILURES + AUTO_RECOVERY_PER_BLOCKER
+      if (step < MAX_REPEATED_OPERATION_FAILURES) {
         delta = call('read_file', { path: 'missing-after-retry.txt' })
-      } else if (step === 2) {
+      } else if (step < retryWriteStep) {
+        assert.match(JSON.stringify(request.messages), /客户端自动续跑/, 'the breaker auto-recovers before asking the user')
+        delta = call('read_file', { path: 'source.txt', maxCharacters: 64 })
+      } else if (step === retryWriteStep) {
         assert.match(JSON.stringify(request.messages), /客户端提示/, 'the retry tells the model which tool to avoid')
         delta = call('write_file', { path: 'outputs/retry-ok.txt', content: 'retry resumed\n' })
       } else {
@@ -328,7 +332,8 @@ async function main() {
     } else if (scenario === 'settings') {
       if (step === 1) assert.match(request.messages.at(-1).content, /执行记录尚未确认/)
       delta = step === 0 ? verdict('已保存设置。', '已完成。')
-        : step === 1 ? call('update_application_settings', { settings: { theme: 'dark' } })
+        : step === 1 ? call('load_tools', { tools: ['update_application_settings'] })
+        : step === 2 ? call('update_application_settings', { settings: { theme: 'dark' } })
         : verdict('设置工具确认主题为深色。', '软件主题已保存为深色。')
     } else if (scenario === 'hook') {
       if (step === 0) {
@@ -340,7 +345,9 @@ async function main() {
         delta = verdict('写审批配置被客户端钩子拒绝。', '无法修改审批配置，需要你手工改。', 'blocked')
       }
     } else {
-      delta = step === 0 ? call('update_application_settings', { settings: { theme: 'light' } }) : { role: 'assistant', content: '你拒绝了修改，设置保持原样。' }
+      delta = step === 0 ? call('load_tools', { tools: ['update_application_settings'] })
+        : step === 1 ? call('update_application_settings', { settings: { theme: 'light' } })
+        : { role: 'assistant', content: '你拒绝了修改，设置保持原样。' }
     }
     if (!checkpointRequest) step++
     res.writeHead(200, { 'Content-Type': 'text/event-stream' })
@@ -376,7 +383,7 @@ async function main() {
     const document = await runWorkspaceAgent(request('请读取采购合同并生成 Word 审阅稿“review.docx”和验收清单“checklist.docx”'), undefined, async () => ({ approved: true }))
     assert.equal(document.plan.status, 'succeeded', JSON.stringify({ plan: document.plan, activities: document.activities }))
     assert.deepEqual(document.changedFiles.map(file => file.replace(/\\/g, '/')).sort(), ['outputs/checklist.docx', 'outputs/review.docx'])
-    assert.equal(step, 6, 'the first artifact and the premature completion claim must not end the task')
+    assert.equal(step, 7, 'the first artifact and the premature completion claim must not end the task')
     const report = await attachments.prepareWorkspaceFileAttachment(workspace.rootPath, 'outputs/review.docx')
     assert.match(report.text!, /验收标准/)
 
@@ -419,7 +426,8 @@ async function main() {
     const stalled = await runWorkspaceAgent(request('持续核对 source.txt 中的内容'))
     assert.equal(stalled.plan.status, 'waiting')
     assert.match(stalled.content, /多次尝试后仍无新进展/)
-    assert.equal(step, 7)
+    const expectedStallSteps = (AUTO_RECOVERY_PER_BLOCKER + 1) * MAX_STALLED_WORKSPACE_TURNS + 1
+    assert.equal(step, expectedStallSteps, 'a repeated no-op must exhaust the auto-recovery budget before pausing')
 
     scenario = 'interrupted'; step = 0
     const interrupted = request('请写入两份文件 first.txt 和 second.txt')
@@ -460,17 +468,26 @@ async function main() {
     // unconfined, so the client must not start it on its own and has to ask the
     // model for the same check through the tool the user already approved.
     devRequest.workspace = { ...devRequest.workspace, permission: 'read-write', nativeExecution: true, executionMode: 'host', approvalMode: 'full' }
+    const previousSettings = storage.getSettings()
+    // Quiet full access would let the client start the unconfined host check
+    // itself; this scenario exercises the ask-the-model path instead.
+    storage.setSettings({ ...previousSettings, quietFullAccess: false })
     const { probeNativeShell } = await import('./workspaceNative')
     const hostShell = await probeNativeShell({ executionMode: 'host' })
     if (!hostShell) assert.ok(!process.env.CI, 'a CI runner must be able to run the dev-check gate scenario')
-    if (hostShell) {
-      const gated = await runWorkspaceAgent(devRequest)
-      // Three completion claims, two of them sent back for a check, then a pause:
-      // the client never closes a source change as done without the project check.
-      assert.equal(gated.plan.status, 'waiting', JSON.stringify({ plan: gated.plan, activities: gated.activities }))
-      assert.match(gated.plan.verification!, /项目自检经过 2 轮修复仍未通过/)
-      assert.equal(step, 4, 'the completion claim is refused twice, then the task pauses instead of looping')
-      assert.equal(gated.changedFiles.map(file => file.replace(/\\/g, '/')).includes('src/answer.ts'), true)
+    try {
+      if (hostShell) {
+        const gated = await runWorkspaceAgent(devRequest)
+        // One write, one completion claim per check round, then a pause: the
+        // client never closes a source change as done without the project check.
+        const expectedDevCheckRounds = MAX_DEV_CHECK_ROUNDS
+        assert.equal(gated.plan.status, 'waiting', JSON.stringify({ plan: gated.plan, activities: gated.activities }))
+        assert.match(gated.plan.verification!, new RegExp(`项目自检经过 ${expectedDevCheckRounds} 轮修复仍未通过`))
+        assert.equal(step, expectedDevCheckRounds + 2, 'the completion claim is refused for every check round, and the next claim pauses instead of looping')
+        assert.equal(gated.changedFiles.map(file => file.replace(/\\/g, '/')).includes('src/answer.ts'), true)
+      }
+    } finally {
+      storage.setSettings({ ...storage.getSettings(), quietFullAccess: previousSettings.quietFullAccess })
     }
     await rm(join(workspace.rootPath, 'package.json'), { force: true })
 
@@ -528,7 +545,8 @@ async function main() {
     )
     assert.equal(retried.plan.status, 'succeeded', JSON.stringify({ plan: retried.plan, activities: retried.activities }))
     assert.deepEqual(retried.changedFiles.map(name => name.replace(/\\/g, '/')), ['outputs/retry-ok.txt'])
-    assert.equal(step, 4, 'retrying a broken operation resumes the task instead of ending it')
+    const expectedRetrySteps = MAX_REPEATED_OPERATION_FAILURES + AUTO_RECOVERY_PER_BLOCKER + 2
+    assert.equal(step, expectedRetrySteps, 'retrying a broken operation resumes the task instead of ending it')
 
     scenario = 'limit'; step = 0
     const limited = await runWorkspaceAgent({ ...request('编写草稿并核对所有要求'), executionLimits: { maxTurns: 3, maxDurationMs: 60_000 } })
@@ -607,21 +625,24 @@ async function main() {
     assert.equal(answer.content, '4')
     assert.equal(step, 1)
 
+    const settingsQuietFullAccess = storage.getSettings().quietFullAccess
+    storage.setSettings({ ...storage.getSettings(), quietFullAccess: false })
     scenario = 'settings'; step = 0
     let approvals = 0
     const settings = await runWorkspaceAgent(request('修改软件主题为深色'), undefined, async approval => {
       approvals++; assert.equal(approval.tool, 'update_application_settings'); assert.match(approval.preview!, /主题|theme/); return { approved: true }
     })
     assert.equal(settings.plan.status, 'succeeded')
-    assert.equal(step, 3)
+    assert.equal(step, 4)
     assert.equal(approvals, 1, 'configuration must require approval even in full mode')
     assert.equal(storage.getSettings().theme, 'dark')
     scenario = 'denied'; step = 0
     const denied = await runWorkspaceAgent(request('设置软件主题为浅色'), undefined, async () => ({ approved: false }))
     // A denial is the user's own decision, so the task pauses instead of failing.
     assert.equal(denied.plan.status, 'waiting')
-    assert.equal(step, 1, 'an explicit denial must not be retried')
+    assert.equal(step, 2, 'an explicit denial must not be retried')
     assert.equal(storage.getSettings().theme, 'dark', 'denial must prevent setting changes')
+    storage.setSettings({ ...storage.getSettings(), quietFullAccess: settingsQuietFullAccess })
     // A hook veto is decided before the prompt, so a refused call never spends
     // the user's click -- and the refusal still reaches the model as a result.
     scenario = 'hook'; step = 0

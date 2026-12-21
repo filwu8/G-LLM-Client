@@ -6,6 +6,9 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import {
   LOAD_TOOLS_NAME,
@@ -107,4 +110,47 @@ test('search only looks at deferred tools and reports misses clearly', () => {
   assert.match(searchOnDemandTools(definitions, 'nothing-matches'), /没有找到匹配/)
   assert.match(searchOnDemandTools(definitions, '   '), /请提供搜索关键词/)
   assert.match(searchOnDemandTools(definitions, 'doc', 1), /（1\/2/)
+})
+
+test('the workspace integration fixture activates deferred document tools before calling them', async () => {
+  const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
+  const source = await readFile(join(repoRoot, 'src', 'main', 'workspaceExperience.integration.ts'), 'utf8')
+  const start = source.indexOf("if (scenario === 'document')")
+  const end = source.indexOf("} else if (scenario === 'long')", start)
+  assert.ok(start >= 0 && end > start, 'the document scenario must exist')
+  const scenario = source.slice(start, end)
+
+  const loadIndex = scenario.indexOf("call('load_tools', { tools: ['create_docx'] })")
+  const firstDocxIndex = scenario.indexOf("call('create_docx'")
+  assert.ok(loadIndex >= 0, 'create_docx is deferred and needs load_tools first')
+  assert.ok(firstDocxIndex > loadIndex, 'the fixture must load the schema before calling it')
+  assert.match(source, /step === 1 \? call\('load_tools', \{ tools: \['update_application_settings'\] \}\)/, 'settings are deferred too and need load_tools')
+  assert.match(source, /step === 0 \? call\('load_tools', \{ tools: \['update_application_settings'\] \}\)/, 'the denied-settings scenario needs load_tools as well')
+  assert.match(source, /const expectedStallSteps = \(AUTO_RECOVERY_PER_BLOCKER \+ 1\) \* MAX_STALLED_WORKSPACE_TURNS \+ 1/, 'the stall scenario must derive its bound from the fuses')
+  assert.match(source, /assert\.equal\(step, expectedStallSteps,/, 'the stall scenario must assert the exact fused bound')
+})
+
+test('the dev-check fixture keeps host checks in the ask-the-model path', async () => {
+  const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
+  const source = await readFile(join(repoRoot, 'src', 'main', 'workspaceExperience.integration.ts'), 'utf8')
+  assert.match(source, /executionMode: 'host', approvalMode: 'full'/, 'the scenario must use the unconfined host path')
+  assert.match(source, /storage\.setSettings\(\{ \.\.\.previousSettings, quietFullAccess: false \}\)/, 'quiet full access would let the client run the check silently')
+  assert.match(source, /quietFullAccess: previousSettings\.quietFullAccess/, 'the scenario must restore the user setting')
+  assert.match(source, /const expectedDevCheckRounds = MAX_DEV_CHECK_ROUNDS/, 'the round count must come from the product fuse')
+  assert.match(source, /assert\.equal\(step, expectedDevCheckRounds \+ 2,/, 'every check round must be exercised before the pause')
+})
+
+test('the retry fixture survives automatic recovery before the user retry', async () => {
+  const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
+  const source = await readFile(join(repoRoot, 'src', 'main', 'workspaceExperience.integration.ts'), 'utf8')
+  assert.match(source, /const retryWriteStep = MAX_REPEATED_OPERATION_FAILURES \+ AUTO_RECOVERY_PER_BLOCKER/, 'the retry must wait for the breaker and its auto-recovery budget')
+  assert.match(source, /assert\.match\(JSON\.stringify\(request\.messages\), \/客户端自动续跑\//, 'the fixture must accept auto-recovery prompts')
+  assert.match(source, /const expectedRetrySteps = MAX_REPEATED_OPERATION_FAILURES \+ AUTO_RECOVERY_PER_BLOCKER \+ 2/, 'the step count must include the write and final verdict')
+})
+
+test('the settings approval fixtures disable quiet full access', async () => {
+  const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
+  const source = await readFile(join(repoRoot, 'src', 'main', 'workspaceExperience.integration.ts'), 'utf8')
+  assert.match(source, /storage\.setSettings\(\{ \.\.\.storage\.getSettings\(\), quietFullAccess: false \}\)/, 'quiet full access would skip the approval callback')
+  assert.match(source, /quietFullAccess: settingsQuietFullAccess/, 'the setting must be restored after the approval scenarios')
 })
