@@ -56,6 +56,10 @@ overrides:
   'cross-spawn': 7.1.2
   # @electron/asar's old glob ignores absolute `ignore` patterns (GHSA-c6wh-w8c3-cv3g).
   glob: 14.0.6
+  # hono 4.13.25 and below let AWS Lambda adapters put the Host header into the
+  # request URL without validation (GHSA-fchq-xxfc-3c5m), which blocks
+  # `pnpm audit --audit-level low` via @modelcontextprotocol/sdk -> @hono/node-server.
+  hono: 4.13.26
   esbuild: 0.28.2
   # Vite 7.3.7 and below allow a network-exposed dev server to execute remote
   # code (GHSA-p4f5-76q4-ffq7); 7.3.8 is the first patched 7.3.x, already

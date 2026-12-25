@@ -6,9 +6,11 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import mammoth from 'mammoth'
 import { createDocxDocument } from './docxDocument.ts'
 
@@ -34,4 +36,13 @@ test('Mammoth command-line help remains compatible after removing the sprintf de
   const output = execFileSync(process.execPath, [entry, '--help'], { encoding: 'utf8', timeout: 10_000 })
   assert.match(output, /--output-format/)
   assert.match(output, /docx-path/)
+})
+
+test('transitive hono stays pinned to a patched release for the audit gate', () => {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+  const workspace = readFileSync(resolve(root, 'pnpm-workspace.yaml'), 'utf8')
+  assert.match(workspace, /^\s*hono:\s*4\.13\.26\s*$/m)
+  const lock = readFileSync(resolve(root, 'pnpm-lock.yaml'), 'utf8')
+  assert.match(lock, /^\s*hono@4\.13\.26:/m)
+  assert.doesNotMatch(lock, /^\s*hono@4\.13\.(?:[0-9]|1[0-9]|2[0-5]):/m)
 })
