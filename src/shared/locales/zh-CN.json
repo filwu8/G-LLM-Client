@@ -765,7 +765,7 @@
       "stop": "停止任务",
       "approve": "授权",
       "deny": "拒绝",
-      "pagesTitle": "正在接管的页面",
+      "pagesTitle": "知言正在接管的页面",
       "currentPage": "正在操作",
       "awayPage": "已离开",
       "awayHint": "AI 已切换到其他页面，此页不再被操作",
@@ -1856,7 +1856,7 @@
     "chatOnly": "纯对话"
   },
   "browserPages": {
-    "title": "AI 正在接管的页面",
+    "title": "知言正在接管页面",
     "current": "正在操作",
     "left": "已离开",
     "count": "{{count}} 个页面"

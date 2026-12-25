@@ -765,7 +765,7 @@
       "stop": "Stop task",
       "approve": "Approve",
       "deny": "Deny",
-      "pagesTitle": "Pages under AI control",
+      "pagesTitle": "Pages Zhiyan is taking over",
       "currentPage": "Active",
       "awayPage": "Left",
       "awayHint": "AI moved to another page; this page is no longer active",
@@ -1856,7 +1856,7 @@
     "chatOnly": "Chat only"
   },
   "browserPages": {
-    "title": "Pages under AI control",
+    "title": "Zhiyan is taking over pages",
     "current": "Active",
     "left": "Left",
     "count": "{{count}} page(s)"
