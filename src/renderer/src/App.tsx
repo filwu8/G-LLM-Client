@@ -4925,13 +4925,9 @@ export default function App() {
               onBackToChat={handleBackToChat}
             />
             <AgentBrowserPagesBar conversationId={activeConversation?.id} />
-            {isStreaming && (
+            {isStreaming && !currentWorkspace && (
               <section className="composer-run-status" aria-live="polite" role="status">
-                <ShimmeringText>
-                  {currentWorkspace
-                    ? t(workspaceActivities.length > 0 ? 'workspace.operating' : 'workspace.understanding')
-                    : t('app.waitingForModel', { model: conversationProvider.defaultModel })}
-                </ShimmeringText>
+                <ShimmeringText>{t('app.waitingForModel', { model: conversationProvider.defaultModel })}</ShimmeringText>
                 <ResponseDuration running startedAt={activeRunStartedAt} />
               </section>
             )}

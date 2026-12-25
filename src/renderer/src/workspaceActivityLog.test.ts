@@ -33,3 +33,10 @@ test('workspace activity log is collapsed by default and opens full details on c
   assert.match(log, /logExpanded\s*&&\s*activity\.detail/, 'expanded rows must show the operation detail')
   assert.match(styles, /\.workspace-message-activities-toggle\b/, 'the toggle needs its own style')
 })
+
+test('composer does not duplicate the running workspace status shown in the activity log', () => {
+  const app = readFileSync(new URL('./App.tsx', import.meta.url), 'utf8')
+  const composer = app.slice(app.indexOf('<AgentBrowserPagesBar'), app.indexOf('{activeConversation?.goalTask'))
+  assert.match(composer, /isStreaming && !currentWorkspace/, 'composer status must be hidden while the workspace activity log is present')
+  assert.doesNotMatch(composer, /workspace\.operating/, 'the composer must not repeat the workspace operating title')
+})
