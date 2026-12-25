@@ -73,7 +73,7 @@ export class BrowserOverlayBridge {
   private pageId?: string
   private readonly onCommand: (command: BrowserAgentCommand) => void
   private readonly options: OverlayBridgeOptions
-  private pendingAttach?: { socket: OverlaySocket; client: CdpClient; reject: (error: Error) => void }
+  private pendingAttach?: { wsUrl: string; socket: OverlaySocket; client: CdpClient; reject: (error: Error) => void; promise: Promise<boolean> }
 
   constructor(conversationId: string, language: string, onCommand: (command: BrowserAgentCommand) => void, options: OverlayBridgeOptions = {}) {
     this.conversationId = conversationId
@@ -82,11 +82,25 @@ export class BrowserOverlayBridge {
     this.options = options
   }
 
-  async attach(wsUrl: string, headers?: Record<string, string>, pageId?: string, signal?: AbortSignal): Promise<boolean> {
-    if (!wsUrl) return false
-    if (signal?.aborted) throw signal.reason instanceof Error && /abort|stop|cancel/i.test(signal.reason.message) ? signal.reason : new Error('Aborted')
-    if (this.client && this.wsUrl === wsUrl) return true
-    this.options.onConnecting?.()
+  attach(wsUrl: string, headers?: Record<string, string>, pageId?: string, signal?: AbortSignal): Promise<boolean> {
+    if (!wsUrl) return Promise.resolve(false)
+    if (signal?.aborted) return Promise.reject(signal.reason instanceof Error && /abort|stop|cancel/i.test(signal.reason.message) ? signal.reason : new Error('Aborted'))
+    if (this.client && this.wsUrl === wsUrl) return Promise.resolve(true)
+    // A re-entrant attach (for example onConnecting -> control-state bridge ->
+    // syncOverlay -> attach) must share the in-flight handshake instead of
+    // opening a second socket or recursing until the call stack overflows.
+    if (this.pendingAttach?.wsUrl === wsUrl) return this.pendingAttach.promise
+    let resolveShared!: (ok: boolean) => void
+    let rejectShared!: (error: unknown) => void
+    const shared = new Promise<boolean>((resolve, reject) => {
+      resolveShared = resolve
+      rejectShared = reject
+    })
+    void this.openAttach(wsUrl, headers, pageId, signal, shared).then(resolveShared, rejectShared)
+    return shared
+  }
+
+  private async openAttach(wsUrl: string, headers: Record<string, string> | undefined, pageId: string | undefined, signal: AbortSignal | undefined, shared: Promise<boolean>): Promise<boolean> {
     // Before switching the control channel away, tell the previous page that
     // AI is no longer operating it: its gold edge, cursor and "AI control"
     // badge must disappear immediately instead of claiming a stale takeover.
@@ -128,7 +142,7 @@ export class BrowserOverlayBridge {
       socket.once('error', () => { finish(() => reject(new Error('Overlay control channel failed'))) })
       socket.once('close', () => { finish(() => reject(new Error('Overlay control channel closed'))) })
     })
-    this.pendingAttach = { socket, client, reject: openReject }
+    this.pendingAttach = { wsUrl, socket, client, reject: openReject, promise: shared }
     const onAbort = () => {
       const reason = signal?.reason instanceof Error && /abort|stop|cancel/i.test(signal.reason.message)
         ? signal.reason
@@ -139,6 +153,7 @@ export class BrowserOverlayBridge {
     }
     signal?.addEventListener('abort', onAbort, { once: true })
     try {
+      this.options.onConnecting?.()
       await handshake
       socket.on('message', data => client.handleMessage(String(data)))
       socket.on('close', () => {
@@ -200,7 +215,7 @@ export class BrowserOverlayBridge {
       signal?.throwIfAborted()
       this.client = client
       this.wsUrl = wsUrl
-      this.pendingAttach = undefined
+      if (this.pendingAttach?.client === client) this.pendingAttach = undefined
       signal?.removeEventListener('abort', onAbort)
       // A new target or a re-attached tab starts with a default "waiting" panel;
       // immediately resync the real main-process state so buttons stay accurate.

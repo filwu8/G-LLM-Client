@@ -418,6 +418,9 @@ export function syncBrowserOverlayLanguage(language: AppLanguage): void {
 function ensureOverlayControlBridge(): void {
   if (overlayControlUnsubscribe) return
   overlayControlUnsubscribe = onBrowserAgentControlChanged(state => {
+    // `connecting` is emitted by BrowserOverlayBridge.attach itself; resyncing
+    // on it re-enters attach synchronously and overflows the call stack.
+    if (state.status === 'connecting') return
     const session = overlaySessions.get(state.conversationId)
     if (!session) return
     // The active tab can change without an agent tool call (links, Ctrl+Click,
