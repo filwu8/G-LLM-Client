@@ -36,3 +36,10 @@ export function evaluateGoldThemeEligibility(
     officialRequestRatio
   }
 }
+
+export function shouldOfferGoldThemeAfterLogin(
+  settings: { theme?: string; goldThemeOfferDismissed?: boolean },
+  eligible: boolean
+): boolean {
+  return eligible && settings.theme !== 'gold' && !settings.goldThemeOfferDismissed
+}

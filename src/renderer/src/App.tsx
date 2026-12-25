@@ -81,6 +81,7 @@ import { FirstRunSignInDialog, GoldThemeOfferDialog } from './FirstRunDialogs'
 import { getChatErrorPresentation } from './chatErrors'
 import { findMainConversationTarget } from '@shared/conversationHandoff'
 import { formatMcpCommandLine, isHttpUrl } from '@shared/mcpCommandLine'
+import { shouldOfferGoldThemeAfterLogin } from '@shared/themeEntitlement'
 import type { ComposerSessionTarget, MainConversationOpenRequest } from '@shared/types'
 import { coalesceChatChunks, mergeConversationChange } from './chatPerformance'
 import {
@@ -1485,13 +1486,14 @@ export default function App() {
       if (status === 'success') {
         setSettingsOpen(false)
         setFirstRunSignInOpen(false)
-        void checkThemeEntitlement().catch(() => {})
-        void window.gllm.getState().then((state) => {
-          applyAppState(state)
-          if (state.settings.theme !== 'gold' && !state.settings.goldThemeOfferDismissed) {
-            setGoldThemeOfferOpen(true)
-          }
-        })
+        void checkThemeEntitlement().then((entitlement) => {
+          void window.gllm.getState().then((state) => {
+            applyAppState(state)
+            if (shouldOfferGoldThemeAfterLogin(state.settings, entitlement.eligible)) {
+              setGoldThemeOfferOpen(true)
+            }
+          })
+        }).catch(() => {})
       }
       showToolNotice(t(status === 'success' ? 'account.connected' : `account.error.${reason ?? 'exchange'}`), 3600, {
         emphasis: status === 'error'
