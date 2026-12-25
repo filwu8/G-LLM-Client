@@ -25,7 +25,7 @@ import { resolveActiveSession, type ActiveSessionState } from '../shared/activeS
 import { DEFAULT_BROWSER_CONNECTION, sanitizeBrowserConnection } from '../shared/browserConnection'
 import { AUTONOMY_VERSION, DEFAULT_APPROVAL_MODE, migrateAutonomySettings, migrateLegacyWorkspaceApprovalMode } from '../shared/autonomyPolicy.ts'
 import { inferModelType, normalizeModelCapabilities } from '../shared/modelCapabilities'
-import { DEFAULT_PROVIDER, DEFAULT_PROVIDER_ID } from '../shared/providers'
+import { DEFAULT_PROVIDER, DEFAULT_PROVIDER_ID, isOfficialGllmApiProvider } from '../shared/providers'
 import { sanitizeAssistantSystemPrompt, universalFallbackPrompt } from '../shared/assistantPromptPolicy'
 import { filterAvailableAssistantDelegations, removeAssistantDelegationReferences } from '../shared/assistantDelegation'
 import { normalizeGoalWebSearchDomains } from '../shared/goalWebSearch'
@@ -756,7 +756,9 @@ export const defaultSettings: AppSettings = {
   floatingMascotHints: true,
   floatingMascotVisible: true,
   telemetryEnabled: true,
-  setupCompleted: false
+  setupCompleted: false,
+  loginPromptDismissed: false,
+  goldThemeOfferDismissed: false
 }
 
 function createDataStore(root: string) {
@@ -1770,7 +1772,9 @@ export function getSettings(): AppSettings {
         : Boolean(saved.floatingMascotVisible),
     telemetryEnabled:
       saved.telemetryEnabled === undefined ? defaultSettings.telemetryEnabled : Boolean(saved.telemetryEnabled),
-    setupCompleted: Boolean(saved.setupCompleted)
+    setupCompleted: Boolean(saved.setupCompleted),
+    loginPromptDismissed: Boolean(saved.loginPromptDismissed),
+    goldThemeOfferDismissed: Boolean(saved.goldThemeOfferDismissed)
   }
 }
 
@@ -1843,7 +1847,9 @@ export function setSettings(settings: AppSettings): AppSettings {
         : Boolean(settings.floatingMascotVisible),
     telemetryEnabled:
       settings.telemetryEnabled === undefined ? defaultSettings.telemetryEnabled : Boolean(settings.telemetryEnabled),
-    setupCompleted: settings.setupCompleted
+    setupCompleted: settings.setupCompleted,
+    loginPromptDismissed: Boolean(settings.loginPromptDismissed),
+    goldThemeOfferDismissed: Boolean(settings.goldThemeOfferDismissed)
   }
 
   withStoreWriteRetry(() => store.set('settings', normalized))
@@ -1909,7 +1915,11 @@ export function recordThemeRequestUsage(official: boolean): ThemeRequestUsage {
 
 export function getGoldThemeEntitlement(): ThemeEntitlementResult {
   const usage = getThemeRequestUsage()
-  const eligibility = evaluateGoldThemeEligibility(usage.totalRequests, usage.officialRequests)
+  const officialProvider = getProviders().find(provider => (
+    provider.id === DEFAULT_PROVIDER_ID && isOfficialGllmApiProvider(provider)
+  ))
+  const accountConnected = Boolean(officialProvider?.apiKey && !officialProvider.credentialUnavailable)
+  const eligibility = evaluateGoldThemeEligibility(usage.totalRequests, usage.officialRequests, accountConnected)
   const percentage = (eligibility.officialRequestRatio * 100).toFixed(1).replace(/\.0$/, '')
   const summary = storageT('main.theme.requestSummary', {
     official: eligibility.officialRequests,
@@ -1924,14 +1934,16 @@ export function getGoldThemeEntitlement(): ThemeEntitlementResult {
     totalRequests: eligibility.totalRequests,
     officialRequests: eligibility.officialRequests,
     officialRequestRatio: eligibility.officialRequestRatio,
-    message: !eligibility.reviewComplete
-      ? storageT('main.theme.observationPeriod', {
-          current: eligibility.totalRequests,
-          required: GOLD_THEME_REVIEW_REQUEST_COUNT
-        })
-      : eligibility.eligible
-        ? storageT('main.theme.eligible', { summary })
-        : storageT('main.theme.notEligible', { summary })
+    message: accountConnected
+      ? storageT('main.theme.accountUnlocked')
+      : !eligibility.reviewComplete
+        ? storageT('main.theme.observationPeriod', {
+            current: eligibility.totalRequests,
+            required: GOLD_THEME_REVIEW_REQUEST_COUNT
+          })
+        : eligibility.eligible
+          ? storageT('main.theme.eligible', { summary })
+          : storageT('main.theme.notEligible', { summary })
   }
 }
 

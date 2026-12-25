@@ -1210,6 +1210,10 @@ export interface AppSettings {
   floatingMascotVisible: boolean
   telemetryEnabled: boolean
   setupCompleted: boolean
+  /** First-run sign-in prompt was answered (signed in or chose to continue without signing in). */
+  loginPromptDismissed: boolean
+  /** One-time gold-theme offer after signing in was answered. */
+  goldThemeOfferDismissed: boolean
 }
 
 export interface DataLocationInfo {

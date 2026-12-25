@@ -9,6 +9,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { browserActionScript } from './agentBrowserScript'
+import { clearCrashedSessionFlag, SUPPRESS_CRASH_RESTORE_ARGS } from './browserCrashRestore.ts'
 import { getAppIconPath } from './appIcon'
 import { CdpClient } from './browserCdpClient'
 import { browserCdpActions, browserCdpKey, browserCdpKeyEvent, browserCdpUploadPath, type BrowserCdpAction } from './browserCdpPolicy'
@@ -234,9 +235,11 @@ class BrowserRuntime {
     }
     rmSync(legacyPortFile, { force: true })
     rmSync(dedicatedMarkerFile(profileDir), { force: true })
+    clearCrashedSessionFlag(profileDir)
     spawn(executable, [
       `--user-data-dir=${profileDir}`,
       `--remote-debugging-port=${DEDICATED_BROWSER_DEBUG_PORT}`,
+      ...SUPPRESS_CRASH_RESTORE_ARGS,
       '--no-first-run', '--no-default-browser-check', '--disable-default-apps',
       '--disable-background-networking', '--disable-component-update', '--disable-sync',
       'about:blank'
@@ -385,9 +388,11 @@ export function launchUserBrowser(port = browserConnection.port ?? 9222): { exec
   const targetPort = normalized.port ?? 9222
   const profileDir = userBrowserProfileDir()
   mkdirSync(profileDir, { recursive: true })
+  clearCrashedSessionFlag(profileDir)
   spawn(executable, [
     `--user-data-dir=${profileDir}`,
     `--remote-debugging-port=${targetPort}`,
+    ...SUPPRESS_CRASH_RESTORE_ARGS,
     '--no-first-run', '--no-default-browser-check', '--disable-default-apps',
     'about:blank'
   ], { stdio: 'ignore', windowsHide: false })

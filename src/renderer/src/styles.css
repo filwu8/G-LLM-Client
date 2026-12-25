@@ -3822,6 +3822,12 @@ img.space-logo {
   box-shadow: 0 24px 70px hsl(var(--shadow-color) / 0.24);
 }
 
+.first-run-signin-modal { width: min(480px, calc(100vw - 48px)); }
+.first-run-signin-modal header svg { color: hsl(var(--primary)); flex: 0 0 auto; }
+.first-run-dialog-body { display: grid; gap: 10px; overflow-y: auto; padding-right: 2px; }
+.first-run-dialog-body p { margin: 0; font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
+.first-run-dialog-body small { color: hsl(var(--muted-foreground)); font-size: 11.5px; line-height: 1.6; }
+
 .space-center-modal {
   display: flex;
   width: min(660px, calc(100vw - 48px));

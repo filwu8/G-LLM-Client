@@ -1189,8 +1189,8 @@
       "darkDescription": "Focused and subdued",
       "gold": "Gold",
       "goldDescription": "Premium finish",
-      "eligibilityHint": "The first 10 requests are an observation period; official G-LLM usage is checked afterward",
-      "eligibilityRequired": "Official G-LLM usage must exceed 50% after the observation period",
+      "eligibilityHint": "Sign in to your G-LLM account to unlock; the first 10 requests are an observation period, then official usage is checked",
+      "eligibilityRequired": "Sign in to your G-LLM account, or have official usage exceed 50% after the observation period",
       "checkingEligibility": "Checking official G-LLM usage share..."
     },
     "timeZone": {
@@ -1520,6 +1520,7 @@
       "imported": "Imported {{count}} data file(s). Restart G-LLM to apply them."
     },
     "theme": {
+      "accountUnlocked": "G-LLM account connected — Gold theme is unlocked",
       "requestSummary": "{{official}}/{{total}} requests ({{percentage}}%)",
       "observationPeriod": "Gold theme observation period: {{current}}/{{required}} requests recorded. Gold remains available until the official usage check begins",
       "eligible": "Gold theme unlocked: {{summary}} used the official G-LLM service",
@@ -1801,6 +1802,12 @@
     "rateLimited": "The service is limiting allowance requests. Try refreshing after {{time}}.",
     "refresh": "Refresh allowance",
     "allowanceNote": "New-user allowance follows server registration rules. Signing in, reconnecting or reinstalling does not grant extra allowance. Model usage consumes your personal allowance.",
+    "skipSignIn": "Continue without signing in",
+    "skipHint": "You can continue without signing in and configure another model provider later in Settings.",
+    "goldOfferTitle": "Signed in — Gold theme unlocked",
+    "goldOfferBody": "Switch to the exclusive G-LLM Gold theme now? You can change it anytime in Settings.",
+    "switchGold": "Switch to Gold theme",
+    "notNow": "Not now",
     "phase": {
       "waiting": "Browser opened. Complete registration or sign-in, then return to the client…",
       "exchanging": "Connecting your personal account securely…",

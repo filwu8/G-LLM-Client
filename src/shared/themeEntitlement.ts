@@ -20,7 +20,8 @@ function sanitizeRequestCount(value: number): number {
 
 export function evaluateGoldThemeEligibility(
   totalRequests: number,
-  officialRequests: number
+  officialRequests: number,
+  accountConnected = false
 ): GoldThemeEligibility {
   const total = sanitizeRequestCount(totalRequests)
   const official = Math.min(total, sanitizeRequestCount(officialRequests))
@@ -28,7 +29,7 @@ export function evaluateGoldThemeEligibility(
   const reviewComplete = total >= GOLD_THEME_REVIEW_REQUEST_COUNT
 
   return {
-    eligible: !reviewComplete || officialRequestRatio > 0.5,
+    eligible: accountConnected || !reviewComplete || officialRequestRatio > 0.5,
     reviewComplete,
     totalRequests: total,
     officialRequests: official,

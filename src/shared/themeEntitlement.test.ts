@@ -25,3 +25,9 @@ test('enforces the official usage ratio after the observation period', () => {
   assert.equal(evaluateGoldThemeEligibility(20, 11).eligible, true)
   assert.equal(evaluateGoldThemeEligibility(10, 6).reviewComplete, true)
 })
+
+test('unlocks the gold theme for connected G-LLM accounts regardless of request ratio', () => {
+  assert.equal(evaluateGoldThemeEligibility(20, 0, true).eligible, true)
+  assert.equal(evaluateGoldThemeEligibility(20, 0, true).reviewComplete, true)
+  assert.equal(evaluateGoldThemeEligibility(20, 0, false).eligible, false)
+})

@@ -1189,8 +1189,8 @@
       "darkDescription": "沉浸克制",
       "gold": "金色",
       "goldDescription": "专业尊享",
-      "eligibilityHint": "前 10 次调用为观察期，之后检测官方 G-LLM 调用占比",
-      "eligibilityRequired": "观察期结束后，官方调用占比需超过 50%",
+      "eligibilityHint": "登录 G-LLM 账号即可解锁；前 10 次调用为观察期，之后检测官方调用占比",
+      "eligibilityRequired": "请登录 G-LLM 账号，或观察期结束后官方调用占比超过 50%",
       "checkingEligibility": "正在统计官方 G-LLM 调用占比..."
     },
     "timeZone": {
@@ -1520,6 +1520,7 @@
       "imported": "已导入 {{count}} 个数据文件，重启软件后生效。"
     },
     "theme": {
+      "accountUnlocked": "已连接 G-LLM 账号，金色主题已解锁",
       "requestSummary": "{{official}}/{{total}} 次（{{percentage}}%）",
       "observationPeriod": "金色主题观察期：已累计 {{current}}/{{required}} 次调用；观察期内可直接使用，结束后再按官方调用占比判断",
       "eligible": "已满足金色主题条件：官方 G-LLM 调用 {{summary}}",
@@ -1801,6 +1802,12 @@
     "rateLimited": "服务端限制了额度查询频率，请在 {{time}} 后刷新。",
     "refresh": "刷新额度",
     "allowanceNote": "新人额度由服务端注册规则决定；登录、重新连接和重装不会额外发放额度。模型使用会消耗个人账号额度。",
+    "skipSignIn": "不登录使用",
+    "skipHint": "不登录也可以继续使用；稍后可在设置中手动配置其他模型供应商。",
+    "goldOfferTitle": "登录成功，金色主题已解锁",
+    "goldOfferBody": "是否现在切换到 G-LLM 专属金色主题？之后也可以随时在设置中切换。",
+    "switchGold": "切换到金色主题",
+    "notNow": "暂不切换",
     "phase": {
       "waiting": "已打开浏览器，等待你完成注册或登录并返回客户端…",
       "exchanging": "正在安全连接个人账号…",

@@ -77,6 +77,7 @@ import logo from './assets/gllm-logo.png'
 import { ChatErrorRetry } from './ChatErrorRetry'
 import { ShimmeringText } from './ShimmeringText'
 import { GllmAccountPanel, isManagedGllmProvider } from './GllmAccountPanel'
+import { FirstRunSignInDialog, GoldThemeOfferDialog } from './FirstRunDialogs'
 import { getChatErrorPresentation } from './chatErrors'
 import { findMainConversationTarget } from '@shared/conversationHandoff'
 import { formatMcpCommandLine, isHttpUrl } from '@shared/mcpCommandLine'
@@ -933,6 +934,8 @@ export default function App() {
   const [outlineOpen, setOutlineOpen] = useState(false)
   const [spaceCenterOpen, setSpaceCenterOpen] = useState(false)
   const [agreementOpen, setAgreementOpen] = useState(false)
+  const [firstRunSignInOpen, setFirstRunSignInOpen] = useState(false)
+  const [goldThemeOfferOpen, setGoldThemeOfferOpen] = useState(false)
   const [railCollapsed, setRailCollapsed] = useState(false)
   const [historyCollapsed, setHistoryCollapsed] = useState(false)
   const [assistantSearchQuery, setAssistantSearchQuery] = useState('')
@@ -1432,6 +1435,8 @@ export default function App() {
       if (pendingRequest) void openRequestedMainConversation(pendingRequest)
       if (!state.settings.setupCompleted) {
         setAgreementOpen(true)
+      } else if (!state.settings.loginPromptDismissed && isManagedGllmProvider(provider) && !provider.apiKey) {
+        setFirstRunSignInOpen(true)
       } else if (isProviderApiKeyMissing(provider) && !isManagedGllmProvider(provider)) {
         setSettingsOpen(true)
       }
@@ -1479,7 +1484,14 @@ export default function App() {
       if (status !== 'success' && status !== 'error') return
       if (status === 'success') {
         setSettingsOpen(false)
-        void window.gllm.getState().then((state) => applyAppState(state))
+        setFirstRunSignInOpen(false)
+        void checkThemeEntitlement().catch(() => {})
+        void window.gllm.getState().then((state) => {
+          applyAppState(state)
+          if (state.settings.theme !== 'gold' && !state.settings.goldThemeOfferDismissed) {
+            setGoldThemeOfferOpen(true)
+          }
+        })
       }
       showToolNotice(t(status === 'success' ? 'account.connected' : `account.error.${reason ?? 'exchange'}`), 3600, {
         emphasis: status === 'error'
@@ -4009,8 +4021,30 @@ export default function App() {
     setAgreementOpen(false)
 
     const provider = getProviderById(saved.activeProviderId, providers)
-    if (isProviderApiKeyMissing(provider) && !isManagedGllmProvider(provider)) {
+    if (!saved.loginPromptDismissed && isManagedGllmProvider(provider) && !provider.apiKey) {
+      setFirstRunSignInOpen(true)
+    } else if (isProviderApiKeyMissing(provider) && !isManagedGllmProvider(provider)) {
       setSettingsOpen(true)
+    }
+  }
+
+  async function respondFirstRunSignIn(signIn: boolean) {
+    if (!settings) return
+    setFirstRunSignInOpen(false)
+    await saveSettings({ ...settings, loginPromptDismissed: true })
+    if (signIn) {
+      void window.gllm.connectGllm().catch(() => {})
+    }
+  }
+
+  async function respondGoldThemeOffer(switchToGold: boolean) {
+    if (!settings) return
+    setGoldThemeOfferOpen(false)
+    if (switchToGold) {
+      await saveSettings({ ...settings, theme: 'gold', goldThemeOfferDismissed: true })
+      void checkThemeEntitlement().catch(() => {})
+    } else {
+      await saveSettings({ ...settings, goldThemeOfferDismissed: true })
     }
   }
 
@@ -5337,6 +5371,18 @@ export default function App() {
         <UserAgreementDialog
           onAccept={() => void acceptUserAgreement()}
           onRecoverData={() => void recoverExistingDataDirectory()}
+        />
+      )}
+      {firstRunSignInOpen && (
+        <FirstRunSignInDialog
+          onSignIn={() => void respondFirstRunSignIn(true)}
+          onSkip={() => void respondFirstRunSignIn(false)}
+        />
+      )}
+      {goldThemeOfferOpen && (
+        <GoldThemeOfferDialog
+          onAccept={() => void respondGoldThemeOffer(true)}
+          onDecline={() => void respondGoldThemeOffer(false)}
         />
       )}
       {settingsOpen && (
