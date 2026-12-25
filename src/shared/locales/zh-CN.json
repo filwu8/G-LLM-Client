@@ -734,6 +734,8 @@
         "screenshot": "正在查看页面画面",
         "navigate": "正在打开页面",
         "click": "正在点击",
+        "double_click": "正在双击",
+        "hover": "正在悬停",
         "fill": "正在输入",
         "press": "正在按键",
         "scroll": "正在滚动页面",

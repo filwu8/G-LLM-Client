@@ -12,6 +12,7 @@ import test from 'node:test'
 import { browserAgentOverlayLabels, browserActionLabel, browserStatusLabel } from '../shared/browserAgentEvents.ts'
 import { browserAgentOverlayScript } from './browserAgentOverlayScript.ts'
 import { BrowserOverlayBridge } from './browserAgentOverlay.ts'
+import { browserCdpActions } from './browserCdpPolicy.ts'
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8')
 const zh = JSON.parse(read('../shared/locales/zh-CN.json')) as Record<string, any>
@@ -95,6 +96,15 @@ test('bridge can switch language live without dropping the control channel', asy
     assert.match(expression, /"pause":"Pause"/)
   } finally {
     bridge.detach()
+  }
+})
+
+test('every browser action has an overlay label in both locales', () => {
+  for (const action of browserCdpActions) {
+    assert.ok(zh.browserAgent.overlay.actions[action], `missing zh-CN label for ${action}`)
+    assert.ok(en.browserAgent.overlay.actions[action], `missing en-US label for ${action}`)
+    assert.equal(browserActionLabel(action, 'zh-CN'), zh.browserAgent.overlay.actions[action])
+    assert.equal(browserActionLabel(action, 'en-US'), en.browserAgent.overlay.actions[action])
   }
 })
 

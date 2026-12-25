@@ -306,12 +306,12 @@ public static class GllmWindowControl
             RequireForeground(selected);
             ((ValuePattern)pattern).SetValue(request.text);
         }
-        else if (request.action == "click" || request.action == "scroll")
+        else if (request.action == "click" || request.action == "double_click" || request.action == "right_click" || request.action == "scroll")
         {
             Point point;
             if (request.control != null)
             {
-                if (ActivateControl(observation.target)) return new { done = true };
+                if (request.action == "click" && ActivateControl(observation.target)) return new { done = true };
                 System.Windows.Point location;
                 if (!observation.target.TryGetClickablePoint(out location))
                     throw new InvalidOperationException("The control is not clickable. Bring it into view or take a screenshot.");
@@ -319,7 +319,18 @@ public static class GllmWindowControl
             }
             else point = new Point { X = request.x ?? (current.left + current.width / 2), Y = request.y ?? (current.top + current.height / 2) };
             Input move = PointerMove(selected, point);
-            Send(selected, request.action == "scroll" ? new[] { move, Mouse(0x0800, request.direction == "up" ? 480 : -480) } : new[] { move, Mouse(0x0002), Mouse(0x0004) });
+            if (request.action == "scroll")
+                Send(selected, new[] { move, Mouse(0x0800, request.direction == "up" ? 480 : -480) });
+            else if (request.action == "double_click")
+            {
+                Send(selected, new[] { move, Mouse(0x0002), Mouse(0x0004) });
+                System.Threading.Thread.Sleep(60);
+                Send(selected, new[] { Mouse(0x0002), Mouse(0x0004) });
+            }
+            else if (request.action == "right_click")
+                Send(selected, new[] { move, Mouse(0x0008), Mouse(0x0010) });
+            else
+                Send(selected, new[] { move, Mouse(0x0002), Mouse(0x0004) });
         }
         else if (request.action == "type" || request.action == "navigate" || request.action == "press")
         {

@@ -157,7 +157,7 @@ export class WindowControlSession {
 
   private prepareInput(args: Record<string, unknown>, request: NativeRequest, review: Record<string, unknown>, observation: Observation, browserOnly: boolean) {
     const { action } = request
-    if (action === 'fill' || (action === 'click' && args.ref !== undefined)) {
+    if (action === 'fill' || (['click', 'double_click', 'right_click'].includes(action) && args.ref !== undefined)) {
       const control = observation.controls.get(String(args.ref ?? ''))
       if (!control) throw new Error('Use a control ref from the selected window’s latest accessibility snapshot')
       if (control.password || (action === 'fill' && !control.editable)) throw new Error('This field requires manual input or is not editable')
@@ -191,7 +191,7 @@ export class WindowControlSession {
       request.direction = args.direction
       review.direction = args.direction
     }
-    if ((action === 'click' && !request.control) || (action === 'scroll' && (args.x !== undefined || args.y !== undefined))) {
+    if ((['click', 'double_click', 'right_click'].includes(action) && !request.control) || (action === 'scroll' && (args.x !== undefined || args.y !== undefined))) {
       const point = windowScreenshotPoint(args.x, args.y, observation.imageSize, observation.window)
       request.x = point.x
       request.y = point.y

@@ -352,10 +352,12 @@ test('popups opened by the controlled tab inherit the takeover overlay, unrelate
 
 test('ref clicks dispatch a real user gesture and keep control safety checks', () => {
   const cdp = readFileSync(new URL('./browserCdp.ts', import.meta.url), 'utf8')
-  const clickBody = cdp.match(/private async click\(tabRef: string, observation: string, args: Record<string, unknown>, signal\?: AbortSignal\): Promise<BrowserCdpResult> \{([\s\S]*?)\r?\n  \}\r?\n/)?.[1]
-  assert.ok(clickBody, 'click must exist')
+  const clickBody = cdp.match(/private async pointerAction\(tabRef: string, observation: string, args: Record<string, unknown>, action: 'click' \| 'double_click' \| 'hover', signal\?: AbortSignal\): Promise<BrowserCdpResult> \{([\s\S]*?)\r?\n  \}\r?\n/)?.[1]
+  assert.ok(clickBody, 'pointerAction must exist')
   assert.match(clickBody, /action: 'clickPoint'/, 'ref clicks must resolve a viewport point')
   assert.match(clickBody, /Input\.dispatchMouseEvent/, 'ref clicks must use a real user gesture so popups are not blocked')
+  assert.match(clickBody, /type: 'mouseMoved'/, 'hover must dispatch a real pointer move')
+  assert.match(clickBody, /clickCount = action === 'double_click' \? 2 : 1/, 'double_click must dispatch clickCount 2')
 
   class FakeHTMLElement {}
   class FakeAnchorElement extends FakeHTMLElement {}

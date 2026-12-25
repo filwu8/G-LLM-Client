@@ -30,7 +30,7 @@ export type BrowserAgentStatus =
   | 'error'
 
 export type BrowserAgentAction =
-  | 'list_tabs' | 'focus' | 'snapshot' | 'screenshot' | 'navigate' | 'click' | 'fill'
+  | 'list_tabs' | 'focus' | 'snapshot' | 'screenshot' | 'navigate' | 'click' | 'double_click' | 'hover' | 'fill'
   | 'press' | 'scroll' | 'upload' | 'back' | 'forward' | 'new_tab' | 'next_tab'
   | 'previous_tab' | 'close_tab' | 'none'
 

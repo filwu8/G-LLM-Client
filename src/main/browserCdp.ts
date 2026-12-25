@@ -11,7 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { browserActionScript } from './agentBrowserScript'
 import { getAppIconPath } from './appIcon'
 import { CdpClient } from './browserCdpClient'
-import { browserCdpActions, browserCdpKey, browserCdpUploadPath, type BrowserCdpAction } from './browserCdpPolicy'
+import { browserCdpActions, browserCdpKey, browserCdpKeyEvent, browserCdpUploadPath, type BrowserCdpAction } from './browserCdpPolicy'
 import { browserUrl } from './desktopToolPolicy'
 import { BROWSER_AUTH_TOKEN_HEADER, parseDevToolsActivePort, sanitizeBrowserConnection, type BrowserConnectionSettings, type DevToolsActivePort } from '../shared/browserConnection'
 import type { BrowserAgentAction } from '../shared/browserAgentEvents.ts'
@@ -46,22 +46,6 @@ export const DEDICATED_BROWSER_DEBUG_PORT = 9223
 
 interface TabInfo { id: string; url: string; title: string; wsUrl: string }
 interface BrowserCdpResult { output: string; imageDataUrl?: string }
-
-const KEY_CODES: Record<string, { key: string; code: string; vk: number }> = {
-  ENTER: { key: 'Enter', code: 'Enter', vk: 13 },
-  TAB: { key: 'Tab', code: 'Tab', vk: 9 },
-  ESCAPE: { key: 'Escape', code: 'Escape', vk: 27 },
-  SPACE: { key: ' ', code: 'Space', vk: 32 },
-  BACKSPACE: { key: 'Backspace', code: 'Backspace', vk: 8 },
-  ARROWLEFT: { key: 'ArrowLeft', code: 'ArrowLeft', vk: 37 },
-  ARROWUP: { key: 'ArrowUp', code: 'ArrowUp', vk: 38 },
-  ARROWRIGHT: { key: 'ArrowRight', code: 'ArrowRight', vk: 39 },
-  ARROWDOWN: { key: 'ArrowDown', code: 'ArrowDown', vk: 40 },
-  PAGEUP: { key: 'PageUp', code: 'PageUp', vk: 33 },
-  PAGEDOWN: { key: 'PageDown', code: 'PageDown', vk: 34 },
-  HOME: { key: 'Home', code: 'Home', vk: 36 },
-  END: { key: 'End', code: 'End', vk: 35 }
-}
 
 function connectCdp(url: string, signal?: AbortSignal, headers?: Record<string, string>, onAuthToken?: (token: string) => void): Promise<CdpClient> {
   return new Promise<CdpClient>((resolve, reject) => {
@@ -701,7 +685,7 @@ export class BrowserCdpSession {
           const tabId = tabRef ? this.tabs.get(tabRef)?.id : undefined
           const followPopup = tabId && this.runtime.activeTargetId && this.runtime.activeTargetId !== tabId
           await this.syncOverlay(followPopup ? undefined : tabRef, true, signal)
-          if (action === 'click' && point) await this.overlay.emit({ type: 'click', x: point.x, y: point.y, rect: point, ref }).catch(() => {})
+          if ((action === 'click' || action === 'double_click') && point) await this.overlay.emit({ type: 'click', x: point.x, y: point.y, rect: point, ref }).catch(() => {})
           if (action === 'fill' && rect) await this.overlay.emit({ type: 'input', rect, ref, text: browserActionLabel('fill', language), count: typeof args.text === 'string' ? [...args.text].length : 0 }).catch(() => {})
           if (action === 'press') await this.overlay.emit({ type: 'key', text: browserActionLabel('press', language) + ' · ' + String(args.key ?? '').toUpperCase() }).catch(() => {})
           if (['navigate', 'back', 'forward'].includes(action)) await this.overlay.emit({ type: 'clear' }).catch(() => {})
@@ -763,11 +747,14 @@ export class BrowserCdpSession {
   prepareLegacy(args: Record<string, unknown>): { preview: string; execute: (signal?: AbortSignal) => Promise<BrowserCdpResult> } {
     if (typeof args.purpose !== 'string' || !args.purpose.trim()) throw new Error('Describe the purpose of the browser operation')
     const action = String(args.action)
-    if (!['navigate', 'snapshot', 'click', 'fill', 'press', 'scroll', 'back', 'close'].includes(action)) throw new Error('Unsupported browser action')
+    if (!['navigate', 'snapshot', 'click', 'double_click', 'hover', 'fill', 'press', 'scroll', 'back', 'close'].includes(action)) throw new Error('Unsupported browser action')
     if (action === 'fill' && (typeof args.text !== 'string' || args.text.length > 8000)) throw new Error('Text must contain at most 8000 characters')
-    if (action === 'press' && !['Enter', 'Tab', 'Escape'].includes(String(args.key))) throw new Error('Unsupported browser key')
+    let key: string | undefined
+    if (action === 'press') {
+      try { key = browserCdpKey(args.key) } catch { throw new Error('Unsupported browser key') }
+    }
     if (action === 'scroll' && !['up', 'down'].includes(String(args.direction))) throw new Error('Choose scroll direction up/down')
-    if (['click', 'fill', 'press'].includes(action) && typeof args.ref !== 'string') throw new Error('Use a control reference from the latest snapshot')
+    if (['click', 'double_click', 'hover', 'fill', 'press'].includes(action) && typeof args.ref !== 'string') throw new Error('Use a control reference from the latest snapshot')
     const url = action === 'navigate' ? browserUrl(args.url) : undefined
     const task = args.purpose
     const reviewed = action === 'snapshot' ? { action, purpose: task } : { ...args, ...(url ? { url } : {}) }
@@ -819,13 +806,13 @@ export class BrowserCdpSession {
               await this.overlay.emit({ type: 'move', x: rect.x, y: rect.y, rect, ref }).catch(() => {})
               await delay(200)
             }
-            if (action === 'click') await this.click(tabRef, observation, args, signal)
+            if (action === 'click' || action === 'double_click' || action === 'hover') await this.pointerAction(tabRef, observation, args, action, signal)
             else if (action === 'fill') await this.fill(tabRef, observation, ref, String(args.text), signal)
-            else if (action === 'press') await this.press(tabRef, observation, browserCdpKey(args.key), signal)
+            else if (action === 'press') await this.press(tabRef, observation, key!, signal)
             else if (action === 'scroll') await this.scroll(tabRef, observation, String(args.direction), signal)
-            if (action === 'click' && rect) await this.overlay.emit({ type: 'click', x: rect.x, y: rect.y, rect, ref }).catch(() => {})
+            if ((action === 'click' || action === 'double_click') && rect) await this.overlay.emit({ type: 'click', x: rect.x, y: rect.y, rect, ref }).catch(() => {})
             if (action === 'fill' && rect) await this.overlay.emit({ type: 'input', rect, ref, text: browserActionLabel('fill', language), count: [...String(args.text)].length }).catch(() => {})
-            if (action === 'press') await this.overlay.emit({ type: 'key', text: browserActionLabel('press', language) + ' · ' + String(args.key).toUpperCase() }).catch(() => {})
+            if (action === 'press') await this.overlay.emit({ type: 'key', text: browserActionLabel('press', language) + ' · ' + key }).catch(() => {})
           }
           const after = await this.snapshot(tabRef, signal)
           await settle('waiting')
@@ -866,11 +853,11 @@ export class BrowserCdpSession {
     if (action === 'back' || action === 'forward') {
       return { preview: JSON.stringify(review, null, 2), execute: signal => this.history(tabRef, observation, action, signal) }
     }
-    if (action === 'click') {
+    if (action === 'click' || action === 'double_click' || action === 'hover') {
       if (typeof args.ref === 'string') review.ref = args.ref
       else if (this.vision && typeof args.x === 'number' && typeof args.y === 'number') review.position = { x: args.x, y: args.y }
       else throw new Error('Use a control ref from the latest snapshot or integer x/y from the latest screenshot')
-      return { preview: JSON.stringify(review, null, 2), execute: signal => this.click(tabRef, observation, args, signal) }
+      return { preview: JSON.stringify(review, null, 2), execute: signal => this.pointerAction(tabRef, observation, args, action, signal) }
     }
     if (action === 'fill') {
       if (typeof args.text !== 'string' || args.text.length > 2000) throw new Error('Provide up to 2000 characters of text')
@@ -1079,26 +1066,33 @@ export class BrowserCdpSession {
     return { output: 'History navigation sent. Take a fresh snapshot to inspect the page.' }
   }
 
-  private async click(tabRef: string, observation: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<BrowserCdpResult> {
+  private async pointerAction(tabRef: string, observation: string, args: Record<string, unknown>, action: 'click' | 'double_click' | 'hover', signal?: AbortSignal): Promise<BrowserCdpResult> {
     const latest = this.requireFresh(tabRef, observation)
     const { client } = await this.tabWs(tabRef, signal)
     try {
+      let x: number
+      let y: number
       if (typeof args.ref === 'string') {
         const point = await this.evaluateDomAction(client, { action: 'clickPoint', ref: args.ref, token: latest.token ?? '' }) as { x: number; y: number }
-        // Chromium only treats Input.dispatchMouseEvent as a user gesture. A
-        // DOM element.click() is silently blocked when the control opens a
-        // target="_blank" / window.open tab (e.g. a form submit or payment).
-        await client.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1 })
-        await client.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', clickCount: 1 })
+        x = point.x
+        y = point.y
       } else {
         const image = latest.image
         if (!image || !this.vision || typeof args.x !== 'number' || typeof args.y !== 'number' || !Number.isInteger(args.x) || !Number.isInteger(args.y) || args.x < 0 || args.y < 0 || args.x >= image.width || args.y >= image.height) {
           throw new Error('Use a control ref or integer x/y inside the latest screenshot')
         }
-        const x = args.x * image.viewportWidth / image.width
-        const y = args.y * image.viewportHeight / image.height
-        await client.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
-        await client.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 })
+        x = args.x * image.viewportWidth / image.width
+        y = args.y * image.viewportHeight / image.height
+      }
+      // Chromium only treats Input.dispatchMouseEvent as a user gesture. A
+      // DOM element.click() is silently blocked when the control opens a
+      // target="_blank" / window.open tab (e.g. a form submit or payment).
+      if (action === 'hover') {
+        await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none', buttons: 0 })
+      } else {
+        const clickCount = action === 'double_click' ? 2 : 1
+        await client.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount })
+        await client.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount })
       }
     } finally {
       client.close()
@@ -1123,9 +1117,14 @@ export class BrowserCdpSession {
     this.requireFresh(tabRef, observation)
     const { client } = await this.tabWs(tabRef, signal)
     try {
-      const mapping = KEY_CODES[key]
+      const mapping = browserCdpKeyEvent(key)
       for (const type of ['keyDown', 'keyUp'] as const) {
-        await client.send('Input.dispatchKeyEvent', { type, key: mapping.key, code: mapping.code, windowsVirtualKeyCode: mapping.vk, nativeVirtualKeyCode: mapping.vk })
+        await client.send('Input.dispatchKeyEvent', {
+          type, key: mapping.key, code: mapping.code,
+          windowsVirtualKeyCode: mapping.windowsVirtualKeyCode,
+          nativeVirtualKeyCode: mapping.nativeVirtualKeyCode,
+          modifiers: mapping.modifiers
+        })
       }
     } finally {
       client.close()

@@ -734,6 +734,8 @@
         "screenshot": "Viewing the page",
         "navigate": "Opening a page",
         "click": "Clicking",
+        "double_click": "Double-clicking",
+        "hover": "Hovering",
         "fill": "Typing",
         "press": "Pressing a key",
         "scroll": "Scrolling",
