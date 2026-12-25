@@ -54,6 +54,17 @@ test('browser control exposes hover, double_click and manual handoff guidance', 
   assert.match(agent, /do not call ask_user, do not repeat snapshot checks/)
 })
 
+test('non-vision models are told not to attempt screenshots or coordinate clicks', () => {
+  const definition = browserCdpDefinition(false)
+  const props = definition.function.parameters.properties as Record<string, { enum?: string[] }>
+  assert.equal(props.action.enum?.includes('screenshot'), false)
+  assert.equal('x' in props, false)
+  assert.equal('y' in props, false)
+  assert.match(definition.function.description, /Screenshots and x\/y coordinate input are unavailable/)
+  assert.match(definition.function.description, /control ref from its snapshot/)
+  assert.doesNotMatch(definition.function.description, /or integer x\/y image pixels after a screenshot/)
+})
+
 test('upload accepts only a regular file strictly inside the workspace', () => {
   const root = mkdtempSync(join(tmpdir(), 'gllm-browser-upload-'))
   const escape = join(tmpdir(), `gllm-browser-escape-${Date.now()}.txt`)
