@@ -2,9 +2,9 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-Current code version: [V2.0.41](docs/releases/v2.0.41.md)
+Current code version: [V2.0.42](docs/releases/v2.0.42.md)
 
-Current public Microsoft Store version: [V2.0.39](https://apps.microsoft.com/detail/9MVD547V4ZN9), released on 2026-12-21. Latest GitHub stable release: [V2.0.41](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.41), released on 2026-12-21. The V2.0.41 Store package is in certification and will publish automatically once approved.
+Current public Microsoft Store version: [V2.0.39](https://apps.microsoft.com/detail/9MVD547V4ZN9), released on 2026-12-21. Latest GitHub stable release: [V2.0.42](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.42). The V2.0.42 Store package will be submitted for certification separately; the public Store version follows the Microsoft Store listing.
 
 > Starting with V1.1.0, the source is licensed under BUSL-1.1 for free personal and internal business use; each version's conversion date is defined by the `LICENSE` included with that release. V1.0.10 and earlier remain under the AGPL-3.0-only license included in their release tags.
 
@@ -23,6 +23,13 @@ Local file tools can generate, modify, and compress files in a conversation. Lig
 | Dark theme | Light theme |
 | --- | --- |
 | ![PDF compression task in the dark theme](./docs/images/gllm-dark-file-tools.png) | ![PDF compression task in the light theme](./docs/images/gllm-light-file-tools.png) |
+
+## V2.0.42 Browser Takeover and First-Run Experience
+
+- Fixed an overlay `connecting` resync recursion, and Chrome crash-restore flags are now cleared before launching the dedicated or user-managed browser so the "Restore pages?" bubble no longer appears.
+- The composer's takeover indicator is now one compact row ("Zhiyan is taking over pages" / "知言正在接管页面") showing the active page, status and page count, with the full list on demand. Chinese and English copy are aligned, and the duplicate "working in workspace" banner beside the activity log is removed.
+- Non-vision models are told explicitly to use snapshot control refs rather than screenshot coordinates, reducing wasted turns; browser chords, hover, double-click and Windows pointer actions were strengthened.
+- First run offers both sign-in and "Continue without signing in". Connecting an official G-LLM account unlocks the gold theme, and the post-login offer is gated on actual entitlement.
 
 ## V2.0.41 Web Search and Status Improvements
 

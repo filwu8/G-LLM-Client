@@ -2,9 +2,9 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-当前代码版本：[V2.0.41](docs/releases/v2.0.41.md)
+当前代码版本：[V2.0.42](docs/releases/v2.0.42.md)
 
-Microsoft Store 当前公开版：[V2.0.39](https://apps.microsoft.com/detail/9MVD547V4ZN9)，发布于 2026-12-21。最近 GitHub 稳定发布：[V2.0.41](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.41)，发布于 2026-12-21。V2.0.41 商店版已提交认证，认证通过后自动上架。
+Microsoft Store 当前公开版：[V2.0.39](https://apps.microsoft.com/detail/9MVD547V4ZN9)，发布于 2026-12-21。最近 GitHub 稳定发布：[V2.0.42](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.42)。V2.0.42 商店版将随后提交认证，公开商店版本以 Microsoft Store 页面为准。
 
 > V1.1.0 起采用 BUSL-1.1，允许个人和企业免费内部使用；各版本的转换日期以对应发布版本中附带的 `LICENSE` 为准。V1.0.10 及以前版本继续适用其发布标签中的 AGPL-3.0-only。
 
@@ -23,6 +23,13 @@ Microsoft Store 当前公开版：[V2.0.39](https://apps.microsoft.com/detail/9M
 | 暗色主题 | 亮色主题 |
 | --- | --- |
 | ![暗色主题中的 PDF 压缩任务](./docs/images/gllm-dark-file-tools.png) | ![亮色主题中的 PDF 压缩任务](./docs/images/gllm-light-file-tools.png) |
+
+## V2.0.42 浏览器接管与首启体验改进
+
+- 修复浏览器覆盖层在连接阶段重复同步导致的递归，托管浏览器启动前清理崩溃恢复标记，不再弹出「恢复页面」提示。
+- 输入框上方的接管提示压缩为「知言正在接管页面」单行：显示当前活动页、状态与页面数，完整清单按需展开；中英文案同步统一，并移除与消息区重复的「正在操作工作区」状态条。
+- 无视觉能力的模型不再尝试截图坐标点击，改用 snapshot 控件引用，减少无效轮次；浏览器组合键、悬停、双击与 Windows 指针操作一并加强。
+- 首次启动提示登录并提供「不登录使用」；已连接官方 G-LLM 账号解锁金色主题，登录后按实际资格询问是否切换。
 
 ## V2.0.41 联网搜索与状态显示改进
 
