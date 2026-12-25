@@ -4,7 +4,7 @@
  * Change Date: 2030-08-01
  */
 
-import { Check, Hand, ShieldAlert, ShieldCheck, TriangleAlert } from 'lucide-react'
+import { Check, Hand, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { type CSSProperties, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
@@ -41,12 +41,15 @@ const options: Array<{
   }
 ]
 
+/**
+ * `acknowledged` and `onAcknowledge` are kept in the prop contract for
+ * backwards compatibility with existing call sites; selecting a mode is now a
+ * single explicit action with no second risk checkbox.
+ */
 export function AgentPermissionPicker({
   mode,
-  acknowledged,
   disabled = false,
-  onChange,
-  onAcknowledge
+  onChange
 }: {
   mode: AgentPermissionMode
   acknowledged: boolean
@@ -56,8 +59,6 @@ export function AgentPermissionPicker({
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  const [pendingFull, setPendingFull] = useState(false)
-  const [riskAccepted, setRiskAccepted] = useState(false)
   const [menuStyle, setMenuStyle] = useState<CSSProperties>()
   const pickerRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -88,10 +89,6 @@ export function AgentPermissionPicker({
     }
   }, [open])
 
-  useEffect(() => {
-    if (!pendingFull) setRiskAccepted(false)
-  }, [pendingFull])
-
   function toggleMenu() {
     if (open) {
       setOpen(false)
@@ -114,11 +111,8 @@ export function AgentPermissionPicker({
   function choose(next: AgentPermissionMode) {
     setOpen(false)
     if (next === mode) return
-    // Full access is the only irreversible-feeling step: confirm it once.
-    if (next === 'full' && !acknowledged) {
-      setPendingFull(true)
-      return
-    }
+    // No second confirmation: the picker is already an explicit user choice,
+    // and the configured deny rules plus the rejection ledger stay intact.
     onChange(next)
   }
 
@@ -137,82 +131,31 @@ export function AgentPermissionPicker({
         <SelectedIcon size={16} />
       </button>
       {createPortal(
-        <>
-          {open && !disabled && (
-            <div className="agent-permission-menu" ref={menuRef} role="menu" style={menuStyle}>
-              {options.map((option) => {
-                const Icon = option.icon
-                return (
-                  <button
-                    key={option.mode}
-                    aria-checked={mode === option.mode}
-                    className={`agent-permission-option mode-${option.mode}${mode === option.mode ? ' selected' : ''}`}
-                    role="menuitemradio"
-                    type="button"
-                    onClick={() => choose(option.mode)}
-                  >
-                    <span className="agent-permission-option-icon"><Icon size={15} /></span>
-                    <span className="agent-permission-option-copy">
-                      <strong>{t(option.labelKey)}</strong>
-                      <small>{t(option.descriptionKey)}</small>
-                    </span>
-                    <span className="agent-permission-option-check">{mode === option.mode && <Check size={15} />}</span>
-                  </button>
-                )
-              })}
-              <p className="agent-permission-hint">{t('agentPermission.hint')}</p>
-            </div>
-          )}
-          {pendingFull && (
-            <div
-              className="assistant-modal-backdrop workspace-approval-backdrop"
-              role="presentation"
-              onMouseDown={(event) => {
-                if (event.target === event.currentTarget) setPendingFull(false)
-              }}
-            >
-              <section aria-modal="true" className="workspace-approval-dialog agent-permission-dialog" role="alertdialog">
-                <header>
-                  <div>
-                    <span><TriangleAlert size={17} />{t('agentPermission.fullConfirmTitle')}</span>
-                    <small>{t('agentPermission.fullConfirmSubtitle')}</small>
-                  </div>
-                </header>
-                <ul className="agent-permission-risk-list">
-                  <li>{t('agentPermission.fullRiskWrite')}</li>
-                  <li>{t('agentPermission.fullRiskCommand')}</li>
-                  <li>{t('agentPermission.fullRiskChain')}</li>
-                </ul>
-                <p>{t('agentPermission.fullConfirmBoundary')}</p>
-                <label className="workspace-risk-ack">
-                  <input
-                    checked={riskAccepted}
-                    type="checkbox"
-                    onChange={(event) => setRiskAccepted(event.target.checked)}
-                  />
-                  <span>{t('agentPermission.fullConfirmAcknowledge')}</span>
-                </label>
-                <footer>
-                  <button className="secondary-action" onClick={() => setPendingFull(false)} type="button">
-                    {t('common.cancel')}
-                  </button>
-                  <button
-                    className="primary-action"
-                    disabled={!riskAccepted}
-                    onClick={() => {
-                      onAcknowledge()
-                      setPendingFull(false)
-                      onChange('full')
-                    }}
-                    type="button"
-                  >
-                    {t('agentPermission.fullConfirmEnable')}
-                  </button>
-                </footer>
-              </section>
-            </div>
-          )}
-        </>,
+        open && !disabled ? (
+          <div className="agent-permission-menu" ref={menuRef} role="menu" style={menuStyle}>
+            {options.map((option) => {
+              const Icon = option.icon
+              return (
+                <button
+                  key={option.mode}
+                  aria-checked={mode === option.mode}
+                  className={`agent-permission-option mode-${option.mode}${mode === option.mode ? ' selected' : ''}`}
+                  role="menuitemradio"
+                  type="button"
+                  onClick={() => choose(option.mode)}
+                >
+                  <span className="agent-permission-option-icon"><Icon size={15} /></span>
+                  <span className="agent-permission-option-copy">
+                    <strong>{t(option.labelKey)}</strong>
+                    <small>{t(option.descriptionKey)}</small>
+                  </span>
+                  <span className="agent-permission-option-check">{mode === option.mode && <Check size={15} />}</span>
+                </button>
+              )
+            })}
+            <p className="agent-permission-hint">{t('agentPermission.hint')}</p>
+          </div>
+        ) : null,
         document.body
       )}
     </div>

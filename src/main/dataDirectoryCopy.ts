@@ -6,7 +6,7 @@ import { basename, join } from 'node:path'
 // Chromium's process locks can be dangling symlinks (especially on macOS).
 // They belong to the running browser, never to a portable data directory.
 export function isTransientDataEntry(path: string): boolean {
-  return /^(?:Singleton.*|DevToolsActivePort|lockfile|\.org\.chromium\..*)$/i.test(basename(path))
+  return /^(?:Singleton.*|DevToolsActivePort|gllm-agent-debug-port\.json|lockfile|\.org\.chromium\..*)$/i.test(basename(path))
 }
 
 function digestFile(path: string): string {

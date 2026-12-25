@@ -4,6 +4,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { browserUrl } from './desktopToolPolicy'
 import { browserActionScript } from './agentBrowserScript'
 import { getAppIconPath } from './appIcon'
+import { setBrowserAgentPhase, waitForAiControl } from './browserAgentControl.ts'
+import type { BrowserAgentAction } from '../shared/browserAgentEvents.ts'
 
 const browsers = new Map<string, BrowserWindow>()
 interface BrowserSnapshot { url: string; title: string; text: string; controls: Array<{ ref: string; label: string; tag: string; href?: string; type?: string }> }
@@ -95,6 +97,9 @@ export async function runBrowserAction(conversationId: string, args: Record<stri
   }
   const abort = () => closeAgentBrowser(conversationId)
   let timeout: ReturnType<typeof setTimeout> | undefined
+  let failed = false
+  await waitForAiControl(conversationId, signal)
+  setBrowserAgentPhase(conversationId, 'active', { task: String(args.purpose), action: action as BrowserAgentAction })
   signal?.addEventListener('abort', abort, { once: true })
   if (signal?.aborted) { abort(); signal.throwIfAborted() }
   try {
@@ -116,9 +121,12 @@ export async function runBrowserAction(conversationId: string, args: Record<stri
       timeout = setTimeout(() => { abort(); reject(new Error('Browser operation timed out; window closed to stop pending actions')) }, 30_000)
     })])
   } catch (error) {
+    failed = true
+    setBrowserAgentPhase(conversationId, 'error', { task: String(args.purpose), action: action as BrowserAgentAction, detail: error instanceof Error ? error.message : String(error) })
     signal?.throwIfAborted()
     throw error
   } finally {
+    if (!failed) setBrowserAgentPhase(conversationId, 'waiting', { task: String(args.purpose), action: action as BrowserAgentAction })
     if (timeout) clearTimeout(timeout)
     signal?.removeEventListener('abort', abort)
   }

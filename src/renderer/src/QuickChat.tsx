@@ -85,7 +85,11 @@ import { AgentPermissionPicker } from './AgentPermissionPicker'
 import { WorkspaceInteractionDialog } from './WorkspaceInteractionDialog'
 import { GllmAccountPanel, isManagedGllmProvider } from './GllmAccountPanel'
 import { DesktopAccessSetupDialog, type WorkspaceAgentSettings } from './WorkspaceAgentSettings'
+import { DEFAULT_APPROVAL_MODE } from '@shared/autonomyPolicy'
 import { goalTaskForWorkspaceRetry, hasUnfinishedWorkspaceTask, relocateWorkspaceLocation, shouldRegenerateWithWorkspace, usesWorkspaceAgent } from '@shared/workspaceRouting'
+import { activateConversationTask, conversationTasks, decideEscalation, deactivateConversationTask, escalateConversationTask } from '@shared/conversationTasks'
+import { AgentTaskBar } from './AgentTaskBar'
+import { AgentBrowserPagesBar } from './AgentBrowserPagesBar'
 import { dequeueMessage, enqueueMessage, type MessageQueues } from '@shared/messageQueue'
 import { mergeLinkedFolders, resolveWorkspaceFolder, unlinkFolder, withAssistantWorkspaceDefaults, withNewWorkspaceCapabilities, workspaceGrantSubject } from '@shared/workspaceDefaults'
 import { canEditTranscriptMessage, interactionAnswerMessage, isInteractionAnswerMessageId, messagesForRegeneration } from '@shared/interactionTranscript'
@@ -495,7 +499,7 @@ export default function QuickChat() {
   )
   const currentWorkspace = explicitWorkspace ?? (resolvedFolder ? withAssistantWorkspaceDefaults(withNewWorkspaceCapabilities(resolvedFolder, settings), assistant) : undefined)
   const effectivePermissionMode: AgentPermissionMode =
-    quickPermissionMode ?? currentWorkspace?.approvalMode ?? settings?.agentPermissionMode ?? 'ask'
+    quickPermissionMode ?? currentWorkspace?.approvalMode ?? settings?.agentPermissionMode ?? DEFAULT_APPROVAL_MODE
   const webSearchMode: WebSearchMode = settings?.webSearchMode ?? 'off'
   const quickDraftStorageKey = composerTarget
     ? getComposerDraftStorageKey(getComposerSessionKey(
@@ -1740,18 +1744,23 @@ export default function QuickChat() {
       reasoningEffort: selectedReasoningEffort,
       updatedAt: now
     }
+    const nextWithTask = escalateConversationTask(nextConversation, workspace, goal, {
+      goalTaskId: goalTask.id,
+      originMessageId: goalMessage.id,
+      now
+    })
     setGoalModeArmed(false)
     setDraft('')
     setDraftWorkspace(undefined)
     setStatus('')
     beginQuickResponse(now)
-    streamingConversationIdRef.current = nextConversation.id
-    setConversation(nextConversation)
-    setConversations((current) => [nextConversation, ...current.filter((item) => item.id !== nextConversation.id)])
-    conversationRef.current = nextConversation
-    void window.gllm.saveConversation(nextConversation)
+    streamingConversationIdRef.current = nextWithTask.id
+    setConversation(nextWithTask)
+    setConversations((current) => [nextWithTask, ...current.filter((item) => item.id !== nextWithTask.id)])
+    conversationRef.current = nextWithTask
+    void window.gllm.saveConversation(nextWithTask)
     if (assumptions.length > 0) setStatus(t('goalMode.launchedWithAssumptions', { count: assumptions.length }))
-    await executeQuickWorkspaceConversation(nextConversation, workspace)
+    await executeQuickWorkspaceConversation(nextWithTask, workspace)
   }
 
   async function runQuickGoalFlow(
@@ -1930,20 +1939,25 @@ export default function QuickChat() {
       t('quickChat.conversationTitle', { text: messageText.slice(0, 18) }),
       activeProjectId || undefined
     )
+    const queuedAttachments = queued?.attachments ?? pendingAttachments
+    const decision = decideEscalation(baseConversation, text, {
+      goalModeArmed,
+      hasAttachments: queuedAttachments.length > 0
+    })
     let requestWorkspace = currentWorkspace
-    if (!requestWorkspace) {
+    if (!requestWorkspace && (decision.allocateWorkspace || queuedAttachments.length > 0)) {
       preparingWorkspaceRef.current = true
       try { requestWorkspace = await window.gllm.ensureConversationWorkspace(baseConversation.id, baseConversation.projectId) }
       catch (error) { setStatus(error instanceof Error ? error.message : String(error)); return }
       finally { preparingWorkspaceRef.current = false }
     }
-    let imported = queued?.attachments ?? pendingAttachments
+    let imported = queuedAttachments
     preparingWorkspaceRef.current = true
-    try { if (imported.length) imported = await window.gllm.importWorkspaceAttachments(requestWorkspace.rootPath, imported) }
+    try { if (requestWorkspace && imported.length) imported = await window.gllm.importWorkspaceAttachments(requestWorkspace.rootPath, imported) }
     catch (error) { setStatus(error instanceof Error ? error.message : String(error)); return }
     finally { preparingWorkspaceRef.current = false }
     const userMessage = createMessage('user', messageText, imported, activeQuoteRefs)
-    const nextConversation: Conversation = {
+    let nextConversation: Conversation = {
       ...baseConversation,
       workspace: requestWorkspace,
       title: baseConversation.messages.length === 0
@@ -1954,20 +1968,35 @@ export default function QuickChat() {
       modelId: selectedProvider.defaultModel,
       reasoningEffort: selectedReasoningEffort,
       webSearchMode,
+      pendingEscalation: decision.askToEscalate
+        ? { title: decision.title, messageId: userMessage.id, createdAt: Date.now() }
+        : undefined,
       updatedAt: Date.now()
+    }
+    const isLegacyWorkspace = Boolean(!baseConversation.tasks?.length && !baseConversation.activeTaskId && requestWorkspace)
+    if (requestWorkspace && !baseConversation.activeTaskId && !isLegacyWorkspace && !goalModeArmed && decision.allocateWorkspace) {
+      nextConversation = escalateConversationTask(nextConversation, requestWorkspace, decision.title, {
+        originMessageId: userMessage.id
+      })
+    } else if (isLegacyWorkspace) {
+      nextConversation = { ...nextConversation, activeTaskId: 'legacy-workspace' }
+    } else if (!requestWorkspace) {
+      nextConversation = { ...nextConversation, activeTaskId: undefined, escalationDismissed: undefined }
     }
 
     setDraft('')
     setPendingQuoteRefs([])
     setPendingAttachments([])
     setStatus('')
-    beginQuickResponse(userMessage.createdAt)
+    if (!decision.askToEscalate) beginQuickResponse(userMessage.createdAt)
     streamingConversationIdRef.current = nextConversation.id
     setConversation(nextConversation)
     setConversations((current) => [nextConversation, ...current.filter((item) => item.id !== nextConversation.id)])
     conversationRef.current = nextConversation
     void window.gllm.saveConversation(nextConversation)
+    if (decision.askToEscalate) return
     if (goalModeArmed || nextConversation.goalDraft?.status === 'clarifying') {
+      if (!requestWorkspace) return
       if (!conversation) setDraftWorkspace(undefined)
       await runQuickGoalFlow(nextConversation, requestWorkspace, messageText)
       return
@@ -1988,6 +2017,66 @@ export default function QuickChat() {
       reasoningEffort: nextConversation.reasoningEffort,
       ...getQuickWebSearchRequestSettings(webSearchMode, nextConversation)
     })
+  }
+
+  async function resolveQuickEscalationChoice(createWorkspace: boolean) {
+    if (!conversation?.pendingEscalation || !settings || isStreaming) return
+    const pending = conversation.pendingEscalation
+    let next: Conversation = {
+      ...conversation,
+      pendingEscalation: undefined,
+      escalationDismissed: createWorkspace ? undefined : true,
+      updatedAt: Date.now()
+    }
+    if (createWorkspace) {
+      preparingWorkspaceRef.current = true
+      let workspace: ConversationWorkspace
+      try { workspace = await window.gllm.ensureConversationWorkspace(next.id, next.projectId) }
+      catch (error) { setStatus(error instanceof Error ? error.message : String(error)); return }
+      finally { preparingWorkspaceRef.current = false }
+      next = escalateConversationTask(next, workspace, pending.title, { originMessageId: pending.messageId })
+    }
+    beginQuickResponse(Date.now())
+    streamingConversationIdRef.current = next.id
+    setConversation(next)
+    conversationRef.current = next
+    setConversations((current) => [next, ...current.filter((item) => item.id !== next.id)])
+    void window.gllm.saveConversation(next)
+    if (createWorkspace && next.workspace) {
+      void executeQuickWorkspaceConversation(next, next.workspace)
+      return
+    }
+    window.gllm.streamChat({
+      conversationId: next.id,
+      assistant,
+      assistantMemories,
+      assistantSkills,
+      provider: selectedProvider,
+      messages: next.messages,
+      settings,
+      reasoningEffort: next.reasoningEffort,
+      ...getQuickWebSearchRequestSettings(webSearchMode, next)
+    })
+  }
+
+  function handleQuickActivateTask(taskId: string) {
+    if (!conversation || isStreaming) return
+    const next = activateConversationTask(conversation, taskId)
+    setDraftWorkspace(undefined)
+    setConversation(next)
+    conversationRef.current = next
+    setConversations((current) => [next, ...current.filter((item) => item.id !== next.id)])
+    void window.gllm.saveConversation(next)
+  }
+
+  function handleQuickBackToChat() {
+    if (!conversation || isStreaming) return
+    const next = deactivateConversationTask(conversation)
+    setDraftWorkspace(undefined)
+    setConversation(next)
+    conversationRef.current = next
+    setConversations((current) => [next, ...current.filter((item) => item.id !== next.id)])
+    void window.gllm.saveConversation(next)
   }
 
   async function installQuickConversationSkill(content: string) {
@@ -2692,6 +2781,24 @@ export default function QuickChat() {
             onCustom={focusQuickComposerInput}
           />
         )}
+        {conversation?.pendingEscalation && !isStreaming && (
+          <section className="goal-choice-card escalation-prompt" aria-live="polite">
+            <p className="goal-choice-question">{t('taskEscalation.askTitle', { title: conversation.pendingEscalation.title })}</p>
+            <p className="escalation-description">{t('taskEscalation.askDescription')}</p>
+            <div className="goal-choice-options">
+              <button type="button" className="goal-choice-option" onClick={() => void resolveQuickEscalationChoice(true)}>{t('taskEscalation.createAndContinue')}</button>
+              <button type="button" className="goal-choice-option" onClick={() => void resolveQuickEscalationChoice(false)}>{t('taskEscalation.keepChatting')}</button>
+            </div>
+          </section>
+        )}
+        <AgentTaskBar
+          tasks={conversationTasks(conversation)}
+          activeTaskId={conversation?.activeTaskId}
+          disabled={isStreaming}
+          onActivate={handleQuickActivateTask}
+          onBackToChat={handleQuickBackToChat}
+        />
+        <AgentBrowserPagesBar conversationId={conversation?.id} />
         {conversation?.goalTask && (
           <GoalTaskPanel
             task={conversation.goalTask}
@@ -2713,7 +2820,7 @@ export default function QuickChat() {
             onOpenFolder={folder => void window.gllm.openWorkspaceDirectory(folder).catch((error) => {
               setStatus(error instanceof Error ? error.message : t('workspace.openDirectoryFailed'))
             })}
-            onAgentSettingsChange={(settings) => changeQuickWorkspaceApproval(currentWorkspace.approvalMode ?? 'ask', settings)}
+            onAgentSettingsChange={(settings) => changeQuickWorkspaceApproval(currentWorkspace.approvalMode ?? DEFAULT_APPROVAL_MODE, settings)}
             running={isStreaming}
             onUnbind={() => void unbindQuickWorkspace()}
             onUnlinkFolder={sourcePath => void unlinkSingleQuickFolder(sourcePath)}

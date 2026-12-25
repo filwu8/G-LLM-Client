@@ -15,7 +15,7 @@ try {
   await writeFile(join(temporary, 'package.json'), '{"type":"commonjs"}')
   const sources = windows
     ? ['main/windowControl', 'main/windowControl.integration', 'main/workspaceProcess']
-    : ['main/appIcon', 'main/agentBrowser', 'main/agentBrowserScript', 'main/agentBrowser.integration']
+    : ['main/appIcon', 'main/agentBrowser', 'main/agentBrowserScript', 'main/browserAgentControl', 'main/agentBrowser.integration']
   sources.push(
     'main/desktopToolPolicy', 'main/windowControlPolicy', 'main/browserCdpPolicy',
     'main/workspaceAgentPolicy', 'main/executionPolicy', 'shared/approvalQuiet', 'shared/serialTaskQueue'

@@ -127,6 +127,9 @@ import { GoalChoiceCards } from './GoalChoiceCards'
 import { AgentActivityPanel, type OutlineEntry } from './AgentActivityPanel'
 import { shouldCollapseActivityPanelForQuestion } from './agentPanelVisibility'
 import { UsageAnalyticsPanel } from './UsageAnalytics'
+import { PreferenceSignalsPanel } from './PreferenceSignalsPanel'
+import { LocalEnginePanel } from './LocalEnginePanel'
+import type { LocalEngineSnapshot } from '../../shared/localEngine'
 import { calculateLocalUsageStats } from './localUsageStats'
 import { LocalTaskPanel } from './LocalTaskPanel'
 import {
@@ -139,6 +142,9 @@ import { ModelResponseWait, WorkspaceActivityLog, WorkspaceApprovalDialog, Works
 import { WorkspaceInteractionDialog } from './WorkspaceInteractionDialog'
 import { DesktopAccessSetupDialog, prefetchWorkspaceAgentSettings, prefetchWorkspaceExecutionCheck, type WorkspaceAgentSettings } from './WorkspaceAgentSettings'
 import { goalTaskForWorkspaceRetry, hasUnfinishedWorkspaceTask, relocateWorkspaceLocation, shouldRegenerateWithWorkspace, usesWorkspaceAgent } from '@shared/workspaceRouting'
+import { activateConversationTask, conversationTasks, decideEscalation, deactivateConversationTask, escalateConversationTask } from '@shared/conversationTasks'
+import { AgentTaskBar } from './AgentTaskBar'
+import { AgentBrowserPagesBar } from './AgentBrowserPagesBar'
 import { dequeueMessage, enqueueMessage, type MessageQueues } from '@shared/messageQueue'
 import { mergeLinkedFolders, rememberCapabilities, resolveWorkspaceFolder, unlinkFolder, withAssistantWorkspaceDefaults, withNewWorkspaceCapabilities, workspaceGrantSubject } from '@shared/workspaceDefaults'
 import { WorkspaceFilesPanel } from './WorkspaceFilesPanel'
@@ -147,6 +153,7 @@ import { getModelDisplayLabel, getModelOptions, ModelAccessTierBadge, ModelPicke
 import { WebSearchModePicker } from './WebSearchModePicker'
 import { AgentPermissionPicker } from './AgentPermissionPicker'
 import { AGENT_PERMISSION_MODES } from '@shared/types'
+import { DEFAULT_APPROVAL_MODE } from '@shared/autonomyPolicy'
 import { WebSearchActivityCard } from './WebSearchActivityCard'
 import { applyDocumentTheme } from './theme'
 import { cachedDateTimeFormat, formatMessageTimestamp, getTimeZoneOptionLabel, resolveTimeZone, TIME_ZONE_OPTIONS } from './timeZone'
@@ -212,7 +219,6 @@ import type {
   PreparedAttachment,
   Project,
   ProviderCheckResult,
-  ProviderTemplateCategory,
   ProviderTemplateId,
   ReasoningEffort,
   SkillConfig,
@@ -252,7 +258,6 @@ const bottomFollowThreshold = 96
 const maxPastedAttachmentBytes = 12 * 1024 * 1024
 const quoteReferencePrefix = 'quote_'
 const defaultSpaceId = 'project_default'
-const providerTemplateCategoryOrder: ProviderTemplateCategory[] = ['default', 'global', 'china', 'aggregator', 'local']
 
 type SessionStateUpdate<T> = T | ((current: T) => T)
 
@@ -304,7 +309,7 @@ interface ConversationContextMenu {
   conversationId: string
 }
 
-type SettingsTab = 'providers' | 'extensions' | 'personalization' | 'analytics' | 'agentRuns' | 'storage' | 'about'
+type SettingsTab = 'providers' | 'extensions' | 'personalization' | 'memory' | 'analytics' | 'agentRuns' | 'storage' | 'about'
 
 interface SpaceFormPayload {
   name: string
@@ -320,7 +325,7 @@ interface WorkspaceArtifactContextMenu {
   relativePath: string
 }
 
-const settingsTabs: SettingsTab[] = ['providers', 'extensions', 'personalization', 'analytics', 'agentRuns', 'storage', 'about']
+const settingsTabs: SettingsTab[] = ['providers', 'extensions', 'personalization', 'memory', 'analytics', 'agentRuns', 'storage', 'about']
 
 function ModalBackdrop({
   className = 'assistant-modal-backdrop',
@@ -1316,7 +1321,7 @@ export default function App() {
     setWorkspaceArtifactMenu(null)
   }), [])
 
-  function applyAppState(state: AppStateSnapshot, options: { selectFirstConversation?: boolean } = {}) {
+  function applyAppState(state: AppStateSnapshot, options: { selectFirstConversation?: boolean; restoreSession?: boolean } = {}) {
     const nextProviders = state.providers.length > 0 ? state.providers : [DEFAULT_PROVIDER]
     const restoredPlans: Record<string, AgentExecutionPlan> = {}
     const nextAssistants = state.assistants.length > 0 ? state.assistants : DEFAULT_ASSISTANTS
@@ -1354,7 +1359,10 @@ export default function App() {
       setWorkspaceChangedFilesByConversation({ ...workspaceChangedFilesRef.current })
     }
 
-    if (options.selectFirstConversation) {
+    if (options.restoreSession) {
+      setActiveAssistantId(state.activeSession.assistantId)
+      selectConversation(state.activeSession.conversationId)
+    } else if (options.selectFirstConversation) {
       selectConversation(firstConversation?.id ?? null)
       setActiveAssistantId(firstAssistant?.id ?? DEFAULT_ASSISTANTS[0].id)
     }
@@ -1418,7 +1426,7 @@ export default function App() {
     void window.gllm.getState().then((state) => {
       const nextProviders = state.providers.length > 0 ? state.providers : [DEFAULT_PROVIDER]
       const provider = getProviderById(state.settings.activeProviderId, nextProviders)
-      applyAppState(state, { selectFirstConversation: true })
+      applyAppState(state, { restoreSession: true })
       appStateLoadedRef.current = true
       const pendingRequest = pendingMainConversationOpenRequestRef.current
       if (pendingRequest) void openRequestedMainConversation(pendingRequest)
@@ -1495,8 +1503,17 @@ export default function App() {
   }, [settings?.language, t])
 
   useEffect(() => {
+    if (!appStateLoadedRef.current) return
     void window.gllm.setActiveAssistantId(activeAssistantId)
   }, [activeAssistantId])
+
+  useEffect(() => {
+    if (!appStateLoadedRef.current) return
+    void window.gllm.setActiveSession({
+      assistantId: activeAssistantId,
+      conversationId: activeConversationId
+    })
+  }, [activeAssistantId, activeConversationId])
 
   useEffect(() => {
     activeConversationIdRef.current = activeConversationId
@@ -1784,7 +1801,7 @@ export default function App() {
       activeConversation?.workspace?.approvalMode
       ?? draftWorkspace?.approvalMode
       ?? settings?.agentPermissionMode
-      ?? 'ask'
+      ?? DEFAULT_APPROVAL_MODE
     )
   }, [activeConversation?.id, activeConversation?.workspace?.approvalMode, draftWorkspace?.approvalMode, settings?.agentPermissionMode])
 
@@ -3553,17 +3570,22 @@ export default function App() {
       messages: [...conversation.messages, goalMessage],
       updatedAt: now
     })
+    const nextWithTask = escalateConversationTask(nextConversation, workspace, goal, {
+      goalTaskId: goalTask.id,
+      originMessageId: goalMessage.id,
+      now
+    })
     setGoalModeArmed(false)
     setDraft('')
     setDraftWorkspace(undefined)
-    if (!activeConversation) moveComposerSessionToConversation(nextConversation.id, true)
-    beginConversationRun(nextConversation.id)
+    if (!activeConversation) moveComposerSessionToConversation(nextWithTask.id, true)
+    beginConversationRun(nextWithTask.id)
     setMessageAutoFollow(true)
-    selectConversation(nextConversation.id)
-    setConversations((current) => [nextConversation, ...current.filter((item) => item.id !== nextConversation.id)])
-    void window.gllm.saveConversation(nextConversation)
+    selectConversation(nextWithTask.id)
+    setConversations((current) => [nextWithTask, ...current.filter((item) => item.id !== nextWithTask.id)])
+    void window.gllm.saveConversation(nextWithTask)
     if (assumptions.length > 0) showToolNotice(t('goalMode.launchedWithAssumptions', { count: assumptions.length }))
-    await executeWorkspaceConversation(nextConversation, workspace, provider)
+    await executeWorkspaceConversation(nextWithTask, workspace, provider)
   }
 
   async function runGoalFlow(
@@ -3743,8 +3765,13 @@ export default function App() {
         ? activeConversation
         : newConversationDraftRef.current?.assistantId === activeAssistant.id && newConversationDraftRef.current.projectId === activeProjectId
           ? newConversationDraftRef.current : createConversation(activeAssistant, assistantDefaultProvider, activeProjectId)
+    const queuedAttachments = queued?.attachments ?? pendingAttachments
+    const decision = decideEscalation(baseConversation, text, {
+      goalModeArmed,
+      hasAttachments: queuedAttachments.length > 0
+    })
     let requestWorkspace = currentWorkspace
-    if (!requestWorkspace) {
+    if (!requestWorkspace && (decision.allocateWorkspace || queuedAttachments.length > 0)) {
       preparingWorkspaceRef.current = true
       try { requestWorkspace = await window.gllm.ensureConversationWorkspace(baseConversation.id, baseConversation.projectId) }
       catch (error) { showToolNotice(error instanceof Error ? error.message : String(error)); return }
@@ -3756,35 +3783,50 @@ export default function App() {
     // flips back to "request approval" and the agent downgrades on the first
     // message of a fresh conversation that had selected full access.
     requestWorkspace = withApprovalMode(requestWorkspace, agentPermissionMode) ?? requestWorkspace
-    let attachments = queued?.attachments ?? pendingAttachments
+    let attachments = queuedAttachments
     preparingWorkspaceRef.current = true
-    try { if (attachments.length) attachments = await window.gllm.importWorkspaceAttachments(requestWorkspace.rootPath, attachments) }
+    try { if (requestWorkspace && attachments.length) attachments = await window.gllm.importWorkspaceAttachments(requestWorkspace.rootPath, attachments) }
     catch (error) { showToolNotice(error instanceof Error ? error.message : String(error)); return }
     finally { preparingWorkspaceRef.current = false }
     const knowledgeRefs = contextRefs
     const userMessage = createMessage('user', messageText, attachments, knowledgeRefs)
-    const nextConversation: Conversation = withConversationTokens({
+    let nextConversation: Conversation = withConversationTokens({
       ...baseConversation,
       workspace: requestWorkspace,
       assistantId: activeAssistant.id,
       title: baseConversation.messages.length === 0 ? messageText.slice(0, 28) : baseConversation.title,
       messages: [...baseConversation.messages, userMessage],
       pendingChoice: undefined,
+      pendingEscalation: decision.askToEscalate
+        ? { title: decision.title, messageId: userMessage.id, createdAt: Date.now() }
+        : undefined,
       updatedAt: Date.now()
     })
+    const isLegacyWorkspace = Boolean(!baseConversation.tasks?.length && !baseConversation.activeTaskId && requestWorkspace)
+    if (requestWorkspace && !baseConversation.activeTaskId && !isLegacyWorkspace && !goalModeArmed && decision.allocateWorkspace) {
+      nextConversation = escalateConversationTask(nextConversation, requestWorkspace, decision.title, {
+        originMessageId: userMessage.id
+      })
+    } else if (isLegacyWorkspace) {
+      nextConversation = { ...nextConversation, activeTaskId: 'legacy-workspace' }
+    } else if (!requestWorkspace) {
+      nextConversation = { ...nextConversation, activeTaskId: undefined, escalationDismissed: undefined }
+    }
 
     if (!activeConversation) moveComposerSessionToConversation(nextConversation.id, true)
     setDraft('')
     setPendingAttachments([])
     setPendingQuoteRefs([])
     setPendingKnowledgeRefs([])
-    beginConversationRun(nextConversation.id)
+    if (!decision.askToEscalate) beginConversationRun(nextConversation.id)
     if (newConversationDraftRef.current?.id === nextConversation.id) newConversationDraftRef.current = null
     selectConversation(nextConversation.id)
     setConversations((current) => [nextConversation, ...current.filter((item) => item.id !== nextConversation.id)])
     void window.gllm.saveConversation(nextConversation)
+    if (decision.askToEscalate) return
     const goalProvider = activeConversation?.assistantId === activeAssistant.id ? conversationProvider : assistantDefaultProvider
     if (goalModeArmed || nextConversation.goalDraft?.status === 'clarifying') {
+      if (!requestWorkspace) return
       if (!activeConversation) setDraftWorkspace(undefined)
       await runGoalFlow(nextConversation, requestWorkspace, goalProvider, messageText)
       return
@@ -3807,6 +3849,63 @@ export default function App() {
       reasoningEffort: nextConversation.reasoningEffort,
       ...getWebSearchRequestSettings(webSearchMode, nextConversation)
     })
+  }
+
+  async function resolveEscalationChoice(createWorkspace: boolean) {
+    if (!activeConversation?.pendingEscalation || !settings || isStreaming) return
+    const pending = activeConversation.pendingEscalation
+    let conversation: Conversation = {
+      ...activeConversation,
+      pendingEscalation: undefined,
+      escalationDismissed: createWorkspace ? undefined : true,
+      updatedAt: Date.now()
+    }
+    if (createWorkspace) {
+      preparingWorkspaceRef.current = true
+      let workspace: ConversationWorkspace
+      try { workspace = await window.gllm.ensureConversationWorkspace(conversation.id, conversation.projectId) }
+      catch (error) { showToolNotice(error instanceof Error ? error.message : String(error)); return }
+      finally { preparingWorkspaceRef.current = false }
+      workspace = withApprovalMode(workspace, agentPermissionMode) ?? workspace
+      conversation = escalateConversationTask(conversation, workspace, pending.title, { originMessageId: pending.messageId })
+    }
+    beginConversationRun(conversation.id)
+    selectConversation(conversation.id)
+    setConversations((current) => [conversation, ...current.filter((item) => item.id !== conversation.id)])
+    void window.gllm.saveConversation(conversation)
+    if (createWorkspace && conversation.workspace) {
+      await executeWorkspaceConversation(conversation, conversation.workspace, conversationProvider)
+      return
+    }
+    streamingConversationDraftsRef.current[conversation.id] = conversation
+    window.gllm.streamChat({
+      conversationId: conversation.id,
+      assistant: activeAssistant,
+      assistantMemories: enabledAssistantMemories,
+      assistantSkills: activeAssistantSkills,
+      projectMemory: conversation.projectMemory,
+      provider: conversationProvider,
+      messages: conversation.messages,
+      settings,
+      reasoningEffort: conversation.reasoningEffort,
+      ...getWebSearchRequestSettings(webSearchMode, conversation)
+    })
+  }
+
+  function handleActivateTask(taskId: string) {
+    if (!activeConversation || isStreaming) return
+    const next = activateConversationTask(activeConversation, taskId)
+    setDraftWorkspace(undefined)
+    setConversations((current) => [next, ...current.filter((item) => item.id !== next.id)])
+    void window.gllm.saveConversation(next)
+  }
+
+  function handleBackToChat() {
+    if (!activeConversation || isStreaming) return
+    const next = deactivateConversationTask(activeConversation)
+    setDraftWorkspace(undefined)
+    setConversations((current) => [next, ...current.filter((item) => item.id !== next.id)])
+    void window.gllm.saveConversation(next)
   }
 
   async function installConversationSkill(content: string) {
@@ -4281,7 +4380,7 @@ export default function App() {
             onUnbind={() => void unbindConversationWorkspace()}
             onUnlinkFolder={sourcePath => void unlinkSingleFolder(sourcePath)}
             onAgentSettingsChange={async (settings) => {
-              await changeConversationWorkspaceApproval(currentWorkspace?.approvalMode ?? 'ask', settings, false)
+              await changeConversationWorkspaceApproval(currentWorkspace?.approvalMode ?? DEFAULT_APPROVAL_MODE, settings, false)
               if (activeAssistant) await saveAssistant({ ...activeAssistant, workspaceAgentDefaults: settings })
             }} />}
           <div className={`message-viewport${showActivityPanel ? ' has-activity-panel' : ''}`}>
@@ -4772,6 +4871,24 @@ export default function App() {
                 onCustom={focusComposerInput}
               />
             )}
+            {activeConversation?.pendingEscalation && !isStreaming && (
+              <section className="goal-choice-card escalation-prompt" aria-live="polite">
+                <p className="goal-choice-question">{t('taskEscalation.askTitle', { title: activeConversation.pendingEscalation.title })}</p>
+                <p className="escalation-description">{t('taskEscalation.askDescription')}</p>
+                <div className="goal-choice-options">
+                  <button type="button" className="goal-choice-option" onClick={() => void resolveEscalationChoice(true)}>{t('taskEscalation.createAndContinue')}</button>
+                  <button type="button" className="goal-choice-option" onClick={() => void resolveEscalationChoice(false)}>{t('taskEscalation.keepChatting')}</button>
+                </div>
+              </section>
+            )}
+            <AgentTaskBar
+              tasks={conversationTasks(activeConversation)}
+              activeTaskId={activeConversation?.activeTaskId}
+              disabled={isStreaming}
+              onActivate={handleActivateTask}
+              onBackToChat={handleBackToChat}
+            />
+            <AgentBrowserPagesBar conversationId={activeConversation?.id} />
             {isStreaming && (
               <section className="composer-run-status" aria-live="polite" role="status">
                 <ShimmeringText>
@@ -7592,10 +7709,14 @@ function ParameterToggle({
 
 function AddProviderDialog({
   onClose,
-  onCreate
+  onCreate,
+  localEngine,
+  onLocalEngineSnapshot
 }: {
   onClose: () => void
   onCreate: (provider: ApiProvider) => Promise<void>
+  localEngine: LocalEngineSnapshot | null
+  onLocalEngineSnapshot: (snapshot: LocalEngineSnapshot) => void
 }) {
   const { t } = useTranslation()
   const [selectedTemplateId, setSelectedTemplateId] = useState<ProviderTemplateId>('openai-compatible')
@@ -7610,6 +7731,11 @@ function AddProviderDialog({
   const selectedTemplate = PROVIDER_TEMPLATES.find((template) => template.id === selectedTemplateId) ?? PROVIDER_TEMPLATES[0]
   const normalizedQuery = query.trim().toLowerCase()
   const modelOptions = getModelOptions(draft)
+  const engineAction = <T extends LocalEngineSnapshot | null, A extends unknown[]>(action: (...args: A) => Promise<T>) => async (...args: A): Promise<T> => {
+    const next = await action(...args)
+    if (next) onLocalEngineSnapshot(next)
+    return next
+  }
 
   function matchesTemplate(template: (typeof PROVIDER_TEMPLATES)[number]) {
     if (!normalizedQuery) return true
@@ -7650,6 +7776,29 @@ function AddProviderDialog({
   }
 
   const hasVisibleTemplates = PROVIDER_TEMPLATES.some(matchesTemplate)
+  const visibleTemplates = PROVIDER_TEMPLATES.filter(matchesTemplate)
+  const onlineTemplates = visibleTemplates.filter((template) => template.category !== 'local')
+  const localGpuTemplates = visibleTemplates.filter((template) => template.category === 'local')
+
+  function renderTemplateButton(template: (typeof PROVIDER_TEMPLATES)[number]) {
+    return (
+      <button
+        className={template.id === selectedTemplateId ? 'active' : ''}
+        key={template.id}
+        onClick={() => selectTemplate(template.id)}
+        type="button"
+      >
+        <Plug size={16} />
+        <span>
+          <strong>
+            {t(`provider.templates.${template.id}.name`)}
+            {template.id === 'local-engine' && <span className="model-card-beta inline-beta">{t('provider.beta')}</span>}
+          </strong>
+          <small>{t(`provider.templates.${template.id}.description`)}</small>
+        </span>
+      </button>
+    )
+  }
 
   return (
     <ModalBackdrop className="provider-add-backdrop" onClose={onClose}>
@@ -7678,32 +7827,19 @@ function AddProviderDialog({
 
             <div className="provider-template-scroll">
               {!hasVisibleTemplates && <div className="provider-template-empty">{t('provider.noTemplates')}</div>}
-              {providerTemplateCategoryOrder.map((category) => {
-                const templates = PROVIDER_TEMPLATES.filter((template) => template.category === category && matchesTemplate(template))
-                if (templates.length === 0) return null
-
-                return (
-                  <div className="template-group" key={category}>
-                    <span>{t(`provider.categories.${category}`)}</span>
-                    <div className="provider-template-list">
-                      {templates.map((template) => (
-                        <button
-                          className={template.id === selectedTemplateId ? 'active' : ''}
-                          key={template.id}
-                          onClick={() => selectTemplate(template.id)}
-                          type="button"
-                        >
-                          <Plug size={16} />
-                          <span>
-                            <strong>{t(`provider.templates.${template.id}.name`)}</strong>
-                            <small>{t(`provider.templates.${template.id}.description`)}</small>
-                          </span>
-                        </button>
-                      ))}
-                    </div>
+              {onlineTemplates.length > 0 && (
+                <div className="provider-template-list">
+                  {onlineTemplates.map(renderTemplateButton)}
+                </div>
+              )}
+              {localGpuTemplates.length > 0 && (
+                <div className="template-group">
+                  <span>{t('provider.localGpuGroup')}</span>
+                  <div className="provider-template-list">
+                    {localGpuTemplates.map(renderTemplateButton)}
                   </div>
-                )
-              })}
+                </div>
+              )}
             </div>
           </aside>
 
@@ -7711,10 +7847,30 @@ function AddProviderDialog({
             <div className="provider-add-summary">
               <Plug size={18} />
               <span>
-                <strong>{t(`provider.templates.${selectedTemplate.id}.name`)}</strong>
+                <strong>
+                  {t(`provider.templates.${selectedTemplate.id}.name`)}
+                  {selectedTemplate.id === 'local-engine' && <span className="model-card-beta inline-beta">{t('provider.beta')}</span>}
+                </strong>
                 <small>{t(`provider.templates.${selectedTemplate.id}.description`)}</small>
               </span>
             </div>
+
+            {selectedTemplate.id === 'local-engine' && localEngine && (
+              <LocalEnginePanel
+                snapshot={localEngine}
+                onInstallEngine={engineAction(window.gllm.installLocalEngine)}
+                onRefresh={engineAction(window.gllm.refreshLocalEngine)}
+                onDownload={(id) => engineAction(() => window.gllm.downloadLocalModel(id))()}
+                onCancel={(id) => window.gllm.cancelLocalDownload(id)}
+                onDelete={(id) => engineAction(() => window.gllm.deleteLocalModel(id))()}
+                onActive={(id) => engineAction(() => window.gllm.setLocalEngineActiveModel(id))()}
+                onResident={(enabled) => engineAction(() => window.gllm.setLocalEngineResident(enabled))()}
+                onPickDirectory={engineAction(window.gllm.pickLocalModelsDirectory)}
+                onOpenDirectory={window.gllm.openLocalModelsDirectory}
+                onAddCustom={engineAction(window.gllm.addCustomLocalModel)}
+                onPickCustom={engineAction(window.gllm.pickCustomLocalModel)}
+              />
+            )}
 
             <label>
               <span>{t('provider.name')}</span>
@@ -7868,6 +8024,22 @@ function SettingsPanel({
   const [agentRunsPage, setAgentRunsPage] = useState(0)
   const [agentRunsPageSize, setAgentRunsPageSize] = useState(18)
   const agentRunsPanelRef = useRef<HTMLElement | null>(null)
+  const [localEngine, setLocalEngine] = useState<LocalEngineSnapshot | null>(null)
+  useEffect(() => {
+    let alive = true
+    void window.gllm.getLocalEngine().then((snapshot) => {
+      if (alive) setLocalEngine(snapshot)
+    }).catch(() => {})
+    const unsubscribe = window.gllm.onLocalEngineProgress((snapshot) => {
+      if (alive) setLocalEngine(snapshot)
+    })
+    return () => { alive = false; unsubscribe() }
+  }, [])
+  const engineAction = <T extends LocalEngineSnapshot | null, A extends unknown[]>(action: (...args: A) => Promise<T>) => async (...args: A): Promise<T> => {
+    const next = await action(...args)
+    if (next) setLocalEngine(next)
+    return next
+  }
   const agentRunPage = agentRuns
     ? paginateAgentRuns(agentRuns.runs, agentRunsPage, agentRunsPageSize)
     : null
@@ -8333,7 +8505,11 @@ function SettingsPanel({
                     >
                       <Plug size={17} />
                       <span>
-                        <strong>{displayProvider.name}{isActiveProvider && !providerSaved ? ` (${t('provider.unsaved')})` : ''}</strong>
+                        <strong>
+                          {displayProvider.name}
+                          {displayProvider.templateId === 'local-engine' && <span className="model-card-beta inline-beta">{t('provider.beta')}</span>}
+                          {isActiveProvider && !providerSaved ? ` (${t('provider.unsaved')})` : ''}
+                        </strong>
                         <small>{displayProvider.apiBaseUrl}</small>
                       </span>
                     </button>
@@ -8343,6 +8519,22 @@ function SettingsPanel({
             </div>
 
             <div className="provider-form">
+              {providerDraft.templateId === 'local-engine' && localEngine && (
+                <LocalEnginePanel
+                  snapshot={localEngine}
+                  onInstallEngine={engineAction(window.gllm.installLocalEngine)}
+                  onRefresh={engineAction(window.gllm.refreshLocalEngine)}
+                  onDownload={(id) => engineAction(() => window.gllm.downloadLocalModel(id))()}
+                  onCancel={(id) => window.gllm.cancelLocalDownload(id)}
+                  onDelete={(id) => engineAction(() => window.gllm.deleteLocalModel(id))()}
+                  onActive={(id) => engineAction(() => window.gllm.setLocalEngineActiveModel(id))()}
+                  onResident={(enabled) => engineAction(() => window.gllm.setLocalEngineResident(enabled))()}
+                  onPickDirectory={engineAction(window.gllm.pickLocalModelsDirectory)}
+                  onOpenDirectory={window.gllm.openLocalModelsDirectory}
+                  onAddCustom={engineAction(window.gllm.addCustomLocalModel)}
+                  onPickCustom={engineAction(window.gllm.pickCustomLocalModel)}
+                />
+              )}
               <GllmAccountPanel provider={providerDraft} />
               <div className="form-row two provider-default-model-row">
                 <label>
@@ -8943,6 +9135,19 @@ function SettingsPanel({
           </div>
         )}
 
+        {activeSettingsTab === 'memory' && (
+          <PreferenceSignalsPanel
+            settings={settingsDraft}
+            conversations={conversations}
+            assistants={assistants}
+            onSaveSettings={async (next) => {
+              const saved = await onSaveSettings(next)
+              setSettingsDraft(saved)
+              return saved
+            }}
+          />
+        )}
+
         {activeSettingsTab === 'analytics' && (
           <UsageAnalyticsPanel
             assistantCount={assistants.filter((assistant) => !assistant.hidden).length}
@@ -9150,6 +9355,8 @@ function SettingsPanel({
           <AddProviderDialog
             onClose={() => setAddProviderOpen(false)}
             onCreate={(provider) => createProvider(provider)}
+            localEngine={localEngine}
+            onLocalEngineSnapshot={setLocalEngine}
           />
         </div>
       )}

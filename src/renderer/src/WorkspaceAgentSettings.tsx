@@ -2,8 +2,11 @@
 import { startTransition, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { X, Plus, Trash2 } from 'lucide-react'
+import { DEFAULT_APPROVAL_MODE } from '@shared/autonomyPolicy'
 import type { ConversationWorkspace, WorkspaceAgentSettings } from '@shared/types'
+import { DEFAULT_BROWSER_CONNECTION, type BrowserConnectionSettings } from '@shared/browserConnection'
 import { bulkWorkspaceAgentSettings } from '@shared/workspaceDefaults'
+import { BrowserConnectionSelect } from './BrowserConnectionSelect'
 export type { WorkspaceAgentSettings } from '@shared/types'
 interface VariableRow { name: string; description: string; configured: boolean; value: string; enabled: boolean }
 
@@ -96,7 +99,7 @@ export function DesktopAccessSetupDialog({ workspace, onSave, onClose }: { works
     if (workspace) return
     let active = true
     window.gllm.createAgentWorkspace().then(rootPath => {
-      if (active) setCandidate({ rootPath, kind: 'managed', displayName: t('workspace.desktopAccess'), permission: 'read-write', approvalMode: 'ask', grantedAt: Date.now(), lastVerifiedAt: Date.now() })
+      if (active) setCandidate({ rootPath, kind: 'managed', displayName: t('workspace.desktopAccess'), permission: 'read-write', approvalMode: DEFAULT_APPROVAL_MODE, grantedAt: Date.now(), lastVerifiedAt: Date.now() })
     }).catch(reason => { if (active) setError(String(reason)) })
     return () => { active = false }
   }, [workspace])
@@ -114,6 +117,17 @@ export function WorkspaceAgentSettingsDialog({ workspace, assistantName, onSave,
   const [browserAccess, setBrowserAccess] = useState(workspace.browserAccess === true)
   const [computerWindowAccess, setComputerWindowAccess] = useState(workspace.computerWindowAccess === true)
   const [browserWindowAccess, setBrowserWindowAccess] = useState(workspace.browserWindowAccess === true)
+  const [browserConnection, setBrowserConnection] = useState<BrowserConnectionSettings>(DEFAULT_BROWSER_CONNECTION)
+  const [connectionStatus, setConnectionStatus] = useState<Awaited<ReturnType<typeof window.gllm.getBrowserConnectionStatus>>>()
+  async function refreshConnectionStatus() {
+    try { setConnectionStatus(await window.gllm.getBrowserConnectionStatus()) } catch { /* status is advisory */ }
+  }
+  useEffect(() => {
+    let active = true
+    void window.gllm.getSettings().then(saved => { if (active) setBrowserConnection(saved.browserConnection) }).catch(() => {})
+    void refreshConnectionStatus()
+    return () => { active = false }
+  }, [])
   const [accessibilityGranted, setAccessibilityGranted] = useState<boolean | null>(null)
   useEffect(() => {
     if (window.gllm.platform !== 'darwin') return
@@ -188,6 +202,8 @@ export function WorkspaceAgentSettingsDialog({ workspace, assistantName, onSave,
       const updates = rows.filter(row => row.value !== '').map(row => ({ name: row.name, description: row.description, value: row.value }))
       if (updates.length || removed.length) await window.gllm.saveWorkspaceVariables(workspace.rootPath, [...updates, ...[...new Set(removed)].filter(name => /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name) && !rows.some(row => row.name === name)).map(name => ({ name, description: '', remove: true }))])
       setRows(current => current.map(row => ({ ...row, value: '' })))
+      const current = await window.gllm.getSettings()
+      await window.gllm.saveSettings({ ...current, browserConnection: { mode: browserConnection.mode, port: Number(browserConnection.port) || DEFAULT_BROWSER_CONNECTION.port } })
       await onSave({ nativeExecution, computerAccess, browserAccess, computerWindowAccess, browserWindowAccess, loadAgentsMd, envNames: rows.filter(row => row.enabled).map(row => row.name), executionMode, sandboxNetwork, harness: { ...(workspace.harness ?? {}), enabled: harnessEnabled, delegateAll: harnessDelegateAll, sandboxMode: harnessSandboxMode } })
       // Saved values invalidate the prefetch: refresh it so the next open is fast
       // and shows the new state.
@@ -200,6 +216,7 @@ export function WorkspaceAgentSettingsDialog({ workspace, assistantName, onSave,
   return <div className="assistant-modal-backdrop workspace-approval-backdrop">
     <section className="workspace-approval-dialog workspace-agent-settings" role="dialog" aria-modal="true" aria-labelledby="workspace-agent-settings-title">
       <header><div><strong id="workspace-agent-settings-title">{t('workspace.agentSettings')}</strong><small>{workspace.rootPath}</small></div><button className="icon-button" aria-label={t('common.close')} onClick={onClose} disabled={saving}><X size={18} /></button></header>
+      <div className="workspace-agent-settings-body">
       <p><strong>{t('workspace.desktopAccess')}</strong> · {window.gllm.platform === 'darwin' ? 'macOS' : window.gllm.platform === 'win32' ? 'Windows' : 'Linux'}</p>
       <div className="workspace-capability-bulk">
         <button className="secondary-action" type="button" onClick={() => {
@@ -232,6 +249,22 @@ export function WorkspaceAgentSettingsDialog({ workspace, assistantName, onSave,
       {assistantName && <p className="workspace-files-hint">{t('workspace.agentSettingsAssistantScope', { name: assistantName })}</p>}
       <label><input type="checkbox" checked={browserWindowAccess} onChange={event => setBrowserWindowAccess(event.target.checked)} />{t('workspace.browserWindowAccess')}</label>
       <p>{t('workspace.browserWindowAccessDescription')}</p>
+      {browserWindowAccess && <div className="browser-connection-settings">
+        <p><strong>{t('workspace.browserConnectionTitle')}</strong></p>
+        <BrowserConnectionSelect value={browserConnection.mode} onChange={mode => { setBrowserConnection({ ...browserConnection, mode }); void refreshConnectionStatus() }} />
+        <p>{t(`workspace.browserConnection${browserConnection.mode === 'auto' ? 'Auto' : browserConnection.mode === 'port' ? 'Port' : 'Dedicated'}Hint`)}</p>
+        {browserConnection.mode === 'port' && <label>{t('workspace.browserConnectionPortLabel')}
+          <input type="number" min={1} max={65535} value={browserConnection.port ?? DEFAULT_BROWSER_CONNECTION.port} onChange={event => setBrowserConnection({ ...browserConnection, port: Number(event.target.value) })} />
+        </label>}
+        <div className="browser-connection-actions">
+          {browserConnection.mode === 'auto' && <button className="secondary-action" type="button" onClick={() => void window.gllm.openChromeRemoteDebugging().catch(reason => setError(String(reason)))}>{t('workspace.browserConnectionOpenChrome')}</button>}
+          {browserConnection.mode === 'port' && <button className="secondary-action" type="button" onClick={() => void window.gllm.launchUserBrowser(browserConnection.port).then(() => refreshConnectionStatus()).catch(reason => setError(String(reason)))}>{t('workspace.browserConnectionLaunchUser')}</button>}
+          <button className="secondary-action" type="button" onClick={() => void refreshConnectionStatus()}>{t('workspace.browserConnectionCheck')}</button>
+        </div>
+        <p role="status">{t('workspace.browserConnectionStatus')}: {connectionStatus?.connected ? t('workspace.browserConnectionConnected') : t('workspace.browserConnectionDisconnected')} · {connectionStatus?.detail ?? ''}</p>
+        {browserConnection.mode !== 'dedicated' && <p>{t('workspace.browserConnectionSecurityNote')}</p>}
+        <p>{t('workspace.browserConnectionSaveNote')}</p>
+      </div>}
       {window.gllm.platform === 'win32' && <>
         <label><input type="checkbox" checked={computerWindowAccess} onChange={event => setComputerWindowAccess(event.target.checked)} />{t('workspace.computerWindowAccess')}</label>
         <p>{t('workspace.computerWindowAccessDescription')}</p>
@@ -300,7 +333,8 @@ export function WorkspaceAgentSettingsDialog({ workspace, assistantName, onSave,
       <button className="secondary-action" type="button" disabled={loading || rows.length >= 32} onClick={() => setRows(current => [...current, { name: '', description: '', configured: false, value: '', enabled: true }])}><Plus size={14} />{t('workspace.agentAddVariable')}</button>
       {!valid && <p role="alert">{t('workspace.agentEnvInvalid')}</p>}
       {error && <p role="alert">{error}</p>}
-      <footer><button className="secondary-action" disabled={saving} onClick={onClose}>{t('common.cancel')}</button><button className="primary-action" disabled={!valid || saving || loading} onClick={() => void save()}>{t('common.save')}</button></footer>
+      </div>
+      <footer className="workspace-agent-settings-footer"><button className="secondary-action" disabled={saving} onClick={onClose}>{t('common.cancel')}</button><button className="primary-action" disabled={!valid || saving || loading} onClick={() => void save()}>{t('common.save')}</button></footer>
     </section>
   </div>
 }

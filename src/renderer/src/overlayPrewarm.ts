@@ -38,10 +38,13 @@ function buildSkeleton(t: (key: string) => string): HTMLElement {
   header.append(headerCopy)
   dialog.append(header)
 
+  const body = node('div', 'workspace-agent-settings-body')
+  dialog.append(body)
+
   const summary = node('p')
   summary.append(node('strong', undefined, t('workspace.desktopAccess')))
   summary.append(document.createTextNode(' · Windows'))
-  dialog.append(summary)
+  body.append(summary)
 
   // Label + description pairs mirroring the real dialog, so text shaping and the
   // paragraph metrics are already cached before the user opens it.
@@ -61,8 +64,8 @@ function buildSkeleton(t: (key: string) => string): HTMLElement {
     const input = document.createElement('input')
     input.type = 'checkbox'
     label.append(input, document.createTextNode(t(labelKey)))
-    dialog.append(label)
-    if (descriptionKey) dialog.append(node('p', undefined, t(descriptionKey)))
+    body.append(label)
+    if (descriptionKey) body.append(node('p', undefined, t(descriptionKey)))
   }
 
   // The execution-mode row renders text inside a <select>, which uses its own font.
@@ -74,7 +77,7 @@ function buildSkeleton(t: (key: string) => string): HTMLElement {
     select.append(option)
   }
   modeLabel.append(select)
-  dialog.append(modeLabel)
+  body.append(modeLabel)
 
   for (const paragraphKey of [
     'workspace.windowDataNotice',
@@ -84,7 +87,7 @@ function buildSkeleton(t: (key: string) => string): HTMLElement {
     'workspace.agentVariables',
     'workspace.agentVariablesDescription'
   ]) {
-    dialog.append(node('p', undefined, t(paragraphKey)))
+    body.append(node('p', undefined, t(paragraphKey)))
   }
 
   // Exercise the footer button metrics too, so their font is shaped as well.

@@ -7,6 +7,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
 import type {
+  ActiveSessionState,
   ApiProvider,
   AppUpdateInfo,
   AppSettings,
@@ -156,6 +157,20 @@ const api = {
     ipcRenderer.on('desktop:browser-changed', handler)
     return () => ipcRenderer.removeListener('desktop:browser-changed', handler)
   },
+  getBrowserAgentControl: (conversationId?: string): Promise<import('../shared/browserAgentEvents').BrowserAgentControlState | null> =>
+    ipcRenderer.invoke('browser-agent:control-state', conversationId),
+  commandBrowserAgent: (conversationId: string, command: import('../shared/browserAgentEvents').BrowserAgentCommand): Promise<import('../shared/browserAgentEvents').BrowserAgentControlState> =>
+    ipcRenderer.invoke('browser-agent:control', { conversationId, command }),
+  onBrowserAgentControlChanged: (listener: (state: import('../shared/browserAgentEvents').BrowserAgentControlState) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, state: import('../shared/browserAgentEvents').BrowserAgentControlState) => listener(state)
+    ipcRenderer.on('browser-agent:control-changed', handler)
+    return () => ipcRenderer.removeListener('browser-agent:control-changed', handler)
+  },
+  getBrowserConnectionStatus: (): Promise<import('../shared/browserConnection').BrowserConnectionSettings & { connected: boolean; detail: string; endpoint?: string; profileDir?: string }> =>
+    ipcRenderer.invoke('browser-connection:status'),
+  openChromeRemoteDebugging: (): Promise<boolean> => ipcRenderer.invoke('browser-connection:open-chrome-debugging'),
+  launchUserBrowser: (port?: number): Promise<{ executable: string; profileDir: string; port: number }> =>
+    ipcRenderer.invoke('browser-connection:launch-user-browser', port),
   runWorkspaceAgent: (request: WorkspaceAgentRequest): Promise<Conversation> =>
     ipcRenderer.invoke('workspace-agent:run', request),
   revealWorkspaceFile: (rootPath: string, relativePath: string): Promise<void> =>
@@ -204,6 +219,35 @@ const api = {
   deleteNote: (id: string): Promise<void> => ipcRenderer.invoke('note:delete', id),
   saveMemory: (memory: AssistantMemory): Promise<AssistantMemory> => ipcRenderer.invoke('memory:save', memory),
   deleteMemory: (id: string): Promise<void> => ipcRenderer.invoke('memory:delete', id),
+  getPreferences: (): Promise<import('../shared/types').PreferencePayload> => ipcRenderer.invoke('preferences:get'),
+  refreshPreferences: (): Promise<import('../shared/types').PreferencePayload> => ipcRenderer.invoke('preferences:refresh'),
+  updatePreference: (signal: import('../shared/preferenceSignals').PreferenceSignal): Promise<import('../shared/types').PreferencePayload> =>
+    ipcRenderer.invoke('preferences:update', signal),
+  addPreference: (input: { label: string; instruction: string; category?: import('../shared/preferenceSignals').PreferenceSignalCategory }): Promise<import('../shared/types').PreferencePayload> =>
+    ipcRenderer.invoke('preferences:add', input),
+  deletePreference: (key: string): Promise<import('../shared/types').PreferencePayload> => ipcRenderer.invoke('preferences:delete', key),
+  getLocalEngine: (): Promise<import('../shared/localEngine').LocalEngineSnapshot> => ipcRenderer.invoke('local-engine:get'),
+  refreshLocalEngine: (): Promise<import('../shared/localEngine').LocalEngineSnapshot> => ipcRenderer.invoke('local-engine:refresh'),
+  installLocalEngine: (): Promise<import('../shared/localEngine').LocalEngineSnapshot> => ipcRenderer.invoke('local-engine:install'),
+  downloadLocalModel: (id: string): Promise<import('../shared/localEngine').LocalEngineSnapshot> => ipcRenderer.invoke('local-engine:download', id),
+  cancelLocalDownload: (id: string): Promise<void> => ipcRenderer.invoke('local-engine:cancel', id),
+  deleteLocalModel: (id: string): Promise<import('../shared/localEngine').LocalEngineSnapshot> => ipcRenderer.invoke('local-engine:delete', id),
+  setLocalEngineActiveModel: (id: string | null): Promise<import('../shared/localEngine').LocalEngineSnapshot> => ipcRenderer.invoke('local-engine:active', id),
+  setLocalEngineResident: (enabled: boolean): Promise<import('../shared/localEngine').LocalEngineSnapshot> => ipcRenderer.invoke('local-engine:resident', enabled),
+  setLocalModelsDirectory: (directory?: string): Promise<import('../shared/localEngine').LocalEngineSnapshot> =>
+    ipcRenderer.invoke('local-engine:directory', directory),
+  openLocalModelsDirectory: (): Promise<string | null> => ipcRenderer.invoke('local-engine:open-directory'),
+  pickLocalModelsDirectory: (): Promise<import('../shared/localEngine').LocalEngineSnapshot | null> =>
+    ipcRenderer.invoke('local-engine:pick-directory'),
+  addCustomLocalModel: (input: { url?: string; name?: string; description?: string }): Promise<import('../shared/localEngine').LocalEngineSnapshot> =>
+    ipcRenderer.invoke('local-engine:add-custom-model', input),
+  pickCustomLocalModel: (): Promise<import('../shared/localEngine').LocalEngineSnapshot | null> =>
+    ipcRenderer.invoke('local-engine:pick-custom-model'),
+  onLocalEngineProgress: (listener: (event: import('../shared/localEngine').LocalEngineSnapshot) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, progress: import('../shared/localEngine').LocalEngineSnapshot) => listener(progress)
+    ipcRenderer.on('local-engine:progress', handler)
+    return () => ipcRenderer.removeListener('local-engine:progress', handler)
+  },
   saveTool: (tool: ToolConfig): Promise<ToolConfig> => ipcRenderer.invoke('tool:save', tool),
   testMcpTool: (tool: ToolConfig): Promise<McpTestResult> => ipcRenderer.invoke('tool:test-mcp', tool),
   deleteTool: (id: string): Promise<void> => ipcRenderer.invoke('tool:delete', id),
@@ -257,6 +301,7 @@ const api = {
   endFloatingLogoDrag: (): void => ipcRenderer.send('app:floating-logo-drag-end'),
   getActiveAssistantId: (): Promise<string> => ipcRenderer.invoke('assistant:get-active'),
   setActiveAssistantId: (id: string): Promise<string> => ipcRenderer.invoke('assistant:set-active', id),
+  setActiveSession: (session: ActiveSessionState): Promise<ActiveSessionState> => ipcRenderer.invoke('session:set-active', session),
   streamChat: (request: ChatRequest): void => ipcRenderer.send('chat:stream', request),
   cancelResponse: (conversationId: string): void => ipcRenderer.send('response:cancel', conversationId),
   onSettingsChanged: (listener: (settings: AppSettings) => void): (() => void) => {

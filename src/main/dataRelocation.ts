@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 GPROPHET LIMITED — SPDX-License-Identifier: BUSL-1.1  — Change Date: 2030-08-01 */
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import type { Conversation, Project, SkillConfig } from '../shared/types'
+import type { Conversation, ConversationWorkspace, Project, SkillConfig } from '../shared/types'
 
 export function relocateDataPath(path: string, previousRoot: string, nextRoot: string): string {
   if (!isAbsolute(path)) return path
@@ -31,10 +31,20 @@ export function relocateMarkdownLinks(content: string, previousRoot: string, nex
   })
 }
 
+function relocateWorkspace(workspace: ConversationWorkspace | undefined, previousRoot: string, nextRoot: string): ConversationWorkspace | undefined {
+  if (!workspace) return undefined
+  return {
+    ...workspace,
+    rootPath: relocateDataPath(workspace.rootPath, previousRoot, nextRoot),
+    linkedFolders: workspace.linkedFolders?.map(folder => relocateDataPath(folder, previousRoot, nextRoot))
+  }
+}
+
 export function relocateConversation(conversation: Conversation, previousRoot: string, nextRoot: string): Conversation {
   return {
     ...conversation,
-    workspace: conversation.workspace ? { ...conversation.workspace, rootPath: relocateDataPath(conversation.workspace.rootPath, previousRoot, nextRoot) } : undefined,
+    workspace: relocateWorkspace(conversation.workspace, previousRoot, nextRoot),
+    tasks: conversation.tasks?.map(task => ({ ...task, workspace: relocateWorkspace(task.workspace, previousRoot, nextRoot) })),
     messages: conversation.messages.map(message => ({
       ...message,
       content: relocateMarkdownLinks(message.content, previousRoot, nextRoot),

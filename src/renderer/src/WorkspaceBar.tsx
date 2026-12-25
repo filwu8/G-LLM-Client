@@ -4,7 +4,7 @@
  * Change Date: 2030-08-01
  */
 
-import { Check, ChevronDown, CircleCheck, FileText, FolderOpen, Globe, LoaderCircle, ShieldCheck, Unplug, X, XCircle } from 'lucide-react'
+import { Check, ChevronDown, CircleCheck, FileText, FolderOpen, Globe, ShieldCheck, Unplug, X, XCircle } from 'lucide-react'
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -301,12 +301,20 @@ export function WorkspaceActivityLog({ activities, changedFiles, running = false
   onArtifactContextMenu?: (event: ReactMouseEvent, rootPath: string, relativePath: string) => void
 }) {
   const { t, i18n } = useTranslation()
+  const [logExpanded, setLogExpanded] = useState(false)
   const elapsedSeconds = useElapsedSeconds(running, startedAt)
   const duration = formatElapsedDuration(elapsedSeconds, i18n.resolvedLanguage ?? i18n.language)
   // Retries are one condition, not N operations: collapse them into a single
   // notice so a dead upstream cannot bury the rest of the run log.
   const retrySummary = summarizeModelRetries(activities)
   const operations = activities.filter((activity) => !isModelRetryActivity(activity))
+  // Collapsed by default: a long autonomous run can log dozens of tool calls.
+  // Keep the latest operation visible as a live summary; clicking the header
+  // opens the full timeline with per-operation details.
+  const visibleOperations = logExpanded ? operations : operations.slice(-1)
+  const title = running
+    ? t(activities.length > 0 ? 'workspace.operating' : 'workspace.understanding')
+    : t(activities.length > 0 ? 'workspace.activityLog' : 'workspace.generatedFiles')
   return (
     <div className="workspace-message-activities">
       {plan && (
@@ -315,8 +323,10 @@ export function WorkspaceActivityLog({ activities, changedFiles, running = false
           <div className="agent-plan-steps">
             {plan.steps.map((step) => (
               <div className={`agent-plan-step ${step.status}`} key={step.id} title={step.detail}>
-                {step.status === 'running' ? <LoaderCircle className="spin" size={13} /> : step.status === 'completed' ? <CircleCheck size={13} /> : step.status === 'failed' ? <XCircle size={13} /> : <span className="agent-plan-step-dot" />}
-                <span>{step.title}</span>
+                {step.status === 'running'
+                  ? <ShimmeringText>{step.title}</ShimmeringText>
+                  : step.status === 'completed' ? <CircleCheck size={13} /> : step.status === 'failed' ? <XCircle size={13} /> : <span className="agent-plan-step-dot" />}
+                {step.status !== 'running' && <span>{step.title}</span>}
               </div>
             ))}
           </div>
@@ -324,19 +334,34 @@ export function WorkspaceActivityLog({ activities, changedFiles, running = false
         </div>
       )}
       <div className="workspace-message-activities-title">
-        {running && <LoaderCircle className="spin" size={14} />}
-        <strong>{running ? (activities.length > 0 ? t('workspace.operating') : t('workspace.understanding')) : activities.length > 0 ? t('workspace.activityLog') : t('workspace.generatedFiles')}</strong>
-        {running && <small>{t('workspace.elapsed', { duration })}</small>}
+        <button
+          type="button"
+          className="workspace-message-activities-toggle"
+          aria-expanded={logExpanded}
+          onClick={() => setLogExpanded(value => !value)}
+          title={t(logExpanded ? 'workspace.activityCollapse' : 'workspace.activityExpand', { count: operations.length })}
+        >
+          {running
+            ? <ShimmeringText as="strong" active={running}>{title}</ShimmeringText>
+            : <strong>{title}</strong>}
+          {running && <small>{t('workspace.elapsed', { duration })}</small>}
+          <ChevronDown size={13} className={logExpanded ? 'is-open' : ''} />
+        </button>
+        {!logExpanded && operations.length > 1 && (
+          <small className="workspace-message-activities-count">{t('workspace.activityHidden', { count: operations.length - 1 })}</small>
+        )}
       </div>
       {activities.length === 0 && running && (
         <small>{model ? t('app.waitingForModel', { model }) : t('workspace.readingContext')}</small>
       )}
       {retrySummary && <ModelRetryNotice summary={retrySummary} />}
-      {operations.map((activity) => (
+      {visibleOperations.map((activity) => (
         <div className={`workspace-message-activity ${activity.status}`} key={activity.id} title={activity.detail}>
-          {activity.status === 'running' ? <LoaderCircle className="spin" size={14} /> : activity.status === 'completed' ? <CircleCheck size={14} /> : <XCircle size={14} />}
-          <span>{activity.label}</span>
-          {activity.detail && <small>{activity.detail}</small>}
+          {activity.status === 'running'
+            ? <ShimmeringText>{activity.label}</ShimmeringText>
+            : activity.status === 'completed' ? <CircleCheck size={14} /> : <XCircle size={14} />}
+          {activity.status !== 'running' && <span>{activity.label}</span>}
+          {logExpanded && activity.detail && <small>{activity.detail}</small>}
         </div>
       ))}
       {changedFiles && changedFiles.length > 0 && (

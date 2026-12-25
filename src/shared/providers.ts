@@ -293,6 +293,16 @@ export const PROVIDER_TEMPLATES: ProviderTemplate[] = [
     requiresApiKey: true
   },
   {
+    id: 'local-engine',
+    name: '本地模型',
+    description: '下载并管理本地运行的 AI 模型。',
+    category: 'local',
+    apiBaseUrl: 'http://127.0.0.1:18434/v1',
+    defaultModel: 'qwen3-8b-q4',
+    suggestedModels: ['qwen3-8b-q4', 'qwen3-4b-q4', 'qwen3-14b-q4'],
+    requiresApiKey: false
+  },
+  {
     id: 'ollama',
     name: 'Ollama',
     description: '本地 Ollama OpenAI 兼容接口',

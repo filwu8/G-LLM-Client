@@ -4,15 +4,38 @@ export function browserDomAction(input: { action: string; ref?: unknown; text?: 
   const state = globalThis as typeof globalThis & { __gllmBrowser?: { url: string; refs: Map<string, { element: Element; signature: string }> } }
   const label = (element: HTMLElement) => (element.getAttribute('aria-label') || element.innerText || element.getAttribute('placeholder') || element.getAttribute('name') || '').slice(0, 160)
   const signature = (element: HTMLElement) => JSON.stringify([element.tagName, label(element), element.getAttribute('href'), element.getAttribute('type'), element.getAttribute('disabled')])
+  // Accessibility-only links (e.g. Wikipedia's "skip to content" with
+  // clip:rect(1px,1px,1px,1px)) are in the DOM but cannot be clicked by a real
+  // pointer. Offering them in snapshots makes clickPoint fail with a bogus
+  // "Control is covered" on the sticky header sitting at (0, 0).
+  const visible = (element: HTMLElement): boolean => {
+    const style = getComputedStyle(element)
+    if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) return false
+    if (style.clip !== 'auto' || style.clipPath !== 'none') return false
+    if (element.closest('[hidden],[aria-hidden="true"]')) return false
+    if (!element.getClientRects().length) return false
+    const rect = element.getBoundingClientRect()
+    return rect.width >= 6 && rect.height >= 6 && rect.right > 0 && rect.bottom > 0 && rect.left < innerWidth && rect.top < innerHeight
+  }
   const previous = state.__gllmBrowser
-  if (['click', 'fill', 'focus'].includes(input.action)) {
+  if (['click', 'clickPoint', 'fill', 'focus'].includes(input.action)) {
     const entry = previous?.url === location.href ? previous.refs.get(String(input.ref)) : undefined
     const element = entry?.element
-    if (!(element instanceof HTMLElement) || !element.isConnected || !element.getClientRects().length || getComputedStyle(element).visibility === 'hidden') throw new Error('Stale or hidden control; request a new snapshot')
+    if (!(element instanceof HTMLElement) || !element.isConnected || !visible(element)) throw new Error('Stale or hidden control; request a new snapshot')
     if (signature(element) !== entry?.signature) throw new Error('Control changed since the snapshot; request a new snapshot before approval')
     // Invalidate *before* acting so errors or navigation cannot leave usable old refs.
     delete state.__gllmBrowser
-    if (input.action === 'click') {
+    if (input.action === 'clickPoint') {
+      if (element instanceof HTMLAnchorElement && !['http:', 'https:'].includes(new URL(element.href).protocol)) throw new Error('Link requires an HTTP(S) URL')
+      if (element instanceof HTMLInputElement && element.type === 'file') throw new Error('User must choose files manually')
+      element.scrollIntoView({ block: 'center', inline: 'center' })
+      const bounds = element.getBoundingClientRect()
+      const x = Math.round(bounds.left + bounds.width / 2)
+      const y = Math.round(bounds.top + bounds.height / 2)
+      const hit = document.elementFromPoint(x, y)
+      if (hit && !(hit === element || element.contains(hit))) throw new Error('Control is covered; take a fresh snapshot or use screenshot coordinates')
+      return { x, y }
+    } else if (input.action === 'click') {
       if (element instanceof HTMLAnchorElement && !['http:', 'https:'].includes(new URL(element.href).protocol)) throw new Error('Link requires an HTTP(S) URL')
       if (element instanceof HTMLInputElement && element.type === 'file') throw new Error('User must choose files manually')
       element.click()
@@ -29,7 +52,7 @@ export function browserDomAction(input: { action: string; ref?: unknown; text?: 
   const refs = new Map<string, { element: Element; signature: string }>()
   const controls: Array<{ ref: string; tag: string; label: string; href?: string; type?: string }> = []
   for (const element of document.querySelectorAll('a[href],button,input:not([type=hidden]),textarea,select,[role=button],[role=link],[contenteditable=true]')) {
-    if (!(element instanceof HTMLElement) || !element.getClientRects().length || getComputedStyle(element).visibility === 'hidden') continue
+    if (!(element instanceof HTMLElement) || !visible(element)) continue
     if (controls.length >= 120) break
     const ref = `${input.token}-${controls.length + 1}`
     refs.set(ref, { element, signature: signature(element) })

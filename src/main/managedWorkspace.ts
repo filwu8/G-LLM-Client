@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import { lstatSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { DEFAULT_APPROVAL_MODE } from '../shared/autonomyPolicy.ts'
 import type { ConversationWorkspace } from '../shared/types'
 
 export function createManagedWorkspace(dataRoot: string, conversationId: string, displayName: string, now = Date.now()): ConversationWorkspace {
@@ -23,5 +24,5 @@ function ensureManagedWorkspace(parent: string, rootPath: string, displayName: s
     if (lstatSync(directory, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('Managed workspace cannot be a symbolic link')
     mkdirSync(directory, { recursive: true })
   }
-  return { rootPath, displayName, kind: 'managed', permission: 'read-write', approvalMode: 'ask', nativeExecution: false, computerAccess: false, browserAccess: false, grantedAt: now, lastVerifiedAt: now }
+  return { rootPath, displayName, kind: 'managed', permission: 'read-write', approvalMode: DEFAULT_APPROVAL_MODE, nativeExecution: false, computerAccess: false, browserAccess: false, grantedAt: now, lastVerifiedAt: now }
 }

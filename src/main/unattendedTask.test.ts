@@ -32,7 +32,7 @@ test('renderer resumes queued tasks automatically when state is ready', () => {
 test('every terminal run outcome sends a system notification', () => {
   const main = read('src/main/index.ts')
   assert.match(main, /notifyRunOutcome\('succeeded', request\.settings\.language/)
-  assert.match(main, /result\.plan\.status === 'waiting' \? 'waiting' : 'failed'/)
+  assert.match(main, /notifyRunOutcome\('waiting', request\.settings\.language/)
   assert.match(main, /notifyRunOutcome\('failed', request\.settings\.language, message\)/)
 })
 

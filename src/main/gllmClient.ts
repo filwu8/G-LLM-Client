@@ -53,7 +53,8 @@ import {
 } from '../shared/modelCapabilities'
 import { supportsReasoningEffort } from '../shared/featureFlags'
 import { isProviderApiKeyMissing } from '../shared/providers'
-import { getNotes, saveGeneratedImageResource } from './storage'
+import { getNotes, getPreferenceSignals, saveGeneratedImageResource } from './storage'
+import { buildPreferenceContext } from '../shared/preferenceSignals.ts'
 import { mainT } from './i18n'
 import {
   buildImageGenerationContext,
@@ -95,6 +96,7 @@ import {
   type ChatStreamEvent as ParsedChatStreamEvent
 } from './chatStreamParser'
 import { retrieveKnowledgeContext } from './knowledgeRetrieval.ts'
+import { ensureLocalEngineRunning } from './localEngineRuntime.ts'
 import { resolvePageExcerpt } from './webPageReader.ts'
 import {
   buildChatRequest,
@@ -336,7 +338,8 @@ function buildAssistantSystemInstruction(
   compressedHistory?: string,
   assistantMemories: AssistantMemory[] = [],
   assistantSkills: SkillConfig[] = [],
-  projectMemory?: ConversationProjectMemory
+  projectMemory?: ConversationProjectMemory,
+  preferenceContext = ''
 ): string {
   const basePrompt = assistant.systemPrompt.trim() || universalFallbackPrompt
   const responseStyleInstruction = getExplicitResponseStyleInstruction(getLastUserQuery(messages))
@@ -348,6 +351,7 @@ function buildAssistantSystemInstruction(
     getTimelineSystemContext(assistant, messages, compressedHistory),
     '',
     getAssistantMemoryContext(assistantMemories),
+    preferenceContext,
     buildAssistantSkillContext(assistantSkills),
     getConversationProjectMemoryContext(projectMemory),
     '\n\n如果用户开启了联网搜索，本客户端会在用户消息后附加“联网搜索资料”。回答时优先结合这些资料，并说明信息可能存在时效性，避免声称自己无法联网。请按“来源相关性、时效性、来源一致性”判断；同一观点仅来自单一来源时要标注不确定，并建议继续验证。',
@@ -367,7 +371,8 @@ function prepareOpenAiMessages(
   sendImages = true,
   assistantMemories: AssistantMemory[] = [],
   assistantSkills: SkillConfig[] = [],
-  projectMemory?: ConversationProjectMemory
+  projectMemory?: ConversationProjectMemory,
+  preferenceContext = ''
 ): PreparedOpenAiMessages {
   const lastUserIndex = messages.map((message) => message.role).lastIndexOf('user')
   const context = prepareConversationContext(messages)
@@ -376,7 +381,7 @@ function prepareOpenAiMessages(
     messages: normalizeOpenAiSystemMessages([
       {
         role: 'system',
-        content: buildAssistantSystemInstruction(assistant, messages, context.compressedHistory, assistantMemories, assistantSkills, projectMemory)
+        content: buildAssistantSystemInstruction(assistant, messages, context.compressedHistory, assistantMemories, assistantSkills, projectMemory, preferenceContext)
       },
       ...(context.compressedHistory
         ? [
@@ -1135,8 +1140,8 @@ async function shouldAutoSearchWithModel(
       maxTokens: 120,
       jsonMode: true,
       timeoutMs: 8_000,
-      signal
-    })
+    signal
+  })
     if (!outcome.ok) {
       onDiagnostic?.({
         stage: 'web_trigger',
@@ -2075,6 +2080,7 @@ async function requestProviderText(
     signal?: AbortSignal
   }
 ): Promise<ProviderTextOutcome> {
+  await ensureLocalEngineRunning(provider)
   const protocol = resolveProviderProtocol(provider)
   const spec = buildChatRequest(protocol, provider, {
     model: provider.defaultModel,
@@ -2361,6 +2367,7 @@ export async function* streamGllmChat(
     }
   }
 
+  await ensureLocalEngineRunning(request.provider)
   const endpoint = buildProviderUrl(request.provider, request.provider.chatCompletionsPath ?? '/chat/completions')
   const reasoningModel = request.provider.models.find((model) => model.id === request.provider.defaultModel)
   const configuredReasoningEffort = supportsReasoningEffort(reasoningModel ?? request.provider.defaultModel) &&
@@ -2368,6 +2375,9 @@ export async function* streamGllmChat(
     ? request.reasoningEffort
     : undefined
   let contextSavings: ContextSavings | undefined
+  const preferenceContext = request.settings.preferenceLearningEnabled && request.purpose !== 'translation'
+    ? buildPreferenceContext(getPreferenceSignals())
+    : ''
   const buildRequestBody = (sendImages: boolean, includeReasoningEffort = true) => {
     const preparedMessages = prepareOpenAiMessages(
       request.assistant,
@@ -2376,7 +2386,8 @@ export async function* streamGllmChat(
       sendImages,
       request.assistantMemories ?? [],
       request.assistantSkills ?? [],
-      request.projectMemory
+      request.projectMemory,
+      preferenceContext
     )
     contextSavings = preparedMessages.contextSavings
     return {

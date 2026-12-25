@@ -35,11 +35,14 @@ import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { extname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { DEFAULT_APPROVAL_MODE } from '../shared/autonomyPolicy.ts'
 import { createAssistantTemplateBundle, importAssistantTemplateBundle } from '../shared/assistantTemplates'
 import { getSuggestedImageSaveName } from '../shared/imageSaveName'
 import { getSvgClipboardFormat } from '../shared/svgClipboard'
 import { copyMermaidSvgAsPng } from './mermaidPng'
 import { closeAgentBrowser, isAgentBrowserOpen, setAgentBrowserStateListener, showAgentBrowser } from './agentBrowser'
+import { commandBrowserAgent, getBrowserAgentControl, latestBrowserAgentControl, onBrowserAgentControlChanged, setBrowserAgentHooks, setBrowserAgentStatus } from './browserAgentControl'
+import { browserConnectionStatus, configureBrowserRuntime, hasBrowserOverlaySession, launchUserBrowser, openChromeRemoteDebugging, syncBrowserOverlayLanguage } from './browserCdp'
 import { createWebPageTextRenderer } from './webPageRenderer.ts'
 import { setPageTextRenderer } from './webPageReader.ts'
 import { mcpRuntimeManager } from './mcpClient'
@@ -93,6 +96,16 @@ import { buildResumeSnapshot, loadResumeSnapshot, removeResumeSnapshot, rebuildR
 import { buildRunNotification, type RunNotificationStatus } from './runNotification'
 import { WorkspaceInteractionStore, persistInteractionAnswer } from './workspaceInteractions'
 import { interactionAnswerMessage, latestUserRequestMessage } from '../shared/interactionTranscript'
+import { buildUsageHabitProfile, createManualPreferenceSignal, type PreferenceSignal } from '../shared/preferenceSignals.ts'
+import { getLocalEngineRuntime, initLocalEngineRuntime } from './localEngineRuntime.ts'
+import { WindowBoundsStore, resolveWindowBounds } from './windowBounds.ts'
+import {
+  LOCAL_ENGINE_BUILD,
+  LOCAL_ENGINE_CUDA_LABEL,
+  LOCAL_ENGINE_PORT,
+  LOCAL_ENGINE_PROVIDER_ID,
+  type LocalEngineSnapshot
+} from '../shared/localEngine.ts'
 import { WORKSPACE_ACTIVITY_HISTORY, WORKSPACE_ALREADY_RUNNING } from '../shared/goalMode'
 import { StorageTasks } from './storageTasks'
 import { DOWNLOAD_PAGE_URL } from './appUpdate'
@@ -129,6 +142,8 @@ import {
   deleteTool,
   exportDataArchive,
   getActiveProjectId,
+  getActiveSession,
+  setActiveSession,
   getAssistants,
   getConversationById,
   getConversationSearchSources,
@@ -141,6 +156,11 @@ import {
   resolveCurrentDataPath,
   getGoldThemeEntitlement,
   getMemories,
+  getDismissedPreferenceKeys,
+  getPreferenceSignals,
+  savePreferenceSignals,
+  dismissPreferenceSignal,
+  syncPreferenceSignalsFromConversations,
   getNotes,
   getProjects,
   getProviders,
@@ -148,6 +168,7 @@ import {
   getSkills,
   getTools,
   importDataArchive,
+  migrateAutonomyOnStartup,
   migrateDataRoot,
   resetDataRoot,
   recordThemeRequestUsage,
@@ -199,7 +220,7 @@ let floatingMascotHintWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let isQuitting = false
 let autoUpdateManager: AutoUpdateManager | null = null
-let activeAssistantId = 'general'
+let activeAssistantId = getActiveSession().assistantId
 let mainHiddenMode: 'none' | 'tray' | 'floating' = 'none'
 let statusIconTarget: 'main' | 'quick' = 'quick'
 let mainComposerTarget: ComposerSessionTarget | null = null
@@ -241,6 +262,40 @@ function publishDataLocationChange(previousRoot: string): void {
 }
 let agentRunLedger: AgentRunLedger | null = null
 const pendingWorkspaceApprovals = new Map<string, { senderId: number; resolve: (outcome: import('./workspaceAgent').WorkspaceToolApprovalOutcome) => void }>()
+const browserApprovalIds = new Map<string, string>()
+
+function syncBrowserAgentProgress(progress: import('../shared/types').WorkspaceAgentProgress): void {
+  const conversationId = progress.conversationId
+  if (!hasBrowserOverlaySession(conversationId)) return
+  const activity = progress.activity
+  const entry: import('../shared/browserAgentEvents').BrowserAgentTrailEntry = {
+    id: activity.id,
+    label: activity.label,
+    status: activity.status === 'running' ? 'running' : activity.status === 'failed' ? 'failed' : 'completed',
+    detail: activity.detail ? activity.detail.slice(0, 160) : undefined
+  }
+  const steps = progress.plan?.steps
+  const step = steps && steps.length ? {
+    current: steps.filter(item => item.status === 'completed' || item.status === 'failed' || item.status === 'skipped').length + (steps.some(item => item.status === 'running') ? 1 : 0),
+    total: steps.length,
+    title: steps.find(item => item.status === 'running')?.title
+  } : undefined
+  const current = getBrowserAgentControl(conversationId)
+  const locked = current.status === 'paused' || current.status === 'human_control' || current.status === 'approval_required'
+  setBrowserAgentStatus(conversationId, locked ? current.status : (activity.status === 'running' ? 'active' : 'waiting'), {
+    task: current.task || activity.label,
+    ...(step ? { step } : {}),
+    trail: [entry]
+  })
+}
+
+function syncBrowserAgentRuntime(runtimeEvent: { type: string }, conversationId: string): void {
+  if (!hasBrowserOverlaySession(conversationId)) return
+  const current = getBrowserAgentControl(conversationId)
+  if (current.status === 'paused' || current.status === 'human_control' || current.status === 'approval_required') return
+  if (runtimeEvent.type === 'model_request_started') setBrowserAgentStatus(conversationId, 'thinking')
+  else if ((runtimeEvent.type === 'model_request_completed' || runtimeEvent.type === 'model_request_failed') && current.status === 'thinking') setBrowserAgentStatus(conversationId, 'waiting')
+}
 const pendingWorkspaceInteractions = new Map<string, { senderId: number; resolve: (response: WorkspaceInteractionResponse) => void }>()
 
 function workspaceInteractionStore(): WorkspaceInteractionStore {
@@ -255,6 +310,44 @@ function interactionTargets(preferred?: WebContents): WebContents[] {
   ))]
 }
 const providerModelCatalogRefreshes = new Map<string, Promise<ApiProvider>>()
+
+function localEngineSnapshot(): LocalEngineSnapshot {
+  return getLocalEngineRuntime()?.snapshot() ?? {
+    engineStatus: 'missing',
+    engineVersion: LOCAL_ENGINE_BUILD,
+    engineLabel: 'CUDA-13',
+    cudaVersion: LOCAL_ENGINE_CUDA_LABEL,
+    resident: false,
+    running: false,
+    port: LOCAL_ENGINE_PORT,
+    activeModelId: null,
+    modelsDirectory: join(getDataLocationInfo().activePath, 'local-models'),
+    gpuName: null,
+    vramGb: null,
+    installedModels: [],
+    customModels: [],
+    downloading: null,
+    error: null
+  }
+}
+
+function emitLocalEngineProgress(event: LocalEngineSnapshot): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send('local-engine:progress', event)
+  }
+}
+
+function syncLocalEngineProvider(): void {
+  const manager = getLocalEngineRuntime()
+  const provider = manager?.provider() ?? null
+  const existing = getProviders().some((item) => item.id === LOCAL_ENGINE_PROVIDER_ID)
+  if (provider) {
+    saveProvider(provider)
+  } else if (existing) {
+    deleteProvider(LOCAL_ENGINE_PROVIDER_ID)
+  }
+  broadcastProvidersChange(getProviders())
+}
 
 async function refreshOfficialProviderCatalog(provider: ApiProvider, force = false): Promise<ApiProvider> {
   const savedProvider = getProviders().find((item) => item.id === provider.id) ?? provider
@@ -367,6 +460,8 @@ async function maybeUpdateProjectMemory(conversation: Conversation): Promise<voi
   }
 }
 let lastMainWindowBounds: Rectangle | null = null
+let windowBoundsStore: WindowBoundsStore | null = null
+let windowBoundsSaveTimer: ReturnType<typeof setTimeout> | null = null
 // Windows paints the native title-bar buttons at the physical height implied by
 // the display's scale when setTitleBarOverlay runs. Track which display the
 // window was on so a cross-DPI move can re-apply the overlay (otherwise the
@@ -771,6 +866,27 @@ function syncNativeTheme(settings: Pick<AppSettings, 'theme'>): void {
   applyNativeWindowColors(settings)
 }
 
+function persistMainWindowBounds(immediate = false): void {
+  if (!windowBoundsStore) return
+  const bounds = mainWindow && !mainWindow.isDestroyed()
+    ? (mainWindow.isMaximized() ? mainWindow.getNormalBounds() : mainWindow.getBounds())
+    : lastMainWindowBounds
+  if (!bounds) return
+  const display = screen.getDisplayMatching(bounds)
+  const maximized = Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized())
+  const write = () => {
+    windowBoundsSaveTimer = null
+    windowBoundsStore?.save(bounds, display, maximized)
+  }
+  if (immediate) {
+    if (windowBoundsSaveTimer) clearTimeout(windowBoundsSaveTimer)
+    write()
+    return
+  }
+  if (windowBoundsSaveTimer) clearTimeout(windowBoundsSaveTimer)
+  windowBoundsSaveTimer = setTimeout(write, 300)
+}
+
 function createWindow(): BrowserWindow {
   quickWindowShowPending = false
   quickWindow?.hide()
@@ -788,10 +904,18 @@ function createWindow(): BrowserWindow {
 
   const settings = getSettings()
   syncNativeTheme(settings)
+  const restoredBounds = resolveWindowBounds(
+    windowBoundsStore?.load() ?? null,
+    screen.getAllDisplays(),
+    screen.getPrimaryDisplay().id,
+    { minWidth: 1100, minHeight: 680, defaultWidth: 1280, defaultHeight: 820 }
+  )
 
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 820,
+    x: restoredBounds.x,
+    y: restoredBounds.y,
+    width: restoredBounds.width,
+    height: restoredBounds.height,
     minWidth: 1100,
     minHeight: 680,
     title: mainT('about.productName', settings.language),
@@ -816,6 +940,7 @@ function createWindow(): BrowserWindow {
     if (mainWindow && !mainWindow.isMinimized()) {
       const bounds = mainWindow.getBounds()
       lastMainWindowBounds = bounds
+      persistMainWindowBounds()
       if (process.platform === 'win32') {
         const display = screen.getDisplayMatching(bounds)
         const current: TitleBarDisplayState = { displayId: display.id, scaleFactor: display.scaleFactor }
@@ -827,12 +952,16 @@ function createWindow(): BrowserWindow {
     }
   })
   mainWindow.on('resize', () => {
-    if (mainWindow && !mainWindow.isMinimized()) lastMainWindowBounds = mainWindow.getBounds()
+    if (mainWindow && !mainWindow.isMinimized()) {
+      lastMainWindowBounds = mainWindow.getBounds()
+      persistMainWindowBounds()
+    }
   })
   mainWindow.on('minimize', () => {
     if (process.platform !== 'win32' || isQuitting) return
 
     if (mainWindow) lastMainWindowBounds = mainWindow.getNormalBounds()
+    persistMainWindowBounds(true)
     const mascotVisible = getSettings().floatingMascotVisible
     mainHiddenMode = mascotVisible ? 'floating' : 'tray'
     statusIconTarget = 'main'
@@ -846,6 +975,7 @@ function createWindow(): BrowserWindow {
 
     event.preventDefault()
     if (mainWindow) lastMainWindowBounds = mainWindow.getNormalBounds()
+    persistMainWindowBounds(true)
     const mascotVisible = getSettings().floatingMascotVisible
     mainHiddenMode = mascotVisible ? 'floating' : 'tray'
     statusIconTarget = 'quick'
@@ -1601,6 +1731,7 @@ function broadcastActiveAssistantChange(): void {
 
 function broadcastSettingsChange(settings: AppSettings): void {
   syncNativeTheme(settings)
+  syncBrowserOverlayLanguage(settings.language)
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send('settings:changed', settings)
   }
@@ -1659,6 +1790,7 @@ function getAppStateSnapshot() {
     appBuildCode: getAppBuildCode(),
     dataLocation: getDataLocationInfo(),
     activeProjectId,
+    activeSession: getActiveSession(),
     projects: getProjects(),
     settings: getSettings(),
     providers: getProviders(),
@@ -1667,6 +1799,8 @@ function getAppStateSnapshot() {
     workspaceRuns: [...activeWorkspaceRuns.values()],
     notes: getNotes(activeProjectId),
     memories: getMemories(activeProjectId),
+    preferenceSignals: getPreferenceSignals(),
+    localEngine: localEngineSnapshot(),
     tools: getTools(activeProjectId),
     skills: getSkills(activeProjectId)
   }
@@ -1813,7 +1947,19 @@ app.whenReady().then(() => {
   setPageTextRenderer(createWebPageTextRenderer())
   // Remember approved git operations per conversation, across restarts.
   configureGitWriteGrantStorage(() => getDataLocationInfo().activePath)
+  configureBrowserRuntime(getSettings().browserConnection)
   configureApprovalGrantStorage(() => getDataLocationInfo().activePath)
+  migrateAutonomyOnStartup()
+  windowBoundsStore = new WindowBoundsStore(join(getDataLocationInfo().activePath, 'window-bounds.json'))
+  app.on('before-quit', () => persistMainWindowBounds(true))
+  initLocalEngineRuntime(getDataLocationInfo().activePath, emitLocalEngineProgress)
+  // Derive preference signals from existing local conversations on startup so
+  // the user's history becomes an immediately usable personal profile.
+  try {
+    syncPreferenceSignalsFromConversations()
+  } catch {
+    // A corrupt signal store must not block app start.
+  }
   // Expire questions that were left unanswered beyond their TTL before the UI
   // asks for the pending list.
   try {
@@ -1830,6 +1976,9 @@ app.whenReady().then(() => {
       else hideFloatingLogoToTray()
     }
     if (saved.floatingMascotHints !== previous.floatingMascotHints) setFloatingMascotHints(saved.floatingMascotHints)
+    if (saved.browserConnection.mode !== previous.browserConnection.mode || saved.browserConnection.port !== previous.browserConnection.port) {
+      configureBrowserRuntime(saved.browserConnection)
+    }
   })
   if (!gotSingleInstanceLock) return
 
@@ -1866,6 +2015,33 @@ app.whenReady().then(() => {
       if (window && !window.isDestroyed()) window.webContents.send('desktop:browser-changed', conversationId, open)
     }
   })
+  onBrowserAgentControlChanged(state => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) window.webContents.send('browser-agent:control-changed', state)
+    }
+  })
+  setBrowserAgentHooks({
+    onStop: conversationId => cancelActiveResponse(conversationId),
+    onApprovalResponse: (conversationId, approved) => {
+      const id = browserApprovalIds.get(conversationId)
+      if (!id) return
+      const pending = pendingWorkspaceApprovals.get(id)
+      if (!pending) return
+      browserApprovalIds.delete(conversationId)
+      pending.resolve({ approved, remember: false })
+    }
+  })
+  ipcMain.handle('browser-agent:control-state', (_event, conversationId?: string) =>
+    conversationId ? getBrowserAgentControl(conversationId) : latestBrowserAgentControl() ?? null)
+  ipcMain.handle('browser-agent:control', (_event, payload: { conversationId?: string; command: import('../shared/browserAgentEvents').BrowserAgentCommand }) => {
+    if (!payload || !['pause', 'resume', 'takeover', 'return_control', 'stop', 'approve', 'deny'].includes(payload.command)) throw new Error('Invalid browser control command')
+    const conversationId = payload.conversationId ?? latestBrowserAgentControl()?.conversationId
+    if (!conversationId) throw new Error('No active browser task')
+    return commandBrowserAgent(conversationId, payload.command)
+  })
+  ipcMain.handle('browser-connection:status', () => browserConnectionStatus())
+  ipcMain.handle('browser-connection:open-chrome-debugging', () => { openChromeRemoteDebugging(); return true })
+  ipcMain.handle('browser-connection:launch-user-browser', (_event, port?: number) => launchUserBrowser(port))
 
   app.on('render-process-gone', (_, webContents, details) => {
     writeMainLog(`Render process gone: reason=${details.reason}, exitCode=${details.exitCode}, url=${webContents.getURL()}`)
@@ -2082,6 +2258,17 @@ app.whenReady().then(() => {
     broadcastActiveAssistantChange()
     return activeAssistantId
   })
+  ipcMain.handle('session:set-active', (_, session: { assistantId: string; conversationId: string | null }) => {
+    const saved = setActiveSession({
+      assistantId: String(session?.assistantId ?? '').trim(),
+      conversationId: typeof session?.conversationId === 'string' ? session.conversationId : null
+    })
+    if (saved.assistantId !== activeAssistantId) {
+      activeAssistantId = saved.assistantId
+      broadcastActiveAssistantChange()
+    }
+    return saved
+  })
 
   ipcMain.handle('project:set-active', (_, id: string) => {
     setActiveProjectId(id)
@@ -2106,6 +2293,7 @@ app.whenReady().then(() => {
     }
 
     const saved = setSettings(settings)
+    configureBrowserRuntime(saved.browserConnection)
     broadcastSettingsChange(saved)
     broadcastFloatingMascotSkin(saved)
 
@@ -2195,8 +2383,17 @@ app.whenReady().then(() => {
   ipcMain.handle('conversation:search', (_, request) =>
     searchConversations(request, getConversationSearchSources())
   )
+  let preferenceSyncTimer: ReturnType<typeof setTimeout> | undefined
+  const schedulePreferenceSync = () => {
+    if (preferenceSyncTimer) clearTimeout(preferenceSyncTimer)
+    preferenceSyncTimer = setTimeout(() => {
+      preferenceSyncTimer = undefined
+      try { syncPreferenceSignalsFromConversations() } catch { /* never block conversation save */ }
+    }, 1500)
+  }
   ipcMain.handle('conversation:save', (_, conversation) => {
     const saved = saveConversation(conversation)
+    schedulePreferenceSync()
     // Keep the live policy map aligned when the mode is changed through the
     // workspace bar dialog instead of the composer selector.
     const savedMode = saved.workspace?.approvalMode
@@ -2229,6 +2426,133 @@ app.whenReady().then(() => {
   ipcMain.handle('note:delete', (_, id: string) => deleteNote(id))
   ipcMain.handle('memory:save', (_, memory) => saveMemory(memory))
   ipcMain.handle('memory:delete', (_, id: string) => deleteMemory(id))
+  const preferencePayload = () => {
+    const signals = getPreferenceSignals()
+    const projectId = getActiveProjectId()
+    return {
+      signals,
+      dismissedKeys: getDismissedPreferenceKeys(),
+      profile: buildUsageHabitProfile(
+        getConversations(projectId),
+        getAssistants(projectId),
+        getSettings().timeZone,
+        Date.now(),
+        signals
+      )
+    }
+  }
+  ipcMain.handle('preferences:get', () => preferencePayload())
+  ipcMain.handle('preferences:refresh', () => {
+    syncPreferenceSignalsFromConversations()
+    return preferencePayload()
+  })
+  ipcMain.handle('preferences:update', (_, signal: PreferenceSignal) => {
+    const current = getPreferenceSignals()
+    const next = current.some((item) => item.key === signal.key)
+      ? current.map((item) => item.key === signal.key ? { ...item, ...signal, id: item.key, key: item.key } : item)
+      : current
+    savePreferenceSignals(next)
+    return preferencePayload()
+  })
+  ipcMain.handle('preferences:add', (_, input: { label: string; instruction: string; category?: PreferenceSignal['category'] }) => {
+    const created = createManualPreferenceSignal(input)
+    if (!created) throw new Error('偏好名称与指令不能为空')
+    savePreferenceSignals([created, ...getPreferenceSignals()])
+    return preferencePayload()
+  })
+  ipcMain.handle('preferences:delete', (_, key: string) => {
+    dismissPreferenceSignal(key)
+    return preferencePayload()
+  })
+  const requireLocalEngine = () => {
+    const runtime = getLocalEngineRuntime()
+    if (!runtime) throw new Error('本地引擎尚未初始化')
+    return runtime
+  }
+  const refreshLocalEngineUi = () => {
+    syncLocalEngineProvider()
+    broadcastLocalEngineState()
+  }
+  const broadcastLocalEngineState = () => {
+    emitLocalEngineProgress(localEngineSnapshot())
+    broadcastSettingsChange(getSettings())
+  }
+  ipcMain.handle('local-engine:get', () => localEngineSnapshot())
+  ipcMain.handle('local-engine:refresh', async () => {
+    await requireLocalEngine().refresh()
+    refreshLocalEngineUi()
+    return localEngineSnapshot()
+  })
+  ipcMain.handle('local-engine:install', async () => {
+    await requireLocalEngine().installEngine()
+    refreshLocalEngineUi()
+    return localEngineSnapshot()
+  })
+  ipcMain.handle('local-engine:download', async (_, id: string) => {
+    await requireLocalEngine().downloadModel(id)
+    refreshLocalEngineUi()
+    return localEngineSnapshot()
+  })
+  ipcMain.handle('local-engine:cancel', (_, id: string) => {
+    requireLocalEngine().cancelDownload(id)
+  })
+  ipcMain.handle('local-engine:delete', async (_, id: string) => {
+    await requireLocalEngine().deleteModel(id)
+    refreshLocalEngineUi()
+    return localEngineSnapshot()
+  })
+  ipcMain.handle('local-engine:active', async (_, id: string | null) => {
+    await requireLocalEngine().setActiveModel(id)
+    refreshLocalEngineUi()
+    return localEngineSnapshot()
+  })
+  ipcMain.handle('local-engine:resident', async (_, enabled: boolean) => {
+    await requireLocalEngine().setResident(enabled)
+    refreshLocalEngineUi()
+    return localEngineSnapshot()
+  })
+  ipcMain.handle('local-engine:directory', async (_, directory?: string) => {
+    if (directory !== undefined) {
+      await requireLocalEngine().setModelsDirectory(directory)
+      refreshLocalEngineUi()
+    }
+    return localEngineSnapshot()
+  })
+  ipcMain.handle('local-engine:open-directory', async () => {
+    const directory = requireLocalEngine().getModelsDirectory()
+    const failure = await shell.openPath(directory)
+    return failure || null
+  })
+  ipcMain.handle('local-engine:pick-directory', async () => {
+    const picked = await dialog.showOpenDialog({
+      title: '选择本地模型下载目录',
+      properties: ['openDirectory', 'createDirectory'],
+      defaultPath: requireLocalEngine().getModelsDirectory()
+    })
+    if (picked.canceled || picked.filePaths.length === 0) return null
+    return requireLocalEngine().setModelsDirectory(picked.filePaths[0])
+  })
+  ipcMain.handle('local-engine:add-custom-model', async (_, input: {
+    url?: string
+    name?: string
+    description?: string
+    sizeGb?: number
+  }) => {
+    await requireLocalEngine().addCustomModel(input)
+    refreshLocalEngineUi()
+    return localEngineSnapshot()
+  })
+  ipcMain.handle('local-engine:pick-custom-model', async () => {
+    const picked = await dialog.showOpenDialog({
+      title: '选择本地 GGUF 模型文件',
+      properties: ['openFile'],
+      filters: [{ name: 'GGUF 模型', extensions: ['gguf'] }]
+    })
+    if (picked.canceled || picked.filePaths.length === 0) return null
+    await requireLocalEngine().addCustomModel({ filePath: picked.filePaths[0] })
+    refreshLocalEngineUi()
+    return localEngineSnapshot()
+  })
   ipcMain.handle('tool:save', (_, tool) => {
     const saved = saveTool(tool)
     void mcpRuntimeManager.invalidate(saved.id)
@@ -2420,7 +2744,7 @@ app.whenReady().then(() => {
   ipcMain.handle('workspace-agent:permission-mode:set', (_event, payload: { conversationId?: string; mode?: string }) => {
     const conversationId = String(payload?.conversationId ?? '')
     if (!conversationId) throw new Error('conversationId is required')
-    const mode: AgentPermissionMode = payload?.mode === 'auto' || payload?.mode === 'full' ? payload.mode : 'ask'
+    const mode: AgentPermissionMode = payload?.mode === 'ask' || payload?.mode === 'auto' || payload?.mode === 'full' ? payload.mode : DEFAULT_APPROVAL_MODE
     // 1. Runtime first: a running task picks this up on its next tool call.
     conversationPermissionModes.set(conversationId, mode)
     // 2. Persist on the conversation so a restart or resume keeps the policy.
@@ -2540,6 +2864,7 @@ app.whenReady().then(() => {
           signal: active.controller.signal,
           onProgress: (incoming) => {
             const progress = stampProgress(incoming)
+            syncBrowserAgentProgress(progress)
             const index = snapshot.activities.findIndex(activity => activity.id === progress.activity.id)
             if (index < 0) snapshot.activities = [...snapshot.activities, progress.activity].slice(-WORKSPACE_ACTIVITY_HISTORY)
             else snapshot.activities[index] = progress.activity
@@ -2555,7 +2880,7 @@ app.whenReady().then(() => {
             const id = randomUUID()
             const approvalPrompt: import('../shared/types').WorkspaceApprovalPrompt = {
               id, conversationId: request.conversationId, purpose: prompt.purpose,
-              tool: prompt.tool, preview: prompt.preview, workspaceName: request.workspace.displayName,
+              tool: prompt.tool ?? 'action', preview: prompt.preview, workspaceName: request.workspace.displayName,
               canWrite: prompt.canWrite, isScript: false
             }
             // The Harness engine takes a boolean: a delegated task cannot carry a
@@ -2563,12 +2888,22 @@ app.whenReady().then(() => {
             return await new Promise<boolean>((resolvePromise) => {
               const finish = (outcome: import('./workspaceAgent').WorkspaceToolApprovalOutcome) => {
                 pendingWorkspaceApprovals.delete(id)
+                if (browserApprovalIds.get(request.conversationId) === id) {
+                  browserApprovalIds.delete(request.conversationId)
+                  setBrowserAgentStatus(request.conversationId, 'waiting')
+                }
                 approvalSignal.removeEventListener('abort', handleAbort)
                 resolvePromise(outcome.approved)
               }
               const handleAbort = () => finish({ approved: false })
               if (approvalSignal.aborted) { finish({ approved: false }); return }
               pendingWorkspaceApprovals.set(id, { senderId: sender.id, resolve: finish })
+              browserApprovalIds.set(request.conversationId, id)
+              setBrowserAgentStatus(request.conversationId, 'approval_required', {
+                task: approvalPrompt.purpose ?? approvalPrompt.tool,
+                detail: approvalPrompt.preview,
+                approval: { id, purpose: approvalPrompt.purpose ?? approvalPrompt.tool, tool: approvalPrompt.tool ?? 'action', preview: approvalPrompt.preview }
+              })
               approvalSignal.addEventListener('abort', handleAbort, { once: true })
               sender.send('workspace-agent:approval-requested', approvalPrompt)
             })
@@ -2592,6 +2927,7 @@ app.whenReady().then(() => {
         prepared.request,
         (incoming) => {
           const progress = stampProgress(incoming)
+          syncBrowserAgentProgress(progress)
           const index = snapshot.activities.findIndex(activity => activity.id === progress.activity.id)
           const previous = snapshot.activities[index]
           if (index < 0) snapshot.activities = [...snapshot.activities, progress.activity].slice(-WORKSPACE_ACTIVITY_HISTORY)
@@ -2628,6 +2964,10 @@ app.whenReady().then(() => {
           return await new Promise<import('./workspaceAgent').WorkspaceToolApprovalOutcome>((resolvePromise) => {
             const finish = (outcome: import('./workspaceAgent').WorkspaceToolApprovalOutcome) => {
               pendingWorkspaceApprovals.delete(id)
+              if (browserApprovalIds.get(request.conversationId) === id) {
+                browserApprovalIds.delete(request.conversationId)
+                setBrowserAgentStatus(request.conversationId, 'waiting')
+              }
               approvalSignal.removeEventListener('abort', handleAbort)
               sender.removeListener('destroyed', handleAbort)
               sender.removeListener('render-process-gone', handleAbort)
@@ -2638,6 +2978,12 @@ app.whenReady().then(() => {
             const handleAbort = () => finish({ approved: false })
             if (approvalSignal.aborted) { finish({ approved: false }); return }
             pendingWorkspaceApprovals.set(id, { senderId: sender.id, resolve: finish })
+            browserApprovalIds.set(request.conversationId, id)
+            setBrowserAgentStatus(request.conversationId, 'approval_required', {
+              task: prompt.purpose ?? prompt.tool ?? 'action',
+              detail: prompt.preview,
+              approval: { id, purpose: prompt.purpose ?? prompt.tool ?? 'action', tool: prompt.tool ?? 'action', preview: prompt.preview }
+            })
             approvalSignal.addEventListener('abort', handleAbort, { once: true })
             sender.once('destroyed', handleAbort)
             sender.once('render-process-gone', handleAbort)
@@ -2652,12 +2998,10 @@ app.whenReady().then(() => {
           })
         },
         active.controller.signal,
-        (runtimeEvent) => runLedger.record(
-          run.id,
-          runtimeEvent.type,
-          runtimeEvent.status,
-          runtimeEvent.details
-        ),
+        (runtimeEvent) => {
+          syncBrowserAgentRuntime(runtimeEvent, request.conversationId)
+          runLedger.record(run.id, runtimeEvent.type, runtimeEvent.status, runtimeEvent.details)
+        },
         run.id,
         async (interaction, interactionSignal = active.controller.signal) => {
           const store = workspaceInteractionStore()
@@ -2754,6 +3098,16 @@ app.whenReady().then(() => {
           savedCharacters: result.contextSavings?.savedCharacters ?? 0
         })
         notifyRunOutcome('succeeded', request.settings.language, undefined, result.changedFiles.length)
+      } else if (result.plan.status === 'waiting') {
+        const reason = result.plan.verification || 'Workspace goal is waiting for your input'
+        writeMainLog(
+          `Workspace request paused waiting for input: conversation=${request.conversationId}, durationMs=${durationMs}, changedFiles=${result.changedFiles.length}.`
+        )
+        runLedger.record(run.id, 'run_waiting', 'waiting', {
+          durationMs,
+          changedFiles: result.changedFiles.length
+        })
+        notifyRunOutcome('waiting', request.settings.language, reason, result.changedFiles.length)
       } else {
         const reason = result.plan.verification || 'Workspace goal did not pass completion verification'
         writeMainLog(
@@ -2765,7 +3119,7 @@ app.whenReady().then(() => {
           errorCategory: 'goal_incomplete',
           error: reason
         })
-        notifyRunOutcome(result.plan.status === 'waiting' ? 'waiting' : 'failed', request.settings.language, reason, result.changedFiles.length)
+        notifyRunOutcome('failed', request.settings.language, reason, result.changedFiles.length)
       }
       return saved
     } catch (error) {

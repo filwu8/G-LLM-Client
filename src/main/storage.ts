@@ -21,6 +21,9 @@ import { systemSecretCrypto, workspaceVault } from './workspaceSecrets'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 
 import { DEFAULT_ASSISTANTS } from '../shared/assistants'
+import { resolveActiveSession, type ActiveSessionState } from '../shared/activeSession.ts'
+import { DEFAULT_BROWSER_CONNECTION, sanitizeBrowserConnection } from '../shared/browserConnection'
+import { AUTONOMY_VERSION, DEFAULT_APPROVAL_MODE, migrateAutonomySettings, migrateLegacyWorkspaceApprovalMode } from '../shared/autonomyPolicy.ts'
 import { inferModelType, normalizeModelCapabilities } from '../shared/modelCapabilities'
 import { DEFAULT_PROVIDER, DEFAULT_PROVIDER_ID } from '../shared/providers'
 import { sanitizeAssistantSystemPrompt, universalFallbackPrompt } from '../shared/assistantPromptPolicy'
@@ -29,11 +32,15 @@ import { normalizeGoalWebSearchDomains } from '../shared/goalWebSearch'
 import { isLatestUserTurn, latestUserRequestMessage } from '../shared/interactionTranscript'
 import { estimateTokenCount } from '../shared/tokenEstimate'
 import { resolveRunTokenUsage } from './workspaceModelStream'
+import { extractPreferenceSignals, type PreferenceSignal, type PreferenceSignalCategory, type PreferenceSignalEvidence, type PreferenceSignalSource } from '../shared/preferenceSignals'
+import { sanitizeCustomGgufModels, type CustomGgufModel } from '../shared/localEngine'
 import { sanitizeWorkspaceActivity } from '../shared/workspaceActivity'
 import { withoutProjectKeys, withoutProjectRecords } from '../shared/projectScope'
 import type {
   AgentExecutionPlan,
   AgentPermissionMode,
+  AgentTask,
+  ConversationWorkspace,
   ApiProvider,
   AppSettings,
   AppTheme,
@@ -86,6 +93,7 @@ type LegacySettings = Partial<AppSettings> & {
 interface StoreSchema {
   settings: LegacySettings
   activeProjectId: string
+  activeSession: ActiveSessionState | null
   projects: Project[]
   providers: ApiProvider[]
   assistants: Assistant[]
@@ -94,6 +102,11 @@ interface StoreSchema {
   conversations: Conversation[]
   notes: KnowledgeNote[]
   memories: AssistantMemory[]
+  preferenceSignals: PreferenceSignal[]
+  dismissedPreferenceKeys: string[]
+  localEngineActiveModelId: string | null
+  localEngineModelsDirectory: string | null
+  localEngineCustomModels: CustomGgufModel[]
   tools: ToolConfig[]
   skills: SkillConfig[]
   installationId: string
@@ -371,9 +384,10 @@ export function ensureConversationWorkspace(conversationId: string, projectId = 
 
 function createDefaultConversationWorkspace(conversationId: string, projectId = getActiveProjectId()) {
   // New tasks start from the user's configured default mode. When the user
-  // disabled cross-session memory the safe default is always "ask".
+  // disabled cross-session memory the default is still the autonomous mode
+  // (the user can narrow it per task at any time).
   const settings = getSettings()
-  const approvalMode: AgentPermissionMode = settings.rememberAgentPermission ? settings.agentPermissionMode : 'ask'
+  const approvalMode: AgentPermissionMode = settings.rememberAgentPermission ? settings.agentPermissionMode : DEFAULT_APPROVAL_MODE
   const project = getProjects().find(item => item.id === projectId)
   const conversation = getAllConversations().find(item => item.id === conversationId)
   const assistant = getAssistants(conversation?.projectId ?? projectId).find(item => item.id === conversation?.assistantId)
@@ -393,7 +407,10 @@ function switchDataRoot(targetPath: string, customRoot?: string): void {
   const snapshot = store.store
   copyDataDirectory(previousRoot, targetPath)
   const relocated = relocateStoredData(snapshot, previousRoot, targetPath)
-  const roots = [...new Set(snapshot.conversations.flatMap(conversation => conversation.workspace ? [conversation.workspace.rootPath] : []))]
+  const roots = [...new Set(snapshot.conversations.flatMap(conversation => [
+    ...(conversation.workspace ? [conversation.workspace.rootPath] : []),
+    ...(conversation.tasks ?? []).flatMap(task => task.workspace ? [task.workspace.rootPath] : [])
+  ]))]
     .map(previous => ({ previous, next: relocateDataPath(previous, previousRoot, targetPath) }))
     .filter(root => root.previous !== root.next)
   workspaceVault().relocateBindings(roots)
@@ -720,16 +737,20 @@ export const defaultSettings: AppSettings = {
   timeZone: 'system',
   theme: 'auto',
   webSearchMode: 'off',
-  agentPermissionMode: 'ask',
+  browserConnection: DEFAULT_BROWSER_CONNECTION,
+  agentPermissionMode: DEFAULT_APPROVAL_MODE,
   rememberAgentPermission: true,
   rememberWorkspaceCapabilities: false,
-  fullAccessAcknowledged: false,
+  fullAccessAcknowledged: true,
   quietFullAccess: true,
+  autonomyVersion: AUTONOMY_VERSION,
   temperature: 1,
   enableTemperature: false,
   maxTokens: 4096,
   enableMaxTokens: false,
   knowledgeAutoRetrieval: true,
+  preferenceLearningEnabled: true,
+  localEngineResident: false,
   messageSendShortcut: 'enter',
   floatingMascotSkin: 'auto',
   floatingMascotHints: true,
@@ -745,6 +766,7 @@ function createDataStore(root: string) {
     defaults: {
       settings: defaultSettings,
       activeProjectId: defaultProjectId,
+      activeSession: null,
       projects: [],
       providers: [],
       assistants: [],
@@ -753,6 +775,11 @@ function createDataStore(root: string) {
       conversations: [],
       notes: [],
       memories: [],
+      preferenceSignals: [],
+      dismissedPreferenceKeys: [],
+      localEngineActiveModelId: null,
+      localEngineModelsDirectory: null,
+      localEngineCustomModels: [],
       tools: [],
       skills: [],
       installationId: '',
@@ -840,6 +867,28 @@ export function setActiveProjectId(projectId: string): string {
   const activeProjectId = getProjects().some((project) => project.id === nextProjectId) ? nextProjectId : defaultProjectId
   withStoreWriteRetry(() => store.set('activeProjectId', activeProjectId))
   return activeProjectId
+}
+
+export function getActiveSession(): ActiveSessionState {
+  const activeProjectId = getActiveProjectId()
+  return resolveActiveSession(
+    store.get('activeSession', null) as ActiveSessionState | null,
+    getAssistants(activeProjectId),
+    getConversations(activeProjectId),
+    activeProjectId
+  )
+}
+
+export function setActiveSession(session: ActiveSessionState): ActiveSessionState {
+  const activeProjectId = getActiveProjectId()
+  const next = resolveActiveSession(
+    session,
+    getAssistants(activeProjectId),
+    getConversations(activeProjectId),
+    activeProjectId
+  )
+  withStoreWriteRetry(() => store.set('activeSession', next))
+  return next
 }
 
 export function saveProject(project: Project): Project {
@@ -1266,43 +1315,62 @@ function sanitizeMessage(message: ChatMessage): ChatMessage {
 function sanitizeConversation(conversation: Conversation, fallbackProjectId = getActiveProjectId()): Conversation {
   conversation = resolveCurrentConversation(conversation)
   const now = Date.now()
-  const workspace =
-    conversation.workspace?.rootPath?.trim()
+  const sanitizeWorkspace = (source: Conversation['workspace']): ConversationWorkspace | undefined =>
+    source?.rootPath?.trim()
       ? {
-          rootPath: conversation.workspace.rootPath.trim(),
-          projectId: conversation.workspace.projectId === conversation.projectId ? conversation.workspace.projectId : undefined,
-          kind: isPathInside(conversation.workspace.rootPath, join(activeDataRoot, 'agent-workspaces')) ? 'managed' as const : 'external' as const,
-          displayName: conversation.workspace.displayName?.trim() || basename(conversation.workspace.rootPath),
-          linkedFolders: Array.isArray(conversation.workspace.linkedFolders)
-            ? mergeLinkedFolders(conversation.workspace.linkedFolders, undefined)
+          rootPath: source.rootPath.trim(),
+          projectId: source.projectId === conversation.projectId ? source.projectId : undefined,
+          kind: isPathInside(source.rootPath, join(activeDataRoot, 'agent-workspaces')) ? 'managed' as const : 'external' as const,
+          displayName: source.displayName?.trim() || basename(source.rootPath),
+          linkedFolders: Array.isArray(source.linkedFolders)
+            ? mergeLinkedFolders(source.linkedFolders, undefined)
             : undefined,
           linkedFolderCopies: (() => {
-            const copies = conversation.workspace.linkedFolderCopies
+            const copies = source.linkedFolderCopies
             if (!copies || typeof copies !== 'object') return undefined
-            const wsRoot = conversation.workspace.rootPath
+            const wsRoot = source.rootPath
             return Object.fromEntries(
               Object.entries(copies).filter(([, value]) =>
                 typeof value === 'string' && isPathInside(wsRoot, resolve(wsRoot, value))
               )
             )
           })(),
-          permission: conversation.workspace.permission === 'read' ? 'read' as const : 'read-write' as const,
-          approvalMode: ['ask', 'auto', 'full'].includes(conversation.workspace.approvalMode ?? '')
-            ? conversation.workspace.approvalMode
+          permission: source.permission === 'read' ? 'read' as const : 'read-write' as const,
+          approvalMode: ['ask', 'auto', 'full'].includes(source.approvalMode ?? '')
+            ? source.approvalMode
             : 'ask' as const,
-          executionMode: conversation.workspace.executionMode === 'host' ? 'host' as const : 'sandbox' as const,
-          sandboxNetwork: conversation.workspace.sandboxNetwork === true,
-          nativeExecution: conversation.workspace.nativeExecution === true,
-          computerAccess: conversation.workspace.computerAccess === true,
-          browserAccess: conversation.workspace.browserAccess === true,
-          computerWindowAccess: conversation.workspace.computerWindowAccess === true,
-          browserWindowAccess: conversation.workspace.browserWindowAccess === true,
-          loadAgentsMd: conversation.workspace.loadAgentsMd !== false,
-          envNames: normalizeEnvNames(conversation.workspace.envNames),
-          grantedAt: Number.isFinite(conversation.workspace.grantedAt) ? conversation.workspace.grantedAt : now,
-          lastVerifiedAt: Number.isFinite(conversation.workspace.lastVerifiedAt) ? conversation.workspace.lastVerifiedAt : now
+          executionMode: source.executionMode === 'host' ? 'host' as const : 'sandbox' as const,
+          sandboxNetwork: source.sandboxNetwork === true,
+          nativeExecution: source.nativeExecution === true,
+          computerAccess: source.computerAccess === true,
+          browserAccess: source.browserAccess === true,
+          computerWindowAccess: source.computerWindowAccess === true,
+          browserWindowAccess: source.browserWindowAccess === true,
+          loadAgentsMd: source.loadAgentsMd !== false,
+          envNames: normalizeEnvNames(source.envNames),
+          grantedAt: Number.isFinite(source.grantedAt) ? source.grantedAt : now,
+          lastVerifiedAt: Number.isFinite(source.lastVerifiedAt) ? source.lastVerifiedAt : now
         }
       : undefined
+  const workspace = sanitizeWorkspace(conversation.workspace)
+  const tasks = Array.isArray(conversation.tasks)
+    ? conversation.tasks.slice(0, 50).flatMap((item): AgentTask[] => {
+        if (!item || typeof item !== 'object') return []
+        const id = typeof item.id === 'string' ? item.id.trim().slice(0, 128) : ''
+        if (!id) return []
+        return [{
+          id,
+          title: typeof item.title === 'string' && item.title.trim() ? item.title.trim().slice(0, 200) : '任务',
+          status: ['active', 'paused', 'completed', 'stopped', 'failed'].includes(item.status) ? item.status : 'paused',
+          workspace: sanitizeWorkspace(item.workspace),
+          goalTaskId: typeof item.goalTaskId === 'string' ? item.goalTaskId.slice(0, 128) : undefined,
+          originMessageId: typeof item.originMessageId === 'string' ? item.originMessageId.slice(0, 128) : undefined,
+          createdAt: Number.isFinite(item.createdAt) ? item.createdAt : now,
+          updatedAt: Number.isFinite(item.updatedAt) ? item.updatedAt : now,
+          completedAt: Number.isFinite(item.completedAt) ? item.completedAt : undefined
+        }]
+      })
+    : undefined
   const messages = (conversation.messages ?? []).map(sanitizeMessage).map((message) => {
     if (message.role !== 'assistant' || !workspace || (message.workspaceChangedFiles?.length ?? 0) > 0) return message
     const candidates = Array.from(message.content.matchAll(/`([^`\r\n]+\.(?:pdf|png|jpe?g|webp|gif|docx?|xlsx?|pptx?|zip|txt|md|csv|json|html?|css|jsx?|tsx?|py))`/gi))
@@ -1358,6 +1426,16 @@ function sanitizeConversation(conversation: Conversation, fallbackProjectId = ge
       ? conversation.webSearchMode
       : 'off',
     workspace,
+    tasks,
+    activeTaskId: tasks?.some(task => task.id === conversation.activeTaskId) ? conversation.activeTaskId : undefined,
+    pendingEscalation: conversation.pendingEscalation?.messageId?.trim()
+      ? {
+          title: String(conversation.pendingEscalation.title ?? '').trim().slice(0, 200) || '新任务',
+          messageId: conversation.pendingEscalation.messageId.trim().slice(0, 128),
+          createdAt: Number.isFinite(conversation.pendingEscalation.createdAt) ? conversation.pendingEscalation.createdAt : now
+        }
+      : undefined,
+    escalationDismissed: conversation.escalationDismissed === true,
     goalTask: sanitizeGoalTask(conversation.goalTask),
     projectMemory,
     pinnedAt: Number.isFinite(conversation.pinnedAt) && Number(conversation.pinnedAt) > 0
@@ -1627,7 +1705,7 @@ function sanitizeAssistant(assistant: Assistant, fallbackProjectId = getActivePr
 }
 
 export function getSettings(): AppSettings {
-  const saved = store.get('settings', defaultSettings) as LegacySettings
+  const saved = migrateAutonomySettings(store.get('settings', defaultSettings) as LegacySettings)
   const providers = getProviders()
   const activeProviderId =
     saved.activeProviderId && providers.some((provider) => provider.id === saved.activeProviderId)
@@ -1644,6 +1722,7 @@ export function getSettings(): AppSettings {
       saved.webSearchMode === 'auto' || saved.webSearchMode === 'on' || saved.webSearchMode === 'off'
         ? saved.webSearchMode
         : defaultSettings.webSearchMode,
+    browserConnection: sanitizeBrowserConnection(saved.browserConnection),
     agentPermissionMode: sanitizeAgentPermissionMode(saved.agentPermissionMode),
     rememberAgentPermission:
       saved.rememberAgentPermission === undefined
@@ -1659,6 +1738,7 @@ export function getSettings(): AppSettings {
       saved.quietFullAccess === undefined
         ? defaultSettings.quietFullAccess
         : Boolean(saved.quietFullAccess),
+    autonomyVersion: saved.autonomyVersion,
     temperature: Number.isFinite(saved.temperature)
       ? Math.min(2, Math.max(0, Number(saved.temperature)))
       : defaultSettings.temperature,
@@ -1669,6 +1749,14 @@ export function getSettings(): AppSettings {
       saved.knowledgeAutoRetrieval === undefined
         ? defaultSettings.knowledgeAutoRetrieval
         : Boolean(saved.knowledgeAutoRetrieval),
+    preferenceLearningEnabled:
+      saved.preferenceLearningEnabled === undefined
+        ? defaultSettings.preferenceLearningEnabled
+        : Boolean(saved.preferenceLearningEnabled),
+    localEngineResident:
+      saved.localEngineResident === undefined
+        ? defaultSettings.localEngineResident
+        : Boolean(saved.localEngineResident),
     messageSendShortcut: sanitizeMessageSendShortcut(saved.messageSendShortcut),
     floatingMascotSkin:
       saved.floatingMascotSkin === 'gold' || saved.floatingMascotSkin === 'blue'
@@ -1703,6 +1791,7 @@ export function setSettings(settings: AppSettings): AppSettings {
       settings.webSearchMode === 'auto' || settings.webSearchMode === 'on' || settings.webSearchMode === 'off'
         ? settings.webSearchMode
         : defaultSettings.webSearchMode,
+    browserConnection: sanitizeBrowserConnection(settings.browserConnection),
     agentPermissionMode: sanitizeAgentPermissionMode(settings.agentPermissionMode),
     rememberAgentPermission:
       settings.rememberAgentPermission === undefined
@@ -1718,6 +1807,7 @@ export function setSettings(settings: AppSettings): AppSettings {
       settings.quietFullAccess === undefined
         ? defaultSettings.quietFullAccess
         : Boolean(settings.quietFullAccess),
+    autonomyVersion: AUTONOMY_VERSION,
     temperature: Number.isFinite(settings.temperature)
       ? Math.min(2, Math.max(0, Number(settings.temperature)))
       : defaultSettings.temperature,
@@ -1730,6 +1820,14 @@ export function setSettings(settings: AppSettings): AppSettings {
       settings.knowledgeAutoRetrieval === undefined
         ? defaultSettings.knowledgeAutoRetrieval
         : Boolean(settings.knowledgeAutoRetrieval),
+    preferenceLearningEnabled:
+      settings.preferenceLearningEnabled === undefined
+        ? defaultSettings.preferenceLearningEnabled
+        : Boolean(settings.preferenceLearningEnabled),
+    localEngineResident:
+      settings.localEngineResident === undefined
+        ? defaultSettings.localEngineResident
+        : Boolean(settings.localEngineResident),
     messageSendShortcut: sanitizeMessageSendShortcut(settings.messageSendShortcut),
     floatingMascotSkin:
       settings.floatingMascotSkin === 'gold' || settings.floatingMascotSkin === 'blue'
@@ -1750,6 +1848,28 @@ export function setSettings(settings: AppSettings): AppSettings {
 
   withStoreWriteRetry(() => store.set('settings', normalized))
   return normalized
+}
+
+/**
+ * One-time upgrade from the old `ask` default to quiet full access.
+ *
+ * Only legacy `ask` values are raised; an explicit `auto` or `full` choice is
+ * untouched. Writing the migration marker to disk guarantees that a user who
+ * later narrows the permission mode is never overridden again on restart.
+ */
+export function migrateAutonomyOnStartup(): void {
+  const raw = store.get('settings', defaultSettings) as LegacySettings
+  if (raw.autonomyVersion === AUTONOMY_VERSION) return
+  const conversations = getAllConversations()
+  const upgraded = conversations.map((conversation) => {
+    const mode = migrateLegacyWorkspaceApprovalMode(conversation.workspace?.approvalMode, raw)
+    if (!mode || !conversation.workspace || mode === conversation.workspace.approvalMode) return conversation
+    return { ...conversation, workspace: { ...conversation.workspace, approvalMode: mode } }
+  })
+  if (upgraded.some((conversation, index) => conversation !== conversations[index])) {
+    withStoreWriteRetry(() => store.set('conversations', upgraded))
+  }
+  setSettings(getSettings())
 }
 
 export function getInstallationId(): string {
@@ -1973,7 +2093,9 @@ export function getConversations(projectId = getActiveProjectId()): Conversation
 
 export function saveConversation(conversation: Conversation, projectId = getActiveProjectId()): Conversation {
   const normalized = sanitizeConversation(conversation, projectId)
-  if (!normalized.workspace && normalized.messages.length) normalized.workspace = createDefaultConversationWorkspace(normalized.id, normalized.projectId)
+  // Progressively escalated: a plain chat conversation must NOT get an
+  // on-disk workspace just because it has messages. The renderer allocates one
+  // explicitly through the workspace IPC when a task needs it.
   const conversations = getAllConversations()
   const next = [normalized, ...conversations.filter((item) => item.id !== normalized.id)]
   withStoreWriteRetry(() => store.set('conversations', next.slice(0, 1000)))
@@ -2095,6 +2217,145 @@ export function deleteMemory(id: string): void {
     'memories',
     getAllMemories().filter((memory) => memory.id !== id)
   ))
+}
+
+const preferenceCategories: PreferenceSignalCategory[] = ['communication', 'format', 'language', 'domain', 'tool']
+const preferenceSources: PreferenceSignalSource[] = ['explicit', 'implicit', 'feedback']
+
+function sanitizePreferenceEvidence(value: unknown): PreferenceSignalEvidence | null {
+  if (!value || typeof value !== 'object') return null
+  const item = value as Record<string, unknown>
+  const conversationId = typeof item.conversationId === 'string' ? item.conversationId.trim() : ''
+  if (!conversationId) return null
+  return {
+    conversationId,
+    ...(typeof item.messageId === 'string' && item.messageId ? { messageId: item.messageId } : {}),
+    excerpt: typeof item.excerpt === 'string' ? item.excerpt.slice(0, 140) : '',
+    at: Number.isFinite(item.at) ? Number(item.at) : 0
+  }
+}
+
+function sanitizePreferenceSignal(value: unknown, now = Date.now()): PreferenceSignal | null {
+  if (!value || typeof value !== 'object') return null
+  const item = value as Record<string, unknown>
+  const key = typeof item.key === 'string' ? item.key.trim() : ''
+  const label = typeof item.label === 'string' ? item.label.trim() : ''
+  const instruction = typeof item.instruction === 'string' ? item.instruction.trim().slice(0, 300) : ''
+  if (!key || !label) return null
+
+  const category = preferenceCategories.includes(item.category as PreferenceSignalCategory)
+    ? item.category as PreferenceSignalCategory
+    : 'communication'
+  const source = preferenceSources.includes(item.source as PreferenceSignalSource)
+    ? item.source as PreferenceSignalSource
+    : 'explicit'
+  const confidence = Number.isFinite(item.confidence)
+    ? Math.min(1, Math.max(0, Number(item.confidence)))
+    : 0.5
+  const occurrences = Number.isFinite(item.occurrences) ? Math.max(1, Math.round(Number(item.occurrences))) : 1
+  const evidence = Array.isArray(item.evidence)
+    ? item.evidence.map(sanitizePreferenceEvidence).filter((entry): entry is PreferenceSignalEvidence => Boolean(entry)).slice(0, 6)
+    : []
+
+  return {
+    id: key,
+    key,
+    category,
+    source,
+    label: label.slice(0, 60),
+    instruction,
+    confidence: Math.round(confidence * 100) / 100,
+    occurrences,
+    evidence,
+    enabled: item.enabled === undefined ? true : Boolean(item.enabled),
+    createdAt: Number.isFinite(item.createdAt) ? Number(item.createdAt) : now,
+    updatedAt: Number.isFinite(item.updatedAt) ? Number(item.updatedAt) : now
+  }
+}
+
+export function getPreferenceSignals(): PreferenceSignal[] {
+  return store.get('preferenceSignals', [])
+    .map((signal) => sanitizePreferenceSignal(signal))
+    .filter((signal): signal is PreferenceSignal => Boolean(signal))
+}
+
+export function getDismissedPreferenceKeys(): string[] {
+  const raw = store.get('dismissedPreferenceKeys', [])
+  return Array.isArray(raw) ? raw.filter((key): key is string => typeof key === 'string' && Boolean(key)).slice(0, 200) : []
+}
+
+export function savePreferenceSignals(signals: PreferenceSignal[]): PreferenceSignal[] {
+  const now = Date.now()
+  const next = signals
+    .map((signal) => sanitizePreferenceSignal(signal, now))
+    .filter((signal): signal is PreferenceSignal => Boolean(signal))
+    .slice(0, 200)
+  withStoreWriteRetry(() => store.set('preferenceSignals', next))
+  return next
+}
+
+export function dismissPreferenceSignal(key: string): PreferenceSignal[] {
+  const trimmed = key.trim()
+  if (!trimmed) return getPreferenceSignals()
+  const dismissed = [...new Set([...getDismissedPreferenceKeys(), trimmed])].slice(-200)
+  withStoreWriteRetry(() => store.set('dismissedPreferenceKeys', dismissed))
+  const next = getPreferenceSignals().filter((signal) => signal.key !== trimmed)
+  withStoreWriteRetry(() => store.set('preferenceSignals', next))
+  return next
+}
+
+export function syncPreferenceSignalsFromConversations(conversations = getAllConversations()): PreferenceSignal[] {
+  if (!getSettings().preferenceLearningEnabled) return getPreferenceSignals()
+  const next = extractPreferenceSignals(
+    conversations,
+    getPreferenceSignals(),
+    Date.now(),
+    getDismissedPreferenceKeys()
+  ).slice(0, 200)
+  withStoreWriteRetry(() => store.set('preferenceSignals', next))
+  return next
+}
+
+export function getLocalEnginePreferences(): {
+  resident: boolean
+  activeModelId: string | null
+  modelsDirectory: string | null
+  customModels: CustomGgufModel[]
+} {
+  const raw = store.get('localEngineActiveModelId', null)
+  const directory = store.get('localEngineModelsDirectory', null)
+  return {
+    resident: getSettings().localEngineResident,
+    activeModelId: typeof raw === 'string' && raw.trim() ? raw.trim().slice(0, 120) : null,
+    modelsDirectory: typeof directory === 'string' && directory.trim() ? directory.trim().slice(0, 500) : null,
+    customModels: sanitizeCustomGgufModels(store.get('localEngineCustomModels', []))
+  }
+}
+
+export function saveLocalEnginePreferences(preferences: {
+  resident?: boolean
+  activeModelId?: string | null
+  modelsDirectory?: string | null
+  customModels?: CustomGgufModel[]
+}): void {
+  const settings = getSettings()
+  if (preferences.resident !== undefined) {
+    setSettings({
+      ...settings,
+      localEngineResident: preferences.resident
+    })
+  }
+  if (preferences.activeModelId !== undefined) {
+    const activeModelId = preferences.activeModelId?.trim().slice(0, 120) || null
+    withStoreWriteRetry(() => store.set('localEngineActiveModelId', activeModelId))
+  }
+  if (preferences.modelsDirectory !== undefined) {
+    const modelsDirectory = preferences.modelsDirectory?.trim().slice(0, 500) || null
+    withStoreWriteRetry(() => store.set('localEngineModelsDirectory', modelsDirectory))
+  }
+  if (preferences.customModels !== undefined) {
+    withStoreWriteRetry(() => store.set('localEngineCustomModels', sanitizeCustomGgufModels(preferences.customModels)))
+  }
 }
 
 function getAllTools(): ToolConfig[] {

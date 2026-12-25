@@ -8,8 +8,8 @@ import { app } from 'electron'
 import i18next, { type TOptions } from 'i18next'
 
 import { resolveAppLocale, type AppLanguage } from '../shared/i18n'
-import enUS from '../shared/locales/en-US.json'
-import zhCN from '../shared/locales/zh-CN.json'
+import enUS from '../shared/locales/en-US.json' with { type: 'json' }
+import zhCN from '../shared/locales/zh-CN.json' with { type: 'json' }
 
 const mainI18n = i18next.createInstance()
 

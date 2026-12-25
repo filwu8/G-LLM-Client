@@ -201,7 +201,7 @@ test('capability dialog has select-all/clear and settings are saved to the assis
   assert.match(dialog, /agentSettingsAssistantScope/)
   assert.match(panel, /assistantName=\{assistantName\}/)
   assert.match(app, /workspaceAgentDefaults: settings/)
-  assert.match(app, /changeConversationWorkspaceApproval\(currentWorkspace\?\.approvalMode \?\? 'ask', settings, false\)/)
+  assert.match(app, /changeConversationWorkspaceApproval\(currentWorkspace\?\.approvalMode \?\? DEFAULT_APPROVAL_MODE, settings, false\)/)
   assert.match(app, /withAssistantWorkspaceDefaults\(withNewWorkspaceCapabilities/)
   const storage = await readFile(join(repoRoot, 'src/main/storage.ts'), 'utf8')
   assert.match(storage, /workspaceAgentDefaults: sanitizeWorkspaceAgentSettings/)

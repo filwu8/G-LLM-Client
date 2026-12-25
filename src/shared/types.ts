@@ -4,6 +4,9 @@
  * Change Date: 2030-08-01
  */
 
+import type { BrowserConnectionSettings } from './browserConnection'
+import type { PreferenceSignal } from './preferenceSignals'
+
 export type Role = 'system' | 'user' | 'assistant'
 export type MessageSendShortcut = 'enter' | 'ctrl-enter'
 export type ReasoningEffort = 'default' | 'low' | 'medium' | 'high'
@@ -288,6 +291,34 @@ export interface Assistant {
   updatedAt?: number
 }
 
+export type AgentTaskStatus = 'active' | 'paused' | 'completed' | 'stopped' | 'failed'
+
+/**
+ * One concrete job spawned inside a conversation. A conversation may hold
+ * several independent tasks over its lifetime; each task owns its own
+ * workspace when it needs files, tools or a persistent environment.
+ */
+export interface AgentTask {
+  id: string
+  title: string
+  status: AgentTaskStatus
+  workspace?: ConversationWorkspace
+  /** Link to a GoalTask when this task was launched from goal mode. */
+  goalTaskId?: string
+  /** User message that triggered this task. */
+  originMessageId?: string
+  createdAt: number
+  updatedAt: number
+  completedAt?: number
+}
+
+/** A light "create a workspace?" prompt shown when escalation is ambiguous. */
+export interface PendingEscalation {
+  title: string
+  messageId: string
+  createdAt: number
+}
+
 export interface Conversation {
   id: string
   projectId?: string
@@ -298,7 +329,15 @@ export interface Conversation {
   modelId?: string
   reasoningEffort?: ReasoningEffort
   webSearchMode?: WebSearchMode
+  /** Active task's workspace, kept in sync for compatibility with existing runtimes. */
   workspace?: ConversationWorkspace
+  /** All tasks spawned in this conversation, each with its own workspace. */
+  tasks?: AgentTask[]
+  /** Currently active task; undefined means plain chat even if older tasks exist. */
+  activeTaskId?: string
+  pendingEscalation?: PendingEscalation
+  /** Stop asking to escalate in this conversation after the user declines once. */
+  escalationDismissed?: boolean
   goalTask?: GoalTask
   /** Lightweight conversational goal-draft state, used before a GoalTask is created. */
   goalDraft?: GoalDraft
@@ -632,6 +671,7 @@ export type ProviderTemplateId =
   | 'together'
   | 'perplexity'
   | 'ollama'
+  | 'local-engine'
   | 'lm-studio'
   | 'local-compatible'
   | 'anthropic'
@@ -1042,6 +1082,7 @@ export type AgentRunStatus =
   | 'waiting_approval'
   | 'verifying'
   | 'retrying'
+  | 'waiting'
   | 'stopped'
   | 'succeeded'
   | 'failed'
@@ -1063,6 +1104,7 @@ export type AgentRunEventType =
   | 'verification_passed'
   | 'verification_failed'
   | 'run_stopped'
+  | 'run_waiting'
   | 'run_succeeded'
   | 'run_failed'
   | 'run_interrupted'
@@ -1132,6 +1174,8 @@ export interface AppSettings {
   timeZone: string
   theme: AppTheme
   webSearchMode: WebSearchMode
+  /** Which Chromium instance browser_window controls (isolated by default). */
+  browserConnection: BrowserConnectionSettings
   /** Default global permission mode applied to new agent tasks. */
   agentPermissionMode: AgentPermissionMode
   /** When true the permission choice follows the user across sessions. */
@@ -1144,6 +1188,8 @@ export interface AppSettings {
   fullAccessAcknowledged: boolean
   /** On by default: full access runs enabled tools without a per-call prompt. */
   quietFullAccess: boolean
+  /** One-time migration marker for the default autonomy level. */
+  autonomyVersion: number
   temperature: number
   enableTemperature: boolean
   maxTokens: number
@@ -1154,6 +1200,10 @@ export interface AppSettings {
    * user to tick notes by hand.
    */
   knowledgeAutoRetrieval: boolean
+  /** Learn preference signals from local conversation history and inject them into prompts. */
+  preferenceLearningEnabled: boolean
+  /** Keep the built-in CUDA llama-server process alive in the background. */
+  localEngineResident: boolean
   messageSendShortcut: MessageSendShortcut
   floatingMascotSkin: FloatingMascotAppearance
   floatingMascotHints: boolean
@@ -1274,11 +1324,20 @@ export interface AppUpdateInfo {
 
 export type LegalDocument = 'license' | 'third-party' | 'commercial' | 'trademarks'
 
+export interface PreferencePayload {
+  signals: PreferenceSignal[]
+  dismissedKeys: string[]
+  profile: import('./preferenceSignals').UsageHabitProfile
+}
+
+export type { ActiveSessionState } from './activeSession.ts'
+
 export interface AppStateSnapshot {
   appVersion: string
   appBuildCode: string
   dataLocation: DataLocationInfo
   activeProjectId: string
+  activeSession: import('./activeSession.ts').ActiveSessionState
   projects: Project[]
   settings: AppSettings
   providers: ApiProvider[]
@@ -1287,6 +1346,8 @@ export interface AppStateSnapshot {
   workspaceRuns: WorkspaceRunSnapshot[]
   notes: KnowledgeNote[]
   memories: AssistantMemory[]
+  preferenceSignals: PreferenceSignal[]
+  localEngine: import('./localEngine').LocalEngineSnapshot
   tools: ToolConfig[]
   skills: SkillConfig[]
 }

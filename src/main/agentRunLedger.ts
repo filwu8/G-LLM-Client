@@ -32,7 +32,7 @@ const eventFileName = 'agent-runs.jsonl'
 const rotatedEventFileName = 'agent-runs.previous.jsonl'
 const maxPersistedRuns = 100
 const maxEventFileBytes = 5 * 1024 * 1024
-const terminalStatuses = new Set<AgentRunStatus>(['stopped', 'succeeded', 'failed', 'interrupted'])
+const terminalStatuses = new Set<AgentRunStatus>(['stopped', 'succeeded', 'failed', 'interrupted', 'waiting'])
 const recoverableStatuses = new Set<AgentRunStatus>([
   'queued',
   'planning',

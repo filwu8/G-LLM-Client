@@ -42,7 +42,10 @@ const rawStylesheet = readFileSync(new URL('../renderer/src/styles.css', import.
 const stylesheet = withoutMediaQueries(rawStylesheet)
 
 function ruleBody(selector: string): string {
-  const pattern = new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`)
+  // Anchor on the full selector line: an unanchored search for
+  // `.quick-message-bubble` would match the body of
+  // `.quick-message:has(...) .quick-message-bubble` instead.
+  const pattern = new RegExp(`^\\s*${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`, 'm')
   const match = stylesheet.match(pattern)
   assert.ok(match, `${selector} must be declared in styles.css`)
   return match[1]
@@ -95,6 +98,29 @@ test('the chat panel clamps its column so long content cannot widen it', () => {
     /grid-template-columns:\s*minmax\(\s*0\s*,\s*1fr\s*\)/,
     'an auto column sizes to its widest item, which lets one long line push the composer controls off screen'
   )
+})
+
+// The quick (menu-bar) window has a fixed 760px width and shares the same
+// renderer stylesheet. A single long JSON line from a long-running agent run
+// widened .quick-shell's auto column to ~7000px; focus/scrollIntoView then
+// scrolled the overflow:hidden shell horizontally, shifting the titlebar,
+// messages and composer left behind the window edge. Clamping the column keeps
+// the overflow inside the code block, and clip also forbids hidden scrolling.
+test('the quick window clamps its column and forbids hidden horizontal scrolling', () => {
+  const shell = ruleBody('.quick-shell')
+  assert.match(
+    shell,
+    /grid-template-columns:\s*minmax\(\s*0\s*,\s*1fr\s*\)/,
+    'an auto column lets one long line widen the whole quick panel past its fixed 760px window'
+  )
+  assert.match(
+    shell,
+    /overflow:\s*clip\b/,
+    'overflow:hidden is still programmatically scrollable, so focus/scrollIntoView can slide the panel off the left edge'
+  )
+  assert.match(ruleBody('.quick-message-viewport'), /min-width:\s*0/, 'the viewport is a grid item and must be able to shrink')
+  assert.match(ruleBody('.quick-composer'), /min-width:\s*0/, 'the composer is a grid item and must be able to shrink')
+  assert.match(ruleBody('.quick-message-bubble'), /overflow-wrap:\s*anywhere/, 'long unbroken tokens must wrap inside the bubble')
 })
 
 test('the message viewport may shrink below its content width', () => {
@@ -551,4 +577,24 @@ test("the title-bar overlay is re-applied when the window changes display", () =
     /shouldRefreshTitleBarOverlay|refreshTitleBarOverlay/,
     "the display check must run on window move, not only at startup"
   )
+})
+
+test("local engine card clamps its grid columns so long model names cannot widen the drawer", () => {
+  for (const selector of [".model-card", ".model-card-table"]) {
+    assert.match(ruleBody(selector), /grid-template-columns:\s*minmax\(0,\s*1fr\)/)
+  }
+  assert.match(ruleBody(".model-card"), /flex:\s*0 0 auto/, "the card must not be compressed to zero height inside flex forms")
+  assert.match(
+    ruleBody(".model-card-table-head,.model-card-table-row"),
+    /grid-template-columns:\s*minmax\(0,[^)]+\)\s+minmax\(0,[^)]+\)\s+minmax\(0,[^)]+\)\s+minmax\(0,[^)]+\)/
+  )
+  const name = ruleBody(".model-card-name strong")
+  assert.match(name, /min-width:0/)
+  assert.match(name, /white-space:normal/)
+  assert.match(name, /overflow-wrap:anywhere/)
+  assert.doesNotMatch(name, /text-overflow:ellipsis/, "model names must wrap instead of being truncated")
+  const iconButton = ruleBody(".model-card-status .subtle-icon")
+  assert.match(iconButton, /width:26px/)
+  assert.match(iconButton, /height:26px/)
+  assert.match(ruleBody(".model-card-status .model-download-icon"), /color:hsl\(var\(--primary\)\)/)
 })

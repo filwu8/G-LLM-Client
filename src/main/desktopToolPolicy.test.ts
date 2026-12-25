@@ -43,6 +43,17 @@ test('browser control is cross-platform; Windows app control stays Windows-only'
     assert.equal(action.enum.includes('type'), false)
   }
 })
+test('the browser tool describes the actual attached browser source', () => {
+  const browser = { ...workspace, browserWindowAccess: true }
+  const dedicated = desktopToolDefinitions(browser, false, 'win32', 'dedicated')[0].function.description
+  const auto = desktopToolDefinitions(browser, false, 'win32', 'auto')[0].function.description
+  const port = desktopToolDefinitions(browser, false, 'win32', 'port')[0].function.description
+  assert.match(dedicated, /separate from the user’s everyday browser/)
+  assert.match(auto, /autoConnect/)
+  assert.match(auto, /user’s own account/)
+  assert.match(port, /localhost debugging port/)
+  assert.match(port, /user’s own account/)
+})
 test('browser rejects local file/protocol execution and embedded credentials', () => {
   for (const url of ['file:///etc/passwd', 'javascript:alert(1)', 'data:text/html,test', 'gllm://key', 'https://user:secret@example.com']) assert.throws(() => browserUrl(url))
   assert.equal(browserUrl('https://example.com'), 'https://example.com/')

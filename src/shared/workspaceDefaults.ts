@@ -1,4 +1,5 @@
 /* Copyright (c) 2026 GPROPHET LIMITED — SPDX-License-Identifier: BUSL-1.1 — Change Date: 2030-08-01 */
+import { DEFAULT_APPROVAL_MODE } from './autonomyPolicy.ts'
 import type { AgentPermissionMode, AppSettings, Assistant, ConversationWorkspace, Project, WorkspaceAgentSettings, WorkspaceCapabilityDefaults, WorkspaceHarnessConfig } from './types'
 
 export const WORKSPACE_CAPABILITY_KEYS = [
@@ -255,7 +256,7 @@ export function resolveWorkspaceFolder(
   conversationWorkspace: ConversationWorkspace | undefined | null,
   assistant: Pick<Assistant, 'workspacePath' | 'name' | 'workspaceAgentDefaults'> | undefined | null,
   project: Pick<Project, 'workspacePath' | 'name' | 'id' | 'createdAt' | 'updatedAt'> | undefined | null,
-  approvalMode: AgentPermissionMode = 'ask',
+  approvalMode: AgentPermissionMode = DEFAULT_APPROVAL_MODE,
   now = Date.now()
 ): ConversationWorkspace | undefined {
   if (conversationWorkspace) return conversationWorkspace

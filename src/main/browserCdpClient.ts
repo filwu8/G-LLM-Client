@@ -18,22 +18,52 @@ interface CdpWireMessage {
   error?: { code?: number; message?: string }
 }
 
+/** A stuck renderer must fail the action in seconds, never stall an entire agent run. */
+export const DEFAULT_CDP_TIMEOUT_MS = 15_000
+
+interface PendingRequest {
+  resolve: (value: unknown) => void
+  reject: (error: Error) => void
+  timer: ReturnType<typeof setTimeout>
+}
+
 export class CdpClient {
   private nextId = 1
   private readonly socket: CdpSocket
-  private readonly pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>()
+  private readonly timeoutMs: number
+  private readonly pending = new Map<number, PendingRequest>()
   private readonly listeners = new Map<string, Set<(params: unknown) => void>>()
 
-  constructor(socket: CdpSocket) {
+  constructor(socket: CdpSocket, options: { timeoutMs?: number } = {}) {
     this.socket = socket
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_CDP_TIMEOUT_MS
   }
+
+  get inFlight(): number { return this.pending.size }
 
   send<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T> {
     const id = this.nextId++
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject })
-      this.socket.send(JSON.stringify({ id, method, ...(params ? { params } : {}) }))
+      const timer = setTimeout(() => {
+        if (!this.pending.delete(id)) return
+        reject(new Error(`CDP command timed out: ${method}`))
+      }, this.timeoutMs)
+      this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject, timer })
+      try {
+        this.socket.send(JSON.stringify({ id, method, ...(params ? { params } : {}) }))
+      } catch (error) {
+        this.settle(id, false, error instanceof Error ? error : new Error(String(error)))
+      }
     })
+  }
+
+  private settle(id: number, ok: boolean, value: unknown): void {
+    const entry = this.pending.get(id)
+    if (!entry) return
+    this.pending.delete(id)
+    clearTimeout(entry.timer)
+    if (ok) entry.resolve(value)
+    else entry.reject(value as Error)
   }
 
   on(method: string, handler: (params: unknown) => void): void {
@@ -54,11 +84,8 @@ export class CdpClient {
       return
     }
     if (message.id !== undefined) {
-      const entry = this.pending.get(message.id)
-      if (!entry) return
-      this.pending.delete(message.id)
-      if (message.error) entry.reject(new Error(message.error.message || `CDP error ${message.error.code ?? ''}`))
-      else entry.resolve(message.result)
+      if (message.error) this.settle(message.id, false, new Error(message.error.message || `CDP error ${message.error.code ?? ''}`))
+      else this.settle(message.id, true, message.result)
       return
     }
     if (message.method) {
@@ -68,11 +95,15 @@ export class CdpClient {
 
   /** Reject every outstanding request; used when the transport drops. */
   rejectAll(error: Error): void {
-    for (const entry of this.pending.values()) entry.reject(error)
+    for (const entry of this.pending.values()) {
+      clearTimeout(entry.timer)
+      entry.reject(error)
+    }
     this.pending.clear()
   }
 
   close(): void {
+    this.rejectAll(new Error('CDP connection closed'))
     this.socket.close()
   }
 }

@@ -19,12 +19,15 @@ import { readRepositoryFiles, searchRepository, repositoryText } from './workspa
 import { createOutputTokenBudget } from './workspaceTokenBudget'
 import { WorkspaceJobs } from './workspaceJobs'
 import { WorkspaceCheckpointStore, WORKSPACE_EVIDENCE_HISTORY, workspaceTaskId } from './workspaceCheckpoint'
-import { getDataLocationInfo, getSettings, resolveCurrentDataPath } from './storage'
+import { getDataLocationInfo, getPreferenceSignals, getSettings, resolveCurrentDataPath } from './storage'
+import { ensureLocalEngineRunning } from './localEngineRuntime.ts'
+import { buildPreferenceContext } from '../shared/preferenceSignals.ts'
 import { redactMainLogText } from './logRedaction'
 import { WorkspaceReplacements } from './workspaceReplacements'
 import { formatInteractionAnswer, normalizeInteractionRequest } from './workspaceInteractions'
 import { latestUserRequestMessage } from '../shared/interactionTranscript'
 import { isQuietFullApproval } from '../shared/approvalQuiet.ts'
+import { DEFAULT_APPROVAL_MODE } from '../shared/autonomyPolicy.ts'
 import { integerOption } from './workspaceOutputStore'
 import { WorkspaceOutputStore, TOOL_ROUND_CHARACTERS, TOOL_OUTPUT_CHARACTERS } from './workspaceOutputStore'
 import { workspaceVault } from './workspaceSecrets'
@@ -35,9 +38,8 @@ import { assertDesktopCapability, computerCode, desktopCapability, desktopToolDe
 import { runComputerCommand } from './computerCommand'
 import { applicationToolDefinitions, getApplicationConfiguration, isApplicationChange, prepareApplicationChange } from './applicationConfiguration'
 import { workspaceRunLocks } from './workspaceRunLock'
-import { browserApprovalPreview, runBrowserAction } from './agentBrowser'
 import { WindowControlSession } from './windowControl'
-import { BrowserCdpSession, browserCdpRuntime } from './browserCdp'
+import { BrowserCdpSession, browserCdpRuntime, disposeBrowserCdpSession } from './browserCdp'
 import { isWindowControlTool } from './windowControlPolicy'
 import { createWorkspaceEnvTemplate, inspectWorkspaceEnvFile, isPrivateEnvFile, resolveWorkspaceEnvFile } from './workspaceEnvFiles'
 import { resolveDeletableWorkspaceFile } from './workspaceFileDeletion'
@@ -481,7 +483,7 @@ function getWorkspaceToolDefinitions(
       }
     },
     ...applicationToolDefinitions,
-    ...desktopToolDefinitions(request.workspace, getModelCapabilities(request.provider).imageInput),
+    ...desktopToolDefinitions(request.workspace, getModelCapabilities(request.provider).imageInput, process.platform, getSettings().browserConnection.mode),
     { type: 'function', function: { name: 'request_environment_variables', description: 'Declare required business environment variable NAMES and their purpose in Agent settings. Never request or supply values here. The user enters values locally; this tool cannot enable variables or execution permissions.', parameters: { type: 'object', required: ['variables'], properties: { variables: { type: 'array', maxItems: 32, items: { type: 'object', required: ['name', 'description'], properties: { name: { type: 'string' }, description: { type: 'string' } }, additionalProperties: false } } }, additionalProperties: false } } },
     ...(request.workspace.permission === 'read-write' ? [
       { type: 'function', function: { name: 'git_write', description: 'Run an allowlisted git write operation under the selected approval mode (sync / clone / fetch / pull / reset / checkout / clean / stash / add / commit / push). The model supplies only semantic fields (operation, remote, ref, path, mode); no raw flags or shell text are accepted. Common flows: to bring a remote repository into the workspace before editing it, call clone with url (https:// or ssh:// or git@host:owner/repo.git) and target (a fresh, workspace-relative directory; optional depth for a shallow clone and branch to pick a ref). The local git and credential helper are used; credentials are never accepted in chat. Otherwise, when the task is to sync a repository or several repositories with the remote, call sync — it discovers every repository in the workspace (or only those listed in repos), fetches, and fast-forwards the ones that are behind, in a single call. Do not assemble that from fetch + rev-list + merge, and do not call a repository synced just because fetch exited 0: read the RESULT line, where complete means every repository is level with its upstream and partial means at least one needs a decision. Otherwise: fetch to update remote refs, then checkout/reset --hard to align a branch; add then commit to record a change (add takes paths or all=true, commit takes message plus optional all/paths); push publishes commits to a remote. Use git_read first to inspect status: only stage and commit what the user asked for. A missing author identity is not a dead end: the tool reuses the author recorded in the most recent commit automatically, and only needs a human when the repository has no history to read from. reset defaults to --hard; clean requires force=true and a path; stash supports push/pop/apply. Network access depends on the host, not this tool. Inspect the exit code and output; do not claim success on a non-zero exit. Every operation requires approval unless the workspace approval mode is auto or full. The workspace may contain several independent repositories or submodules; pass repo to target a repository other than the workspace root (path only filters inside the selected repo).', parameters: { type: 'object', required: ['operation', 'purpose'], properties: { operation: { type: 'string', enum: ['sync', 'clone', 'fetch', 'pull', 'reset', 'checkout', 'clean', 'stash', 'add', 'commit', 'push'] }, url: { type: 'string', description: 'clone only: HTTPS or SSH repository URL; never include credentials' }, target: { type: 'string', description: 'clone only: fresh workspace-relative target directory' }, depth: { type: 'integer', description: 'clone only: shallow clone depth, 1-1000' }, branch: { type: 'string', description: 'clone only: branch or tag to check out' }, repo: { type: 'string', description: 'Workspace-relative directory of the repository to operate on; default is the workspace root repository' }, repos: { type: 'array', items: { type: 'string' }, description: 'sync only: workspace-relative repositories to sync. Omit to sync every repository in the workspace.' }, remote: { type: 'string', description: 'Remote name for fetch/pull, default origin' }, ref: { type: 'string', description: 'Branch/commit ref for fetch/pull/reset/checkout' }, path: { type: 'string', description: 'Workspace-relative path filter for reset/clean/checkout path' }, mode: { type: 'string', enum: ['soft', 'mixed', 'hard'], description: 'reset mode, default hard' }, force: { type: 'boolean', description: 'clean requires force=true' }, rebase: { type: 'boolean', description: 'pull rebase option' }, action: { type: 'string', enum: ['push', 'pop', 'apply'], description: 'stash action, default push' }, message: { type: 'string', description: 'Commit message for commit, or stash push message' }, paths: { type: 'array', items: { type: 'string' }, description: 'Workspace-relative paths for add or for commit -- <paths>' }, all: { type: 'boolean', description: 'add: stage every change (-A); commit: also stage tracked modifications (--all)' }, setUpstream: { type: 'boolean', description: 'push: set the upstream branch (-u)' }, purpose: { type: 'string', description: 'Why this git operation is needed' } } } } }
@@ -565,6 +567,7 @@ async function fetchModelResponse(
   identity: WorkspaceModelRequestIdentity,
   signal?: AbortSignal
 ): Promise<Response> {
+  await ensureLocalEngineRunning(request.provider)
   return fetchWorkspaceModelResponse({
     url: providerUrl(request),
     apiKey: request.provider.apiKey,
@@ -1668,7 +1671,7 @@ async function runWorkspaceAgentUnlocked(
   // silently dropping a deny would turn it into an automatic approval under
   // the auto and full modes.
   const configuredApprovalRules = loadConfiguredApprovalRules()
-  let liveApprovalMode: string = request.workspace.approvalMode ?? 'ask'
+  let liveApprovalMode: string = request.workspace.approvalMode ?? DEFAULT_APPROVAL_MODE
   // Read at each decision point: the user may switch to or away from full
   // access while a long task is still running.
   const quietApprovalFor = (mode: string | undefined) => isQuietFullApproval(mode, getSettings().quietFullAccess)
@@ -1728,7 +1731,7 @@ async function runWorkspaceAgentUnlocked(
   const vision = getModelCapabilities(request.provider).imageInput
   const windowControls = {
     computer_window: new WindowControlSession('computer_window', vision),
-    browser_window: new BrowserCdpSession(browserCdpRuntime, vision, root)
+    browser_window: new BrowserCdpSession(browserCdpRuntime, vision, root, request.conversationId)
   }
   let windowImage: AgentMessage | undefined
   // Capture configuration once per run. Agent edits cannot change the current run's rules or credentials.
@@ -1834,7 +1837,7 @@ async function runWorkspaceAgentUnlocked(
     const runTool = async () => {
       if (SCRIPT_FILE_WRITE_TOOLS.has(name)) {
         if (request.workspace.permission !== 'read-write') throw new ScriptToolError('tool_failed', isEnglish ? 'This workspace is read-only' : '当前工作区只有读取权限')
-        const approvalMode = resolveApprovalMode?.() ?? request.workspace.approvalMode ?? 'ask'
+        const approvalMode = resolveApprovalMode?.() ?? request.workspace.approvalMode ?? DEFAULT_APPROVAL_MODE
         const approvalTarget = resolveApprovalTarget(name, args)
         const operationSignature = approvalSignature(name, approvalTarget)
         const toolPermission = describeToolPermission({ tool: name, args, relativePath: approvalTarget })
@@ -2030,6 +2033,9 @@ async function runWorkspaceAgentUnlocked(
       : '',
     allowedDelegates.length > 0
       ? `\n\n[可调用的协作助手]\n${allowedDelegates.map((assistant) => `- ${assistant.name}（assistantId: ${assistant.id}）：${assistant.title}`).join('\n')}\n仅当子任务适合独立处理时使用 delegate_assistant。`
+      : '',
+    request.settings.preferenceLearningEnabled
+      ? buildPreferenceContext(getPreferenceSignals())
       : ''
   ].join('')
   const configuredTimeZone = request.settings.timeZone === 'system'
@@ -3147,7 +3153,8 @@ ${needsCompletionCheck ? '本轮需要验收。' : '没有调用工具的普通�
         const beforeHooks = runBeforeToolHooks(BUILTIN_TOOL_HOOKS, hookContext)
         if (beforeHooks.block) throw new Error(beforeHooks.block)
         const hookNotes = [...beforeHooks.notes]
-        const windowAction = isWindowControlTool(call.function.name) ? windowControls[call.function.name].prepare(args) : undefined
+        const windowAction = call.function.name === 'browser_action' ? windowControls.browser_window.prepareLegacy(args)
+          : isWindowControlTool(call.function.name) ? windowControls[call.function.name].prepare(args) : undefined
         if (isNative && (request.workspace.nativeExecution !== true || request.workspace.permission !== 'read-write')) throw new Error('Native execution is disabled')
         let nativeArgs = args
         if (isProjectCheck) {
@@ -3174,7 +3181,7 @@ ${needsCompletionCheck ? '本轮需要验收。' : '没有调用工具的普通�
         const replacementPreview = call.function.name === 'commit_text_replacements' ? replacements.review(args.planId) : undefined
         // The mode is read at the moment each tool call starts, so switching it
         // in the UI takes effect on the very next call of a running task.
-        const nextApprovalMode = resolveApprovalMode?.() ?? request.workspace.approvalMode ?? 'ask'
+        const nextApprovalMode = resolveApprovalMode?.() ?? request.workspace.approvalMode ?? DEFAULT_APPROVAL_MODE
         if (nextApprovalMode !== liveApprovalMode) {
           liveApprovalMode = nextApprovalMode
           // A mid-run system message is rejected outright by strict gateways
@@ -3275,7 +3282,7 @@ ${needsCompletionCheck ? '本轮需要验收。' : '没有调用工具的普通�
                 : `${activity.label}${target ? (isEnglish ? `: ${target}` : `：${target}`) : ''}`
           activity.detail = isEnglish ? 'Waiting for your approval' : '等待你确认是否允许运行'
           onProgress?.({ conversationId: request.conversationId, activity: { ...activity } })
-          const preview = applicationChange?.preview ?? windowAction?.preview ?? (mcpBinding ? JSON.stringify({ server: mcpBinding.config.name, tool: mcpBinding.mcpToolName, arguments: args }, null, 2) : undefined) ?? (call.function.name === 'browser_action' ? browserApprovalPreview(request.conversationId, args) : replacementPreview)
+          const preview = applicationChange?.preview ?? windowAction?.preview ?? (mcpBinding ? JSON.stringify({ server: mcpBinding.config.name, tool: mcpBinding.mcpToolName, arguments: args }, null, 2) : undefined) ?? replacementPreview
           const approvalOutcome = await onToolApproval({
             capability,
             risk: describeApprovalRisk({
@@ -3349,7 +3356,6 @@ ${needsCompletionCheck ? '本轮需要验收。' : '没有调用工具的普通�
         const result: { output: string; exitCode?: number; imageDataUrl?: string; scriptCalls?: ScriptToolCallRecord[] } & WorkspaceFileMutation = prefetchedRead ? prefetchedRead.result
           : windowAction ? await windowAction.execute(signal)
           : isComputerCommand ? await runComputerCommand(root, args, request.workspace.envNames, environmentValues, signal)
-          : call.function.name === 'browser_action' ? await runBrowserAction(request.conversationId, args, signal)
           : applicationChange ? { output: JSON.stringify(applicationChange.commit()) }
           : nativeCommand
           ? await (async () => {
@@ -3598,6 +3604,7 @@ export async function runWorkspaceAgent(
   try {
     return await runWorkspaceAgentUnlocked(request, jobs, onProgress, onToolApproval, signal, onRuntimeEvent, runId, onInteraction, resolveApprovalMode)
   } finally {
+    disposeBrowserCdpSession(request.conversationId)
     await jobs.dispose()
     if (workspaceRunLocks.get(lockKey) === request.conversationId) workspaceRunLocks.delete(lockKey)
     runningWorkspaceConversations.delete(request.conversationId)

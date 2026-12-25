@@ -1,10 +1,11 @@
 /* Copyright (c) 2026 GPROPHET LIMITED — SPDX-License-Identifier: BUSL-1.1  — Change Date: 2030-08-01 */
+import { DEFAULT_APPROVAL_MODE } from './autonomyPolicy.ts'
 import { latestUserRequestMessage } from './interactionTranscript.ts'
 import type { ChatMessage, Conversation, ConversationWorkspace, Project } from './types'
 
 export function projectWorkspace(
   project?: Project | null,
-  approvalMode: NonNullable<ConversationWorkspace['approvalMode']> = 'ask'
+  approvalMode: NonNullable<ConversationWorkspace['approvalMode']> = DEFAULT_APPROVAL_MODE
 ): ConversationWorkspace | undefined {
   if (!project?.workspacePath) return undefined
   return { projectId: project.id, rootPath: project.workspacePath, displayName: project.name, kind: 'external',
@@ -14,9 +15,12 @@ export function projectWorkspace(
 const fileSubject = /文件|目录|文件夹|工作区|项目|代码|仓库|文档|报告|表格|表单|简历|申报|幻灯片|演示文稿|网页|网站|(?:^|\W)(?:files?|folders?|directories|workspace|code|repository|document|report|spreadsheet|presentation|website|pdf|docx?|xlsx?|pptx?|html)(?:\W|$)|\.(?:pdf|docx?|xlsx?|pptx?|csv|md|txt|json|html?|css|[jt]sx?|py|sh|ps1)\b/i
 const fileAction = /生成|创建|新建|制作|做|编写|写|起草|导出|保存|读取|查看|查找|搜索|分析|总结|处理|压缩|转换|修改|修复|替换|整理|开发|构建|打包|部署|生成|create|generate|make|draft|write|export|save|read|inspect|find|search|analy[sz]e|summari[sz]e|process|compress|convert|edit|modify|fix|replace|organi[sz]e|develop|build|package|deploy/i
 
-export function usesWorkspaceAgent(conversation: Pick<Conversation, 'workspace' | 'messages'>): conversation is Pick<Conversation, 'messages'> & { workspace: ConversationWorkspace } {
+export function usesWorkspaceAgent(conversation: Pick<Conversation, 'workspace' | 'messages' | 'activeTaskId'>): conversation is Pick<Conversation, 'messages' | 'activeTaskId'> & { workspace: ConversationWorkspace } {
   const workspace = conversation.workspace
   if (!workspace) return false
+  // An explicit task (including deep research with no file keywords) always
+  // belongs to the workspace runtime, regardless of the legacy regex below.
+  if (conversation.activeTaskId) return true
   if (workspace.projectId || workspace.kind !== 'managed' || workspace.nativeExecution || workspace.computerAccess || workspace.browserAccess || workspace.computerWindowAccess || workspace.browserWindowAccess) return true
   const latestRequest = latestUserRequestMessage(conversation.messages)
   if (latestRequest?.attachments?.some(attachment => attachment.workspaceRelativePath)) return true

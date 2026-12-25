@@ -62,6 +62,19 @@ for (const locale of locales.slice(1)) {
   }
 }
 
+const providerTemplateSource = await readFile(resolve(root, 'src/shared/providers.ts'), 'utf8')
+const providerTemplateIds = [...providerTemplateSource.matchAll(/id:\s*'([a-z0-9-]+)'/g)].map((match) => match[1])
+for (const locale of locales) {
+  const templates = locale.value?.provider?.templates ?? {}
+  const missing = providerTemplateIds.flatMap((id) =>
+    ['name', 'description'].filter((field) => typeof templates[id]?.[field] !== 'string').map((field) => `${id}.${field}`)
+  )
+  if (missing.length) {
+    failed = true
+    console.error(`${locale.file}: missing provider template translations [${missing.join(', ')}]`)
+  }
+}
+
 const assistantPresetSource = await readFile(resolve(root, 'src/shared/assistantPresets.ts'), 'utf8')
 const assistantPresetIds = [...assistantPresetSource.matchAll(/preset\(\r?\n\s*'([^']+)'/g)].map((match) => match[1])
 const assistantPresetIdSet = new Set(assistantPresetIds)

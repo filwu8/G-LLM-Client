@@ -8,8 +8,8 @@ import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
 
 import { resolveAppLocale, type AppLanguage } from '@shared/i18n'
-import enUS from '@shared/locales/en-US.json'
-import zhCN from '@shared/locales/zh-CN.json'
+import enUS from '@shared/locales/en-US.json' with { type: 'json' }
+import zhCN from '@shared/locales/zh-CN.json' with { type: 'json' }
 
 export const rendererI18n = i18n.createInstance()
 
