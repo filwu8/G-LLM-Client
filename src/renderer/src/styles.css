@@ -11535,23 +11535,28 @@ img.space-logo {
 .agent-task-back:disabled{opacity:.5;cursor:default}
 .theme-gold .agent-task-bar{border-color:hsl(var(--gold-metal)/.35);background:hsl(var(--gold-deep)/.22)}
 .theme-gold .agent-task-chip.is-active{border-color:hsl(var(--gold-metal)/.6);background:hsl(var(--gold-metal)/.14)}
-.agent-browser-pages{display:flex;flex-direction:column;gap:6px;min-width:0;margin:0 18px 8px;padding:8px 10px;border:1px solid hsl(var(--border));border-radius:10px;background:hsl(var(--secondary)/.6);color:hsl(var(--muted-foreground));font-size:11px}
-.agent-browser-pages-head{display:flex;align-items:center;gap:6px;min-width:0}
+.agent-browser-pages{display:flex;flex-direction:column;min-width:0;margin:0 18px 4px;padding:0;color:hsl(var(--muted-foreground));font-size:10px}
+.agent-browser-pages-head{display:flex;align-items:center;gap:6px;min-width:0;height:24px}
 .agent-browser-pages-icon{display:inline-flex;flex:0 0 auto;color:hsl(var(--gold-metal,var(--primary)))}
-.agent-browser-pages-head strong{font-size:11px;font-weight:600;white-space:nowrap}
-.agent-browser-pages-count{flex:0 0 auto;padding:1px 6px;border-radius:999px;border:1px solid hsl(var(--border));font-size:10px;white-space:nowrap}
+.agent-browser-pages-head strong{font-size:10px;font-weight:600;white-space:nowrap}
+.agent-browser-pages-active{display:flex;align-items:center;gap:5px;flex:1 1 auto;min-width:0;padding:2px 8px;border:1px solid hsl(var(--gold-metal,var(--primary))/.35);border-radius:999px;background:hsl(var(--secondary)/.45);color:hsl(var(--foreground));font-size:10px}
+.agent-browser-pages-active .agent-browser-pages-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agent-browser-pages-active .agent-browser-pages-host{flex:0 1 auto;max-width:28%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9px;opacity:.72}
 .agent-browser-pages-status{margin-left:auto;flex:0 0 auto;font-size:10px;opacity:.8;white-space:nowrap}
-.agent-browser-pages-list{list-style:none;display:flex;flex-direction:column;gap:3px;margin:0;padding:0;min-width:0}
+.agent-browser-pages-count{flex:0 0 auto;padding:1px 7px;border:1px solid hsl(var(--border));border-radius:999px;background:transparent;color:inherit;font-family:inherit;font-size:9px;white-space:nowrap;cursor:pointer}
+.agent-browser-pages-count:hover{background:hsl(var(--muted)/.7);color:hsl(var(--foreground))}
+.agent-browser-pages-list{list-style:none;display:flex;flex-direction:column;gap:2px;margin:2px 0 0;padding:5px 6px;border:1px solid hsl(var(--border));border-radius:8px;background:hsl(var(--secondary)/.6);min-width:0}
 .agent-browser-pages-list li{display:flex;align-items:center;gap:6px;min-width:0;padding:3px 6px;border:1px solid transparent;border-radius:7px;opacity:.62}
 .agent-browser-pages-list li.is-active{border-color:hsl(var(--gold-metal,var(--primary))/.45);background:hsl(var(--gold-metal,var(--primary))/.1);opacity:1}
 .agent-browser-pages-dot{width:5px;height:5px;flex:0 0 auto;border-radius:50%;background:hsl(var(--muted-foreground))}
-.agent-browser-pages-list li.is-active .agent-browser-pages-dot{background:hsl(var(--gold-metal,var(--primary)))}
+.agent-browser-pages-list li.is-active .agent-browser-pages-dot,.agent-browser-pages-active .agent-browser-pages-dot{background:hsl(var(--gold-metal,var(--primary)))}
 .agent-browser-pages-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:hsl(var(--foreground))}
 .agent-browser-pages-host{flex:0 1 auto;max-width:40%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;opacity:.75}
 .agent-browser-pages-tag{flex:0 0 auto;padding:1px 6px;border-radius:999px;border:1px solid hsl(var(--border));font-size:9px;white-space:nowrap}
 .agent-browser-pages-list li.is-active .agent-browser-pages-tag{border-color:hsl(var(--gold-metal,var(--primary))/.5);color:hsl(var(--foreground))}
 .agent-browser-pages-more{padding-left:16px;font-size:10px;opacity:.7}
-.theme-gold .agent-browser-pages{border-color:hsl(var(--gold-metal)/.35);background:hsl(var(--gold-deep)/.22)}
+.theme-gold .agent-browser-pages-active{border-color:hsl(var(--gold-metal)/.45);background:hsl(var(--gold-deep)/.22)}
+.theme-gold .agent-browser-pages-list{border-color:hsl(var(--gold-metal)/.35);background:hsl(var(--gold-deep)/.22)}
 .escalation-description{margin:4px 0 0;color:hsl(var(--muted-foreground));font-size:12px;line-height:1.55}
 
 /* Memory & Preferences: local preference signals, habit profile and evidence. */

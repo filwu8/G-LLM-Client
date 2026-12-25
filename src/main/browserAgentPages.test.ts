@@ -179,3 +179,15 @@ test('desktop composer shows which pages AI took over, with the active page high
   assert.deepEqual(Object.keys(zh.browserPages), Object.keys(en.browserPages))
   assert.equal(zh.browserPages.title, 'AI 正在接管的页面')
 })
+
+test('desktop browser takeover bar uses one compact row by default and expands on demand', () => {
+  const bar = read('renderer/src/AgentBrowserPagesBar.tsx')
+  const css = read('renderer/src/styles.css')
+
+  assert.match(bar, /useState\(false\)/, 'page list must start collapsed')
+  assert.match(bar, /setExpanded\(/, 'user must be able to open the full page list')
+  assert.match(bar, /aria-expanded=\{expanded\}/, 'the count chip must expose its expanded state')
+  assert.match(bar, /\{expanded && \(/, 'the page list must not occupy composer space by default')
+  assert.match(css, /\.agent-browser-pages-head\{[^}]*height:24px/, 'the default bar must be a single slim row')
+  assert.doesNotMatch(css, /\.agent-browser-pages\{[^}]*padding:8px 10px/, 'the old tall card padding must be gone')
+})
