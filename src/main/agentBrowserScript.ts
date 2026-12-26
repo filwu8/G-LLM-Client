@@ -32,6 +32,24 @@ export function browserDomAction(input: { action: string; ref?: unknown; text?: 
       const bounds = element.getBoundingClientRect()
       const x = Math.round(bounds.left + bounds.width / 2)
       const y = Math.round(bounds.top + bounds.height / 2)
+      // The expanded takeover card sits at the page top-right and can cover a
+      // real CTA (e.g. Partner Center's "开始更新"). Collapse it instantly when
+      // it overlaps the target so the real pointer gesture reaches the page
+      // control rather than the overlay's own pause/stop button.
+      const overlay = document.querySelector('.gllm-agent-ui')
+      const card = overlay?.shadowRoot?.querySelector('.gllm-card') as HTMLElement | null
+      if (card && card.getAttribute('data-open') === '1') {
+        const box = card.getBoundingClientRect()
+        if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) {
+          const details = card.querySelector('.gllm-details') as HTMLElement | null
+          card.style.transition = 'none'
+          if (details) details.style.transition = 'none'
+          card.setAttribute('data-open', '0')
+          void card.offsetWidth
+          card.style.transition = ''
+          if (details) details.style.transition = ''
+        }
+      }
       const hit = document.elementFromPoint(x, y)
       if (hit && !(hit === element || element.contains(hit))) throw new Error('Control is covered; take a fresh snapshot or use screenshot coordinates')
       return { x, y }
@@ -51,8 +69,16 @@ export function browserDomAction(input: { action: string; ref?: unknown; text?: 
   if (input.action === 'scroll') window.scrollBy(0, (input.direction === 'up' ? -1 : 1) * Math.max(300, innerHeight * .8))
   const refs = new Map<string, { element: Element; signature: string }>()
   const controls: Array<{ ref: string; tag: string; label: string; href?: string; type?: string }> = []
-  for (const element of document.querySelectorAll('a[href],button,input:not([type=hidden]),textarea,select,[role=button],[role=link],[contenteditable=true]')) {
-    if (!(element instanceof HTMLElement) || !visible(element)) continue
+  // Include [button] custom elements (e.g. Microsoft Partner Center's <he-button button>):
+  // design-system web components are the primary CTAs there and are invisible to a
+  // native-button-only snapshot, leaving the model with text but no clickable ref.
+  for (const element of document.querySelectorAll('a[href],button,input:not([type=hidden]),textarea,select,[role=button],[role=link],[contenteditable=true],[button]')) {
+    // A hidden <input type="file"> is the standard upload target behind a
+    // "browse files" link (e.g. Partner Center's Packages page). CDP
+    // DOM.setFileInputFiles does not need a pointer hit-test, so expose it as
+    // an upload ref while keeping clickPoint's visible() safety check intact.
+    const uploadTarget = element instanceof HTMLInputElement && element.type === 'file'
+    if (!(element instanceof HTMLElement) || (!visible(element) && !uploadTarget)) continue
     if (controls.length >= 120) break
     const ref = `${input.token}-${controls.length + 1}`
     refs.set(ref, { element, signature: signature(element) })

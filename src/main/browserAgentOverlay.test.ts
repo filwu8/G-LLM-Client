@@ -364,7 +364,7 @@ test('ref clicks dispatch a real user gesture and keep control safety checks', (
   class FakeInputElement extends FakeHTMLElement {}
   const script = browserActionScript({ action: 'clickPoint', ref: 'tok-1', token: 'tok' })
   const run = (element: unknown, hit: unknown) => {
-    const doc = { elementFromPoint: () => hit }
+    const doc = { elementFromPoint: () => hit, querySelector: () => null }
     const globalState = {
       __gllmBrowser: {
         url: 'https://a.example/',
@@ -392,6 +392,45 @@ test('ref clicks dispatch a real user gesture and keep control safety checks', (
   const covered = run(element, makeElement({ tagName: 'DIV' }))
   assert.equal(covered.ok, false)
   assert.match(covered.error ?? '', /covered/)
+})
+
+test('ref clicks collapse an overlapping takeover card instead of hitting the overlay', () => {
+  class FakeHTMLElement {}
+  class FakeAnchorElement extends FakeHTMLElement {}
+  const element = Object.assign(new FakeHTMLElement(), {
+    tagName: 'HE-BUTTON', isConnected: true, innerText: '开始更新',
+    getAttribute: () => null, getClientRects: () => [{}],
+    scrollIntoView: () => {}, getBoundingClientRect: () => ({ left: 863, top: 384, width: 98, height: 32, right: 961, bottom: 416 }),
+    contains: () => false, closest: () => null
+  })
+  const card = {
+    attrs: new Map([['data-open', '1']]), style: {} as Record<string, string>, offsetWidth: 340,
+    getAttribute(name: string) { return this.attrs.get(name) ?? null },
+    setAttribute(name: string, value: string) { this.attrs.set(name, value) },
+    querySelector: () => null,
+    getBoundingClientRect: () => ({ left: 692, top: 12, width: 340, height: 457, right: 1032, bottom: 469 })
+  }
+  const overlay = { shadowRoot: { querySelector: (selector: string) => selector === '.gllm-card' ? card : null } }
+  const script = browserActionScript({ action: 'clickPoint', ref: 'tok-1', token: 'tok' })
+  const doc = {
+    querySelector: (selector: string) => selector === '.gllm-agent-ui' ? overlay : null,
+    elementFromPoint: () => card.getAttribute('data-open') === '1' ? overlay : element
+  }
+  const globalState = {
+    __gllmBrowser: {
+      url: 'https://partner.microsoft.com/dashboard',
+      refs: new Map([['tok-1', { element, signature: JSON.stringify(['HE-BUTTON', '开始更新', null, null, null]) }]])
+    }
+  }
+  const result = new Function('document', 'location', 'globalThis', 'HTMLElement', 'HTMLAnchorElement', 'HTMLInputElement', 'getComputedStyle', 'innerWidth', 'innerHeight', `return ${script}`)(
+    doc, { href: 'https://partner.microsoft.com/dashboard' }, globalState,
+    FakeHTMLElement, FakeAnchorElement, FakeHTMLElement,
+    () => ({ visibility: 'visible', display: 'block', opacity: '1', clip: 'auto', clipPath: 'none' }),
+    1044, 801
+  ) as { ok: boolean; value?: { x: number; y: number }; error?: string }
+  assert.equal(result.ok, true, result.error)
+  assert.deepEqual(result.value, { x: 912, y: 400 })
+  assert.equal(card.getAttribute('data-open'), '0', 'overlapping takeover card must collapse to let the real click land on the page')
 })
 
 test('switching the control channel clears the previous page takeover and injects the new page id', async () => {
