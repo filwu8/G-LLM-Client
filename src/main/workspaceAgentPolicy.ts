@@ -280,6 +280,9 @@ export function repeatedFailureSignature(tool: string, argumentsJson: string | u
  * "change route" hint did not help and a human decision is warranted.
  */
 export const AUTO_RECOVERY_PER_BLOCKER = 2
+// External services (e.g. Partner Center) can be slow or briefly return 400/503.
+// Give them one more automatic recovery than a local engine stall before asking.
+export const AUTO_RECOVERY_SERVICE_ATTEMPTS = 3
 
 export type AutoRecoveryDecision =
   | { recover: true; key: string }
@@ -293,35 +296,49 @@ export function autoRecoveryKey(blocker: string | undefined, reason: string): st
 /**
  * Decide whether a client-side pause should continue on its own.
  *
- * Provider outages and engine stalls are conditions the user cannot fix by
- * typing: the useful action is to change route and keep going, which the
- * client can do without a dialog. A missing fact or an unverified answer
- * genuinely belongs to the user and is never auto-recovered. Each blocker
- * gets `maxPerBlocker` automatic recoveries so a broken route cannot loop
- * forever.
+ * Provider outages, engine stalls and temporary external-service failures are
+ * conditions the user cannot fix by typing: the useful action is to change route
+ * and keep going, which the client can do without a dialog. A missing fact or an
+ * unverified answer genuinely belongs to the user and is never auto-recovered.
+ * Each blocker gets a bounded number of automatic recoveries so a broken route
+ * cannot loop forever.
  */
 export function shouldAutoRecover(
   reason: string | undefined,
   blocker: string | undefined,
   recoveredCounts: ReadonlyMap<string, number>,
-  maxPerBlocker: number = AUTO_RECOVERY_PER_BLOCKER
+  maxPerBlocker?: number
 ): AutoRecoveryDecision {
-  if (reason !== 'provider' && reason !== 'engine') return { recover: false, reason: 'user-owned' }
+  if (reason !== 'provider' && reason !== 'engine' && reason !== 'service') {
+    return { recover: false, reason: 'user-owned' }
+  }
+  const budget = maxPerBlocker ?? (reason === 'service' ? AUTO_RECOVERY_SERVICE_ATTEMPTS : AUTO_RECOVERY_PER_BLOCKER)
   const key = autoRecoveryKey(blocker, reason)
-  if ((recoveredCounts.get(key) ?? 0) >= maxPerBlocker) return { recover: false, reason: 'exhausted' }
+  if ((recoveredCounts.get(key) ?? 0) >= budget) return { recover: false, reason: 'exhausted' }
   return { recover: true, key }
 }
 
 /** Instruction injected into the transcript when a pause is self-recovered. */
-export function autoRecoveryPrompt(reason: 'provider' | 'engine', language: 'zh' | 'en'): string {
+export function autoRecoveryPrompt(reason: 'provider' | 'engine' | 'service', language: 'zh' | 'en'): string {
   if (language === 'en') {
-    return reason === 'provider'
-      ? '[Client auto-recovery] The model service did not answer. Do not wait for the user: switch to another available model or provider, or continue with the workspace tools, and report only if every route is exhausted.'
-      : '[Client auto-recovery] This step is not making progress. Do not wait for the user: change the tool or approach and continue the original task. Repeating the same failed call will not help.'
+    if (reason === 'provider') return '[Client auto-recovery] The model service did not answer. Do not wait for the user: switch to another available model or provider, or continue with the workspace tools, and report only if every route is exhausted.'
+    if (reason === 'service') return '[Client auto-recovery] The external page or service is temporarily unavailable. Do not wait for the user and do not ask them to sign in: take a fresh snapshot after a brief pause (the client already waited and re-checked), refresh the page, or use another entry point. Report the concrete blocker only if every route stays unavailable.'
+    return '[Client auto-recovery] This step is not making progress. Do not wait for the user: change the tool or approach and continue the original task. Repeating the same failed call will not help.'
   }
-  return reason === 'provider'
-    ? '[客户端自动续跑] 模型服务没有响应。不要等用户：换一个可用的模型或供应商，或改用工作区工具继续；所有路径都走不通时再说明卡点。'
-    : '[客户端自动续跑] 这一步没有取得进展。不要等用户：换一个工具或做法继续原任务，重复同样的失败调用不会有不同结果。'
+  if (reason === 'provider') return '[客户端自动续跑] 模型服务没有响应。不要等用户：换一个可用的模型或供应商，或改用工作区工具继续；所有路径都走不通时再说明卡点。'
+  if (reason === 'service') return '[客户端自动续跑] 外部页面或服务暂时不可用。不要等用户，也不要要求用户重新登录：隔几秒重新取快照（客户端已自动等待重查），必要时刷新页面或换一个入口继续；所有路径都不可用再报告具体卡点。'
+  return '[客户端自动续跑] 这一步没有取得进展。不要等用户：换一个工具或做法继续原任务，重复同样的失败调用不会有不同结果。'
+}
+
+/**
+ * A blocked model often phrases a temporary external failure as a request to
+ * sign in or to refresh. Credentials genuinely need the user, so exclude those
+ * first; the remaining service/loading wording is self-recoverable.
+ */
+export function looksLikeExternalServiceBlocker(text: string): boolean {
+  const value = String(text ?? '')
+  if (/password|passcode|验证码|密码|api\s*key|授权码|two-factor|2fa|mfa/i.test(value)) return false
+  return /会话已过期|需要登录|请重新登录|sign in|session expired|log in again|bad\s*request|400|502|503|500|failed to fetch|请刷新页面|刷新页面或在几分钟后重试|遇到问题，请刷新|temporarily unavailable|service unavailable|加载失败|页面空白|still loading|router-outlet/i.test(value)
 }
 export const MAX_USER_QUESTIONS_PER_RUN = 3
 

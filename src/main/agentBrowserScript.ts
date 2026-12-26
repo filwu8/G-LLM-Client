@@ -117,7 +117,7 @@ export function browserDomAction(input: { action: string; ref?: unknown; text?: 
     ;(node as ChildNode | undefined)?.remove()
   }
   body?.querySelectorAll('script,style,noscript,input,textarea,[contenteditable], [hidden]').forEach(element => element.remove())
-  return { url: location.href, title: document.title, text: body?.innerText?.slice(0, 16000) || body?.textContent?.slice(0, 16000) || '', controls }
+  return { url: location.href, title: document.title, readyState: document.readyState, text: body?.innerText?.slice(0, 16000) || body?.textContent?.slice(0, 16000) || '', controls }
 }
 
 export function browserActionScript(input: Parameters<typeof browserDomAction>[0]): string {

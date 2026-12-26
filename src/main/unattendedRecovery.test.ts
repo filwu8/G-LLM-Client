@@ -8,9 +8,11 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
+import { pauseChoicesFor, pauseTitleFor } from '../shared/agentPlanning.ts'
 import {
   AUTO_RECOVERY_PER_BLOCKER,
   autoRecoveryPrompt,
+  looksLikeExternalServiceBlocker,
   shouldAutoRecover
 } from './workspaceAgentPolicy.ts'
 
@@ -108,6 +110,67 @@ test('pauseForAnswer performs automatic recovery before building a dialog', () =
   const recoveryIndex = main.indexOf('shouldAutoRecover(')
   const admitIndex = main.indexOf('const admission = admitQuestion(', recoveryIndex)
   assert.ok(recoveryIndex > -1 && admitIndex > recoveryIndex)
+})
+
+test('external service failures auto-recover with a larger budget and user-owned blockers still ask', () => {
+  const used = new Map<string, number>()
+  for (let i = 0; i < 3; i += 1) {
+    const decision = shouldAutoRecover('service', 'partner-center-listings-400', used)
+    assert.equal(decision.recover, true, `service recovery ${i + 1}`)
+    if (decision.recover) used.set(decision.key, (used.get(decision.key) ?? 0) + 1)
+  }
+  assert.deepEqual(
+    shouldAutoRecover('service', 'partner-center-listings-400', used),
+    { recover: false, reason: 'exhausted' }
+  )
+  // A missing fact or an unverified answer is still the user's decision.
+  assert.deepEqual(
+    shouldAutoRecover('missing-info', 'git-identity', new Map()),
+    { recover: false, reason: 'user-owned' }
+  )
+  assert.deepEqual(
+    shouldAutoRecover('unconfirmed', 'unconfirmed-result', new Map()),
+    { recover: false, reason: 'user-owned' }
+  )
+})
+
+test('service recovery prompt tells the model to re-check the page instead of asking to sign in', () => {
+  for (const language of ['zh', 'en'] as const) {
+    const prompt = autoRecoveryPrompt('service', language)
+    assert.match(prompt, /不要等用户|Do not wait for the user/)
+    assert.match(prompt, /snapshot|快照/i)
+    assert.match(prompt, /不要要求.*登录|do not ask them to sign in/i)
+  }
+})
+
+test('external service wording is separated from questions that need user credentials', () => {
+  for (const text of [
+    '会话已过期，请重新登录',
+    'BadRequest 400',
+    '遇到问题，请刷新页面或在几分钟后重试',
+    'Failed to fetch',
+    'The page is still loading'
+  ]) {
+    assert.equal(looksLikeExternalServiceBlocker(text), true, text)
+  }
+  for (const text of [
+    '请提供你的全名',
+    '请输入 API key',
+    '请输入验证码',
+    '确认是否删除这个文件？'
+  ]) {
+    assert.equal(looksLikeExternalServiceBlocker(text), false, text)
+  }
+})
+
+test('both pauseForAnswer and ask_user route service blockers through auto recovery', () => {
+  const main = read('src/main/workspaceAgent.ts')
+  assert.match(main, /looksLikeExternalServiceBlocker\(/)
+  assert.match(main, /shouldAutoRecover\('service'/)
+  assert.deepEqual(pauseChoicesFor('service', 'en').map(choice => choice.id), ['retry', 'pause'])
+  assert.deepEqual(pauseChoicesFor('service', 'zh').map(choice => choice.id), ['retry', 'pause'])
+  assert.match(pauseTitleFor('service', 'zh'), /外部服务/)
+  assert.match(pauseTitleFor('service', 'en'), /external service/i)
 })
 
 test('client fuses allow a long unattended run', () => {

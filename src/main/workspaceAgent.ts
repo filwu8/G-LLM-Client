@@ -8,7 +8,7 @@ import { mkdir, readFile, readdir, realpath, rename, stat, writeFile } from 'nod
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat } from 'node:fs/promises'
-import { assertWorkspacePathAllowed, isProtectedWorkspacePath, loadWorkspaceInstructions, loadWorkspaceEnvironment, normalizeEnvNames, redactWorkspaceSecrets, selectWorkspaceEnvironment, needsWorkspaceApproval, approvalSignature, isRejectedOperation, resolveApprovalTarget, workspaceApprovalInstructions, retryableModelStatuses, isTransientModelHttpStatus, repeatedFailureSignature, trackOperationOutcome, workspaceFailureHint, mergeFailureHint, resumedToolWarning, admitUserQuestion, MAX_USER_QUESTIONS_PER_RUN, shouldAutoRecover, autoRecoveryPrompt, type WorkspaceFailureHint } from './workspaceAgentPolicy'
+import { assertWorkspacePathAllowed, isProtectedWorkspacePath, loadWorkspaceInstructions, loadWorkspaceEnvironment, normalizeEnvNames, redactWorkspaceSecrets, selectWorkspaceEnvironment, needsWorkspaceApproval, approvalSignature, isRejectedOperation, resolveApprovalTarget, workspaceApprovalInstructions, retryableModelStatuses, isTransientModelHttpStatus, repeatedFailureSignature, trackOperationOutcome, workspaceFailureHint, mergeFailureHint, resumedToolWarning, admitUserQuestion, MAX_USER_QUESTIONS_PER_RUN, shouldAutoRecover, autoRecoveryPrompt, looksLikeExternalServiceBlocker, type WorkspaceFailureHint } from './workspaceAgentPolicy'
 import { hasGitWriteGrant, rememberGitWriteGrant } from './workspaceGitApproval'
 import { decidePermission } from './approvalRules'
 import { describeToolPermission, proposeApprovalRule } from './approvalProposal'
@@ -2210,15 +2210,22 @@ ${needsCompletionCheck ? '本轮需要验收。' : '没有调用工具的普通�
     if (signal?.aborted) return false
     const questionText = (asked?.question || detail).trim().slice(0, 400)
     if (!questionText) return false
-    const reason = asked?.reason ?? 'missing-info'
-    // A provider outage or an engine stall is not a fact the user can type
-    // in. Hand the model a "change route" instruction and keep the run alive
-    // before spending one of the three questions. Missing information and an
-    // unverified answer genuinely need the user, so they fall through.
+    const rawReason = asked?.reason ?? 'missing-info'
+    // A model blocked by a slow or failing external page often phrases it as
+    // "please sign in" or "refresh". That is a temporary service failure, not a
+    // missing fact, so route it to bounded self-recovery before asking anyone.
+    const reason: PauseReason = rawReason === 'missing-info' && looksLikeExternalServiceBlocker(questionText)
+      ? 'service'
+      : rawReason
+    // A provider outage, an engine stall or an unavailable external service is
+    // not a fact the user can type in. Hand the model a "change route"
+    // instruction and keep the run alive before spending one of the three
+    // questions. Missing information and an unverified answer genuinely need
+    // the user, so they fall through.
     const recovery = shouldAutoRecover(reason, asked?.blocker, autoRecoveredCounts)
     if (recovery.recover) {
       autoRecoveredCounts.set(recovery.key, (autoRecoveredCounts.get(recovery.key) ?? 0) + 1)
-      messages.push({ role: 'user', content: autoRecoveryPrompt(reason as 'provider' | 'engine', isEnglish ? 'en' : 'zh') })
+      messages.push({ role: 'user', content: autoRecoveryPrompt(reason as 'provider' | 'engine' | 'service', isEnglish ? 'en' : 'zh') })
       stalledTurns = 0
       previousCompletionIssue = undefined
       return true
@@ -2994,10 +3001,31 @@ ${needsCompletionCheck ? '本轮需要验收。' : '没有调用工具的普通�
           // client-side pause. Without this, `ask_user` was an open channel:
           // one run asked the user about the same git identity five times.
           const askText = String(args.question ?? args.description ?? '').trim()
-          const admission = admitQuestion(
-            typeof args.blocker === 'string' ? args.blocker : undefined,
-            askText
-          )
+          const askBlocker = typeof args.blocker === 'string' ? args.blocker : undefined
+          // An external page or service temporarily failing is not a question
+          // for the user. Give the model a bounded self-recovery instruction as
+          // the tool result instead of opening a dialog or ending the run.
+          if (looksLikeExternalServiceBlocker(askText)) {
+            const recovery = shouldAutoRecover('service', askBlocker, autoRecoveredCounts)
+            if (recovery.recover) {
+              autoRecoveredCounts.set(recovery.key, (autoRecoveredCounts.get(recovery.key) ?? 0) + 1)
+              stalledTurns = 0
+              previousCompletionIssue = undefined
+              const note = autoRecoveryPrompt('service', isEnglish ? 'en' : 'zh')
+              appendWorkspaceToolResult(messages, call.id, note)
+              toolCallLedger.complete(call.id, note)
+              completedCallIds.add(call.id)
+              outputBudgetRemaining -= note.length
+              tokensRemaining -= tokenBudget.count(note)
+              toolResultsRemaining -= 1
+              activity.status = 'completed'
+              activity.detail = isEnglish ? 'External service self-recovery' : '外部服务自动续跑'
+              saveCheckpoint()
+              onProgress?.({ conversationId: request.conversationId, activity: { ...activity }, changedFiles: [...changedFiles] })
+              continue
+            }
+          }
+          const admission = admitQuestion(askBlocker, askText)
           if (!admission.admitted) {
             if (admission.reason === 'exhausted') {
               // The budget is spent: ending the run here contradicts the

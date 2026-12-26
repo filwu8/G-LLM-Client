@@ -288,11 +288,14 @@ export function readBlockedQuestion(
  *   so the question is "accept this or tell me what is wrong", not "add data".
  * - `provider` / `engine` — an upstream failure or a stalled step. Nothing the
  *   user types can help; only retrying or stopping can.
+ * - `service` — an external page or service is temporarily unavailable (HTTP
+ *   errors, blank SPA content, failed fetches). The user cannot fix it by typing
+ *   credentials either; the client waits and re-checks or changes route first.
  *
- * Offering "I will add the missing information" in the last two is what made the
+ * Offering "I will add the missing information" in the last three is what made the
  * card impossible to answer: there was no missing information to add.
  */
-export type AgentPauseReason = 'missing-info' | 'unconfirmed' | 'provider' | 'engine'
+export type AgentPauseReason = 'missing-info' | 'unconfirmed' | 'provider' | 'engine' | 'service'
 
 export interface AgentPauseChoice {
   id: string
@@ -310,6 +313,15 @@ export function pauseChoicesFor(reason: AgentPauseReason, language: 'zh' | 'en' 
     ] : [
       { id: 'accept', label: '就这样算完成', description: '我接受上面的答复，任务到此收尾' },
       { id: 'continue', label: '继续补完', description: '带着我下面写的补充再试一次' },
+      { id: 'pause', label: '先停在这里', description: '保留已完成的工作，稍后继续' }
+    ]
+  }
+  if (reason === 'service') {
+    return en ? [
+      { id: 'retry', label: 'Retry with a different route', description: 'Wait or refresh the external page and try another entry point; no information is needed from you' },
+      { id: 'pause', label: 'Stop here for now', description: 'Keep the work already done and resume later' }
+    ] : [
+      { id: 'retry', label: '换一种方式继续', description: '不用等我，稍等或刷新外部页面、换一个入口再试一次' },
       { id: 'pause', label: '先停在这里', description: '保留已完成的工作，稍后继续' }
     ]
   }
@@ -339,5 +351,6 @@ export function pauseTitleFor(reason: AgentPauseReason, language: 'zh' | 'en' = 
   if (reason === 'unconfirmed') return en ? 'The answer could not be verified' : '这一轮没通过自动核对'
   if (reason === 'provider') return en ? 'The model service did not answer' : '模型服务这次没有响应'
   if (reason === 'engine') return en ? 'This step stopped making progress' : '这一步没有取得进展'
+  if (reason === 'service') return en ? 'The external service is temporarily unavailable' : '外部服务暂时不可用'
   return en ? 'The task needs one more thing from you' : '需要你补充一点信息'
 }

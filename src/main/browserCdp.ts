@@ -9,6 +9,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { browserActionScript } from './agentBrowserScript'
+import { pageReadinessNotice, pollSnapshotUntilReady } from './browserPageReadiness.ts'
 import { clearCrashedSessionFlag, SUPPRESS_CRASH_RESTORE_ARGS } from './browserCrashRestore.ts'
 import { getAppIconPath } from './appIcon'
 import { CdpClient } from './browserCdpClient'
@@ -1017,10 +1018,14 @@ export class BrowserCdpSession {
     const { client } = await this.tabWs(tabRef, signal)
     try {
       const token = randomUUID().slice(0, 8)
-      const snapshot = await this.evaluateDomAction(client, { action: 'snapshot', token }) as { url: string; title: string; text: string; controls: Array<{ ref: string; tag: string; label: string; href?: string; type?: string }> }
+      // Slow SPAs can finish readyState before their main content renders. Re-check
+      // locally at intervals so the model gets a settled page (or an explicit
+      // still-loading notice) instead of spending turns guessing from an empty DOM.
+      const readiness = await pollSnapshotUntilReady(() => this.evaluateDomAction(client, { action: 'snapshot', token }) as Promise<{ url: string; title: string; readyState?: string; text: string; controls: Array<{ ref: string; tag: string; label: string; href?: string; type?: string }> }>, signal)
+      const snapshot = readiness.snapshot
       const id = `obs-${randomUUID().slice(0, 12)}`
       this.latest = { id, tabRef, url: snapshot.url, token }
-      return { output: `${OBSERVATION_LABEL}\n${JSON.stringify({ tab: tabRef, observation: id, title: snapshot.title, url: snapshot.url, controls: snapshot.controls, text: snapshot.text })}` }
+      return { output: `${OBSERVATION_LABEL}\n${JSON.stringify({ tab: tabRef, observation: id, title: snapshot.title, url: snapshot.url, controls: snapshot.controls, text: snapshot.text, ...pageReadinessNotice(readiness.polls, readiness.stillLoading) })}` }
     } finally {
       client.close()
     }
