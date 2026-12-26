@@ -59,8 +59,35 @@ export function browserDomAction(input: { action: string; ref?: unknown; text?: 
     controls.push({ ref, tag: element.tagName.toLowerCase(), label: label(element), ...(element instanceof HTMLAnchorElement ? { href: element.href } : {}), ...(element instanceof HTMLInputElement ? { type: element.type } : {}) })
   }
   state.__gllmBrowser = { url: location.href, refs }
+  // A detached clone's innerText falls back to textContent, which leaks hidden
+  // dialogs (e.g. an inactive "session expired, sign in" modal) into the model's
+  // observation. Record hidden subtrees on the live DOM first, then prune the
+  // clone by the same child indices before reading text.
+  const rendered = (element: HTMLElement): boolean => {
+    const style = getComputedStyle(element)
+    if (style.visibility === 'hidden' || style.visibility === 'collapse' || style.display === 'none' || Number(style.opacity) === 0) return false
+    if (style.clip !== 'auto' || style.clipPath !== 'none') return false
+    if (element.hasAttribute('hidden') || element.closest('[hidden],[aria-hidden="true"]')) return false
+    return !!element.getClientRects().length
+  }
+  const hiddenPaths: number[][] = []
+  const collectHidden = (parent: Element, prefix: number[]) => {
+    const children = parent.children
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i]
+      const path = [...prefix, i]
+      if (!(child instanceof HTMLElement) || !rendered(child)) hiddenPaths.push(path)
+      else collectHidden(child, path)
+    }
+  }
+  if (document.body) collectHidden(document.body, [])
   // Clone before reading text; omit scripts, password widgets and editable values.
   const body = document.body?.cloneNode(true) as HTMLElement | undefined
+  for (const path of hiddenPaths) {
+    let node: Element | null | undefined = body
+    for (const index of path) node = node?.children[index]
+    ;(node as ChildNode | undefined)?.remove()
+  }
   body?.querySelectorAll('script,style,noscript,input,textarea,[contenteditable], [hidden]').forEach(element => element.remove())
   return { url: location.href, title: document.title, text: body?.innerText?.slice(0, 16000) || body?.textContent?.slice(0, 16000) || '', controls }
 }

@@ -479,3 +479,66 @@ test('takeover overlay is pre-installed as soon as the browser is ready, not aft
   await session.preAttachOverlay()
   assert.deepEqual(calls, [], 'pre-attach must not re-attach an already installed overlay')
 })
+
+test('snapshot text excludes hidden login-expired modals instead of leaking them to the model', () => {
+  class FakeNode {
+    children: FakeNode[] = []
+    parent: FakeNode | null = null
+    attrs = new Map<string, string>()
+    tag: string
+    text: string
+    style: Record<string, string>
+    constructor(tag: string, text = '', style: Record<string, string> = {}) {
+      this.tag = tag
+      this.text = text
+      this.style = style
+    }
+    append(child: FakeNode): void { child.parent = this; this.children.push(child) }
+    setAttribute(name: string, value: string): void { this.attrs.set(name, value) }
+    hasAttribute(name: string): boolean { return this.attrs.has(name) }
+    getAttribute(name: string): string | null { return this.attrs.get(name) ?? null }
+    cloneNode(): FakeNode {
+      const copy = new FakeNode(this.tag, this.text, { ...this.style })
+      copy.attrs = new Map(this.attrs)
+      for (const child of this.children) copy.append(child.cloneNode())
+      return copy
+    }
+    remove(): void {
+      if (!this.parent) return
+      this.parent.children = this.parent.children.filter(child => child !== this)
+      this.parent = null
+    }
+    querySelectorAll(selector: string): FakeNode[] {
+      const matches: FakeNode[] = []
+      const walk = (node: FakeNode) => {
+        for (const child of node.children) {
+          const tag = child.tag.toLowerCase()
+          if (selector.includes(tag) || (selector.includes('[hidden]') && child.hasAttribute('hidden'))) matches.push(child)
+          walk(child)
+        }
+      }
+      walk(this)
+      return matches
+    }
+    get innerText(): string { return [this.text, ...this.children.map(child => child.innerText)].join(' ') }
+    get textContent(): string { return this.innerText }
+    getClientRects(): unknown[] { return this.style.display === 'none' ? [] : [{}] }
+    getBoundingClientRect(): Record<string, number> { return { left: 0, top: 0, width: 100, height: 40, right: 100, bottom: 40 } }
+    closest(): null { return null }
+  }
+  const body = new FakeNode('BODY')
+  body.append(new FakeNode('SECTION', '应用和游戏概述'))
+  const modal = new FakeNode('DIV', '需要登录 会话已过期。请重新登录以继续使用。', { display: 'none' })
+  modal.append(new FakeNode('A', '登录', { display: 'none' }))
+  body.append(modal)
+  const doc = { body, querySelectorAll: () => [] }
+  const script = browserActionScript({ action: 'snapshot', token: 'tok' })
+  const result = new Function('document', 'location', 'globalThis', 'HTMLElement', 'HTMLAnchorElement', 'HTMLInputElement', 'Event', 'getComputedStyle', 'innerWidth', 'innerHeight', `return ${script}`)(
+    doc, { href: 'https://partner.microsoft.com/dashboard' }, {}, FakeNode, FakeNode, FakeNode, class {},
+    (element: FakeNode) => ({ visibility: 'visible', display: 'block', opacity: '1', clip: 'auto', clipPath: 'none', ...element.style }),
+    1280, 800
+  ) as { ok: boolean; value?: { text: string }; error?: string }
+  assert.equal(result.ok, true)
+  assert.match(result.value?.text ?? '', /应用和游戏概述/)
+  assert.doesNotMatch(result.value?.text ?? '', /会话已过期|需要登录/, 'hidden modal text must not enter the model snapshot')
+})
