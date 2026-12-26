@@ -2,9 +2,9 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-Current code version: [V2.0.42](docs/releases/v2.0.42.md)
+Current code version: [V2.0.43](docs/releases/v2.0.43.md)
 
-Current public Microsoft Store version: [V2.0.39](https://apps.microsoft.com/detail/9MVD547V4ZN9), released on 2026-12-21. Latest GitHub stable release: [V2.0.42](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.42). The V2.0.42 Store package will be submitted for certification separately; the public Store version follows the Microsoft Store listing.
+Current public Microsoft Store version: [V2.0.42](https://apps.microsoft.com/detail/9MVD547V4ZN9), released on 2026-12-26. Latest GitHub stable release: [V2.0.43](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.43). The V2.0.43 Store package will be submitted for certification separately; the public Store version follows the Microsoft Store listing.
 
 > Starting with V1.1.0, the source is licensed under BUSL-1.1 for free personal and internal business use; each version's conversion date is defined by the `LICENSE` included with that release. V1.0.10 and earlier remain under the AGPL-3.0-only license included in their release tags.
 
@@ -23,6 +23,13 @@ Local file tools can generate, modify, and compress files in a conversation. Lig
 | Dark theme | Light theme |
 | --- | --- |
 | ![PDF compression task in the dark theme](./docs/images/gllm-dark-file-tools.png) | ![PDF compression task in the light theme](./docs/images/gllm-light-file-tools.png) |
+
+## V2.0.43 Smoother Browser Collaboration and Self-Recovery
+
+- Slow-loading pages are polled on the client (up to 6 checks, 800ms apart) until content and controls are actually ready, without spending extra model turns. When an external portal is temporarily unavailable, Zhiyan retries a different route automatically instead of stopping for manual intervention.
+- Snapshots filter out hidden dialogs and invisible subtrees in reverse index order, so a hidden sign-in layer is no longer mistaken for the active page. Custom buttons and hidden file-upload inputs are recognised reliably, and the takeover card retracts briefly before a click so it never covers the target button.
+- The takeover status stays a compact single row that expands on demand, without covering page buttons or duplicating the workspace status banner. Models without vision capability consistently use control references instead of coordinate clicks.
+- Continues the "never end on an unfinished task" principle: when information is genuinely missing or confirmation is required, Zhiyan pauses with a structured question and resumes the same run after your reply. Dependency security auditing is tightened as well.
 
 ## V2.0.42 Browser Takeover and First-Run Experience
 
