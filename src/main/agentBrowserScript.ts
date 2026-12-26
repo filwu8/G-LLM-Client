@@ -83,6 +83,8 @@ export function browserDomAction(input: { action: string; ref?: unknown; text?: 
   if (document.body) collectHidden(document.body, [])
   // Clone before reading text; omit scripts, password widgets and editable values.
   const body = document.body?.cloneNode(true) as HTMLElement | undefined
+  // Delete deepest/rightmost paths first so earlier removals never shift later indices.
+  hiddenPaths.sort((a, b) => b.length - a.length || b[b.length - 1] - a[a.length - 1])
   for (const path of hiddenPaths) {
     let node: Element | null | undefined = body
     for (const index of path) node = node?.children[index]

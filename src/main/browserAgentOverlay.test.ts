@@ -531,6 +531,10 @@ test('snapshot text excludes hidden login-expired modals instead of leaking them
   const modal = new FakeNode('DIV', '需要登录 会话已过期。请重新登录以继续使用。', { display: 'none' })
   modal.append(new FakeNode('A', '登录', { display: 'none' }))
   body.append(modal)
+  body.append(new FakeNode('SECTION', '提交记录'))
+  const secondModal = new FakeNode('DIV', '需要重新验证身份', { display: 'none' })
+  secondModal.append(new FakeNode('A', '重新验证', { display: 'none' }))
+  body.append(secondModal)
   const doc = { body, querySelectorAll: () => [] }
   const script = browserActionScript({ action: 'snapshot', token: 'tok' })
   const result = new Function('document', 'location', 'globalThis', 'HTMLElement', 'HTMLAnchorElement', 'HTMLInputElement', 'Event', 'getComputedStyle', 'innerWidth', 'innerHeight', `return ${script}`)(
@@ -540,5 +544,6 @@ test('snapshot text excludes hidden login-expired modals instead of leaking them
   ) as { ok: boolean; value?: { text: string }; error?: string }
   assert.equal(result.ok, true)
   assert.match(result.value?.text ?? '', /应用和游戏概述/)
-  assert.doesNotMatch(result.value?.text ?? '', /会话已过期|需要登录/, 'hidden modal text must not enter the model snapshot')
+  assert.match(result.value?.text ?? '', /提交记录/)
+  assert.doesNotMatch(result.value?.text ?? '', /会话已过期|需要登录|需要重新验证身份/, 'hidden modal text must not enter the model snapshot')
 })
