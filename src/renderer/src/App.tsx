@@ -12,6 +12,7 @@ import {
   CircleCheck,
   CircleAlert,
   Code2,
+  ClipboardCopy,
   Copy,
   Crown,
   Database,
@@ -147,8 +148,9 @@ import { goalTaskForWorkspaceRetry, hasUnfinishedWorkspaceTask, relocateWorkspac
 import { activateConversationTask, conversationTasks, decideEscalation, deactivateConversationTask, escalateConversationTask } from '@shared/conversationTasks'
 import { AgentTaskBar } from './AgentTaskBar'
 import { AgentBrowserPagesBar } from './AgentBrowserPagesBar'
-import { enqueueMessage, type MessageQueues } from '@shared/messageQueue'
+import { enqueueMessage, moveQueuedMessage, removeQueuedMessage, updateQueuedMessage, type MessageQueues } from '@shared/messageQueue'
 import { createQueuedMessagePump } from './queuedMessageDelivery'
+import { QueuedMessagesPanel } from './QueuedMessagesPanel'
 import { mergeLinkedFolders, rememberCapabilities, resolveWorkspaceFolder, unlinkFolder, withAssistantWorkspaceDefaults, withNewWorkspaceCapabilities, workspaceGrantSubject } from '@shared/workspaceDefaults'
 import { WorkspaceFilesPanel } from './WorkspaceFilesPanel'
 import { classifyDroppedFiles, droppedFileInputs, droppedFilesFromTransfer, transferHasFiles } from './droppedFiles'
@@ -240,7 +242,7 @@ import type {
   AgentExecutionPlan
 } from '@shared/types'
 import { WORKSPACE_ACTIVITY_HISTORY, WORKSPACE_ALREADY_RUNNING } from '@shared/goalMode'
-import { canEditTranscriptMessage, interactionAnswerMessage, isInteractionAnswerMessageId, messagesForRegeneration } from '@shared/interactionTranscript'
+import { canEditTranscriptMessage, canResendEditedMessage, interactionAnswerMessage, isInteractionAnswerMessageId, messagesForRegeneration } from '@shared/interactionTranscript'
 import { estimateTokenCount } from '@shared/tokenEstimate'
 import { extractChoicesFromReply } from '@shared/choiceExtraction'
 import { resolveGoalContextMode, selectGoalContextMessages } from '@shared/goalContext'
@@ -977,6 +979,11 @@ export default function App() {
   const conversationRunStatesRef = useRef<ConversationRunStates>({})
   type QueuedDraft = { attachments: PreparedAttachment[]; quoteRefs: KnowledgeReference[]; knowledgeRefs: KnowledgeReference[] }
   const queuedMessagesRef = useRef<MessageQueues<QueuedDraft>>({})
+  const [queuedDrafts, setQueuedDrafts] = useState<MessageQueues<QueuedDraft>>({})
+  function updateQueuedMessages(next: MessageQueues<QueuedDraft>) {
+    queuedMessagesRef.current = next
+    setQueuedDrafts(next)
+  }
   const queuedPumpRef = useRef<((key?: string) => Promise<void>) | null>(null)
   const sendMessageRef = useRef<((content?: string, queued?: QueuedDraft, baseOverride?: Conversation) => Promise<void>) | null>(null)
   const activeConversationRef = useRef<Conversation | undefined>(undefined)
@@ -1153,6 +1160,11 @@ export default function App() {
     activeConversationId,
     streamingConversationDraftsRef.current
   )
+  const activeQueueKey = queuedKeyFor(activeConversation?.id)
+  const visibleQueueKey = queuedDrafts[activeQueueKey]?.length
+    ? activeQueueKey
+    : (queuedDrafts.draft?.length ? 'draft' : activeQueueKey)
+  const visibleQueuedDrafts = queuedDrafts[visibleQueueKey] ?? []
   const webSearchMode: WebSearchMode = settings?.webSearchMode ?? 'off'
   const resolvedFolder = resolveWorkspaceFolder(
     conversationWorkspace(activeConversation, draftWorkspace),
@@ -2895,9 +2907,16 @@ export default function App() {
   }
 
   function editMessage(message: ChatMessage) {
-    if (isStreaming || !canEditTranscriptMessage(message)) return
+    if (!activeConversation || isStreaming || !canResendEditedMessage(activeConversation.messages, message.id)) return
     setEditingMessageId(message.id)
     setEditingMessageContent(message.content)
+  }
+
+  function copyMessageToDraft(message: ChatMessage) {
+    if (!canEditTranscriptMessage(message)) return
+    setDraft(message.content)
+    showToolNotice(t('app.copyToDraftNotice'))
+    focusComposerInput()
   }
 
   function cancelMessageEdit() {
@@ -2916,6 +2935,7 @@ export default function App() {
     const originalMessage = activeConversation.messages[messageIndex]
     const content = editingMessageContent.trim()
     if (messageIndex < 0 || originalMessage?.role !== 'user' || !content) return
+    if (!canResendEditedMessage(activeConversation.messages, messageId)) return
 
     const editedMessage = createMessage(
       'user',
@@ -3720,7 +3740,7 @@ export default function App() {
       if (!settings || isPickingAttachment || preparingWorkspaceRef.current) return
       const text = content.trim()
       if (!text && !pendingAttachments.length && !pendingQuoteRefs.length && !pendingKnowledgeRefs.length) return
-      queuedMessagesRef.current = enqueueMessage(queuedMessagesRef.current, queuedKeyFor(activeConversation?.id), {
+      updateQueuedMessages(enqueueMessage(queuedMessagesRef.current, queuedKeyFor(activeConversation?.id), {
         id: crypto.randomUUID(),
         text,
         payload: {
@@ -3728,7 +3748,7 @@ export default function App() {
           quoteRefs: queued?.quoteRefs ?? pendingQuoteRefs,
           knowledgeRefs: queued?.knowledgeRefs ?? pendingKnowledgeRefs
         } as QueuedDraft
-      })
+      }))
       setDraft('')
       setPendingAttachments([])
       setPendingQuoteRefs([])
@@ -3866,7 +3886,10 @@ export default function App() {
   if (!queuedPumpRef.current) {
     queuedPumpRef.current = createQueuedMessagePump<QueuedDraft>({
       getQueues: () => queuedMessagesRef.current,
-      setQueues: (queues) => { queuedMessagesRef.current = queues },
+      setQueues: (queues) => {
+        queuedMessagesRef.current = queues
+        setQueuedDrafts(queues)
+      },
       getKey: () => activeConversationIdRef.current ?? newConversationDraftRef.current?.id ?? 'draft',
       isRunning: (key) => isConversationRunning(conversationRunStatesRef.current, key),
       loadAuthoritative: async (key) => {
@@ -4655,7 +4678,7 @@ export default function App() {
                           <button title={t('app.copyMarkdown')} type="button" onClick={() => void copyMessage(message.content)}>
                             <Copy size={16} />
                           </button>
-                          {canEditTranscriptMessage(message) && (
+                          {canResendEditedMessage(activeConversation.messages, message.id) ? (
                             <button
                               disabled={isStreaming}
                               title={t('app.editAndResend')}
@@ -4664,7 +4687,15 @@ export default function App() {
                             >
                               <Pencil size={16} />
                             </button>
-                          )}
+                          ) : canEditTranscriptMessage(message) ? (
+                            <button
+                              title={t('app.copyToDraft')}
+                              type="button"
+                              onClick={() => copyMessageToDraft(message)}
+                            >
+                              <ClipboardCopy size={16} />
+                            </button>
+                          ) : null}
                           {message.role === 'assistant' && !message.error && (
                             <button
                               disabled={isStreaming}
@@ -4992,6 +5023,20 @@ export default function App() {
                 )}
               </div>
             )}
+            <QueuedMessagesPanel
+              items={visibleQueuedDrafts}
+              title={t('app.queuedMessages.title')}
+              editLabel={t('app.queuedMessages.edit')}
+              removeLabel={t('app.queuedMessages.remove')}
+              moveUpLabel={t('app.queuedMessages.moveUp')}
+              moveDownLabel={t('app.queuedMessages.moveDown')}
+              saveLabel={t('app.queuedMessages.save')}
+              cancelLabel={t('app.queuedMessages.cancel')}
+              emptyLabel={t('app.queuedMessages.empty')}
+              onEdit={(id, text) => updateQueuedMessages(updateQueuedMessage(queuedMessagesRef.current, visibleQueueKey, id, text))}
+              onRemove={(id) => updateQueuedMessages(removeQueuedMessage(queuedMessagesRef.current, visibleQueueKey, id))}
+              onMove={(id, delta) => updateQueuedMessages(moveQueuedMessage(queuedMessagesRef.current, visibleQueueKey, id, delta))}
+            />
             {pendingQuoteRefs.length > 0 && (
               <div className="composer-quote-cards">
                 {pendingQuoteRefs.map((reference) => (

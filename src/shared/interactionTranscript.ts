@@ -42,17 +42,31 @@ export function latestUserRequestMessage(messages: ChatMessage[]): ChatMessage |
 }
 
 /**
- * Can this transcript message be edited and resent?
+ * Is this a message the user actually typed (rather than a client answer receipt)?
  *
- * Only a message the user typed themselves. An answer record is written by the
- * client when a question is answered, so it is a receipt rather than a prompt:
- * editing it would put words in the user's mouth and rewrite the history the
- * model already reasoned over, and resending it would start a fresh turn from a
- * line nobody typed. Deleting stays available — removing a stale receipt is a
- * legitimate thing to want.
+ * Answer receipts are `role: 'user'` because the model needs them in the prompt,
+ * but they are not a request: rewriting one would put words in the user's mouth.
+ * This only gates user-authored content (copy-to-draft, quoting); whether the
+ * message can still be *replaced* by a resend is decided by canResendEditedMessage.
  */
 export function canEditTranscriptMessage(message: Pick<ChatMessage, 'id' | 'role'>): boolean {
   return message.role === 'user' && !isInteractionAnswerMessageId(message.id)
+}
+
+/**
+ * Can this user message be replaced in place and resent?
+ *
+ * Only the newest user request, and only when no assistant turn exists after it.
+ * Editing an earlier turn would either erase later user requests (which may have
+ * already triggered real workspace side effects) or replay the same request on top
+ * of those effects. Earlier turns stay immutable; users can copy them into a draft
+ * and send a correction as a new turn instead.
+ */
+export function canResendEditedMessage(messages: ChatMessage[], messageId: string): boolean {
+  const target = messages.find((message) => message.id === messageId)
+  if (!target || !canEditTranscriptMessage(target)) return false
+  if (latestUserRequestMessage(messages)?.id !== messageId) return false
+  return isLatestUserTurn(messages, messageId)
 }
 
 /**

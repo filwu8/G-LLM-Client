@@ -5,6 +5,7 @@
  */
 
 import type { ChatMessage, Conversation, ConversationProjectMemory } from '@shared/types'
+import { canResendEditedMessage } from '../../shared/interactionTranscript.ts'
 
 export interface EditedConversationBranch {
   messages: ChatMessage[]
@@ -23,6 +24,8 @@ export function replaceUserMessageBranch(
   if (messageIndex < 0 || originalMessage?.role !== 'user' || editedMessage.role !== 'user' || !content) {
     return null
   }
+  // Guard against erasing later user turns (and any side effects they caused).
+  if (!canResendEditedMessage(conversation.messages, messageId)) return null
 
   const messagesBeforeEdit = conversation.messages.slice(0, messageIndex)
   const priorChatMessageCount = messagesBeforeEdit.filter(

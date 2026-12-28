@@ -2791,6 +2791,127 @@ img.space-logo {
 .composer-notice-actions > button:hover {
   filter: brightness(0.94);
 }
+.queued-messages-panel {
+  margin-bottom: 8px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 8px;
+  background: hsl(var(--accent));
+  color: hsl(var(--foreground));
+  font-size: 12px;
+  overflow: hidden;
+}
+
+.queued-messages-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  font-weight: 600;
+  color: hsl(var(--primary));
+  border-bottom: 1px solid hsl(var(--border));
+}
+
+.queued-messages-count {
+  opacity: 0.7;
+  font-weight: 400;
+}
+
+.queued-messages-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 156px;
+  overflow-y: auto;
+}
+
+.queued-message-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 10px;
+  border-top: 1px solid hsl(var(--border) / 0.5);
+}
+
+.queued-message-item:first-child {
+  border-top: 0;
+}
+
+.queued-message-index {
+  flex: 0 0 auto;
+  min-width: 16px;
+  color: hsl(var(--muted-foreground));
+  font-variant-numeric: tabular-nums;
+}
+
+.queued-message-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queued-message-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.queued-message-actions > button,
+.queued-message-edit > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: hsl(var(--muted-foreground));
+  cursor: pointer;
+  padding: 3px 5px;
+  font: inherit;
+  font-size: 11px;
+}
+
+.queued-message-actions > button:hover:not(:disabled) {
+  background: hsl(var(--border));
+  color: hsl(var(--foreground));
+}
+
+.queued-message-actions > button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.queued-message-edit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.queued-message-edit input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 1px solid hsl(var(--border));
+  border-radius: 5px;
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 6px;
+}
+
+.queued-message-edit > button.primary {
+  color: hsl(var(--primary));
+  font-weight: 700;
+}
+
 
 .composer-attachments {
   display: flex;

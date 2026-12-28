@@ -37,7 +37,7 @@ const conversation: Conversation = {
   updatedAt: 3
 }
 
-test('replaces the selected user message and removes its old reply branch', () => {
+test('replaces the newest user message and keeps its attachments', () => {
   const attachment = {
     id: 'attachment-1',
     name: 'notes.txt',
@@ -53,23 +53,23 @@ test('replaces the selected user message and removes its old reply branch', () =
     createdAt: 4
   }
 
-  const result = replaceUserMessageBranch(conversation, firstUserMessage.id, editedMessage)
+  const result = replaceUserMessageBranch(conversation, secondUserMessage.id, editedMessage)
 
-  assert.deepEqual(result?.messages, [{ ...editedMessage, content: 'revised first question' }])
-  assert.equal(result?.messages[0].attachments?.[0], attachment)
+  assert.deepEqual(result?.messages, [firstUserMessage, assistantMessage, { ...editedMessage, content: 'revised first question' }])
+  assert.equal(result?.messages.at(-1)?.attachments?.[0], attachment)
 })
 
-test('keeps earlier context when editing a later user message', () => {
+test('refuses to edit an earlier user message that has later turns after it', () => {
   const editedMessage: ChatMessage = {
     id: 'user-edited',
     role: 'user',
-    content: 'revised second question',
+    content: 'revised first question',
     createdAt: 4
   }
 
-  const result = replaceUserMessageBranch(conversation, secondUserMessage.id, editedMessage)
+  const result = replaceUserMessageBranch(conversation, firstUserMessage.id, editedMessage)
 
-  assert.deepEqual(result?.messages, [firstUserMessage, assistantMessage, editedMessage])
+  assert.equal(result, null)
 })
 
 test('rejects empty edits and non-user targets', () => {

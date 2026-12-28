@@ -9,6 +9,7 @@ import {
   AtSign,
   BookOpen,
   Brain,
+  ClipboardCopy,
   Copy,
   Download,
   ExternalLink,
@@ -90,10 +91,11 @@ import { goalTaskForWorkspaceRetry, hasUnfinishedWorkspaceTask, relocateWorkspac
 import { activateConversationTask, conversationTasks, decideEscalation, deactivateConversationTask, escalateConversationTask } from '@shared/conversationTasks'
 import { AgentTaskBar } from './AgentTaskBar'
 import { AgentBrowserPagesBar } from './AgentBrowserPagesBar'
-import { enqueueMessage, type MessageQueues } from '@shared/messageQueue'
+import { enqueueMessage, moveQueuedMessage, removeQueuedMessage, updateQueuedMessage, type MessageQueues } from '@shared/messageQueue'
 import { createQueuedMessagePump } from './queuedMessageDelivery'
+import { QueuedMessagesPanel } from './QueuedMessagesPanel'
 import { mergeLinkedFolders, resolveWorkspaceFolder, unlinkFolder, withAssistantWorkspaceDefaults, withNewWorkspaceCapabilities, workspaceGrantSubject } from '@shared/workspaceDefaults'
-import { canEditTranscriptMessage, interactionAnswerMessage, isInteractionAnswerMessageId, messagesForRegeneration } from '@shared/interactionTranscript'
+import { canEditTranscriptMessage, canResendEditedMessage, interactionAnswerMessage, isInteractionAnswerMessageId, messagesForRegeneration } from '@shared/interactionTranscript'
 import { classifyDroppedFiles, droppedFileInputs, droppedFilesFromTransfer, transferHasFiles } from './droppedFiles'
 import { WebSearchModePicker } from './WebSearchModePicker'
 import { WebSearchActivityCard } from './WebSearchActivityCard'
@@ -411,6 +413,16 @@ export default function QuickChat() {
   const isStreamingRef = useRef(false)
   type QueuedDraft = { attachments: PreparedAttachment[]; quoteRefs: KnowledgeReference[] }
   const queuedMessagesRef = useRef<MessageQueues<QueuedDraft>>({})
+  const [queuedDrafts, setQueuedDrafts] = useState<MessageQueues<QueuedDraft>>({})
+  const activeQueueKey = conversation?.id ?? conversationRef.current?.id ?? 'draft'
+  const visibleQueueKey = queuedDrafts[activeQueueKey]?.length
+    ? activeQueueKey
+    : (queuedDrafts.draft?.length ? 'draft' : activeQueueKey)
+  const visibleQueuedDrafts = queuedDrafts[visibleQueueKey] ?? []
+  function updateQueuedMessages(next: MessageQueues<QueuedDraft>) {
+    queuedMessagesRef.current = next
+    setQueuedDrafts(next)
+  }
   const queuedPumpRef = useRef<(() => Promise<void>) | null>(null)
   const sendMessageRef = useRef<((content?: string, queued?: QueuedDraft, baseOverride?: Conversation) => Promise<void>) | null>(null)
   const workspaceActivitiesRef = useRef<WorkspaceToolActivity[]>([])
@@ -1627,9 +1639,17 @@ export default function QuickChat() {
   }
 
   function editQuickMessage(message: ChatMessage) {
-    if (isStreaming || !canEditTranscriptMessage(message)) return
+    if (!conversation || isStreaming || !canResendEditedMessage(conversation.messages, message.id)) return
     setEditingMessageId(message.id)
     setEditingMessageContent(message.content)
+  }
+
+  function copyQuickMessageToDraft(message: ChatMessage) {
+    if (!canEditTranscriptMessage(message)) return
+    setDraft(message.content)
+    persistComposerDraft(quickDraftStorageKey, message.content)
+    setStatus(t('app.copyToDraftNotice'))
+    draftTextareaRef.current?.focus()
   }
 
   function cancelQuickMessageEdit() {
@@ -1649,6 +1669,7 @@ export default function QuickChat() {
     const originalMessage = conversation.messages[messageIndex]
     const content = editingMessageContent.trim()
     if (messageIndex < 0 || originalMessage?.role !== 'user' || !content) return
+    if (!canResendEditedMessage(conversation.messages, messageId)) return
 
     const editedMessage = createMessage(
       'user',
@@ -1889,14 +1910,14 @@ export default function QuickChat() {
       if (!settings || isPickingAttachment || preparingWorkspaceRef.current) return
       const text = content.trim()
       if (!text && !pendingAttachments.length && !pendingQuoteRefs.length) return
-      queuedMessagesRef.current = enqueueMessage(queuedMessagesRef.current, conversationRef.current?.id ?? 'draft', {
+      updateQueuedMessages(enqueueMessage(queuedMessagesRef.current, conversationRef.current?.id ?? 'draft', {
         id: crypto.randomUUID(),
         text,
         payload: {
           attachments: queued?.attachments ?? pendingAttachments,
           quoteRefs: queued?.quoteRefs ?? pendingQuoteRefs
         } as QueuedDraft
-      })
+      }))
       setDraft('')
       persistComposerDraft(quickDraftStorageKey, '')
       setPendingAttachments([])
@@ -2019,7 +2040,10 @@ export default function QuickChat() {
   if (!queuedPumpRef.current) {
     queuedPumpRef.current = createQueuedMessagePump<QueuedDraft>({
       getQueues: () => queuedMessagesRef.current,
-      setQueues: (queues) => { queuedMessagesRef.current = queues },
+      setQueues: (queues) => {
+        queuedMessagesRef.current = queues
+        setQueuedDrafts(queues)
+      },
       getKey: () => conversationRef.current?.id ?? 'draft',
       isRunning: () => isStreamingRef.current,
       loadAuthoritative: async (key) => {
@@ -2530,11 +2554,15 @@ export default function QuickChat() {
                   <button title={t('app.copyMarkdown')} type="button" onClick={() => void copyQuickMessage(message)}>
                     <Copy size={14} />
                   </button>
-                  {canEditTranscriptMessage(message) && (
+                  {canResendEditedMessage(messages, message.id) ? (
                     <button disabled={isStreaming} title={t('app.editAndResend')} type="button" onClick={() => editQuickMessage(message)}>
                       <Pencil size={14} />
                     </button>
-                  )}
+                  ) : canEditTranscriptMessage(message) ? (
+                    <button title={t('app.copyToDraft')} type="button" onClick={() => copyQuickMessageToDraft(message)}>
+                      <ClipboardCopy size={14} />
+                    </button>
+                  ) : null}
                   {message.role === 'assistant' && !message.error && (
                     <button disabled={isStreaming} title={t('app.regenerate')} type="button" onClick={() => retryMessage(message.id)}>
                       <RefreshCw size={14} />
@@ -2867,6 +2895,20 @@ export default function QuickChat() {
             ))}
           </div>
         )}
+        <QueuedMessagesPanel
+          items={visibleQueuedDrafts}
+          title={t('app.queuedMessages.title')}
+          editLabel={t('app.queuedMessages.edit')}
+          removeLabel={t('app.queuedMessages.remove')}
+          moveUpLabel={t('app.queuedMessages.moveUp')}
+          moveDownLabel={t('app.queuedMessages.moveDown')}
+          saveLabel={t('app.queuedMessages.save')}
+          cancelLabel={t('app.queuedMessages.cancel')}
+          emptyLabel={t('app.queuedMessages.empty')}
+          onEdit={(id, text) => updateQueuedMessages(updateQueuedMessage(queuedMessagesRef.current, visibleQueueKey, id, text))}
+          onRemove={(id) => updateQueuedMessages(removeQueuedMessage(queuedMessagesRef.current, visibleQueueKey, id))}
+          onMove={(id, delta) => updateQueuedMessages(moveQueuedMessage(queuedMessagesRef.current, visibleQueueKey, id, delta))}
+        />
         {pendingAttachments.length > 0 && (
           <div className="quick-composer-attachments composer-attachments">
             {pendingAttachments.map((attachment) => (
