@@ -29,12 +29,14 @@ test('both composers keep typing while a run is active and expose a queue button
   const quick = readFileSync(new URL('renderer/src/QuickChat.tsx', repoRoot), 'utf8')
   const zh = readFileSync(new URL('shared/locales/zh-CN.json', repoRoot), 'utf8')
   const en = readFileSync(new URL('shared/locales/en-US.json', repoRoot), 'utf8')
+  const delivery = readFileSync(new URL('renderer/src/queuedMessageDelivery.ts', repoRoot), 'utf8')
   for (const source of [app, quick]) {
     assert.match(source, /enqueueMessage\(queuedMessagesRef/)
-    assert.match(source, /dequeueMessage\(queuedMessagesRef/)
+    assert.match(source, /createQueuedMessagePump/)
     assert.match(source, /queue-send-button/)
     assert.match(source, /app\.queuedMessagePlaceholder/)
   }
+  assert.match(delivery, /dequeueMessage\(deps\.getQueues\(\)/)
   assert.doesNotMatch(app, /<textarea[^>]*disabled=\{isStreaming\}/)
   for (const locale of [zh, en]) {
     assert.match(locale, /"messageQueued"/)

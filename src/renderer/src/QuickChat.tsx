@@ -90,7 +90,8 @@ import { goalTaskForWorkspaceRetry, hasUnfinishedWorkspaceTask, relocateWorkspac
 import { activateConversationTask, conversationTasks, decideEscalation, deactivateConversationTask, escalateConversationTask } from '@shared/conversationTasks'
 import { AgentTaskBar } from './AgentTaskBar'
 import { AgentBrowserPagesBar } from './AgentBrowserPagesBar'
-import { dequeueMessage, enqueueMessage, type MessageQueues } from '@shared/messageQueue'
+import { enqueueMessage, type MessageQueues } from '@shared/messageQueue'
+import { createQueuedMessagePump } from './queuedMessageDelivery'
 import { mergeLinkedFolders, resolveWorkspaceFolder, unlinkFolder, withAssistantWorkspaceDefaults, withNewWorkspaceCapabilities, workspaceGrantSubject } from '@shared/workspaceDefaults'
 import { canEditTranscriptMessage, interactionAnswerMessage, isInteractionAnswerMessageId, messagesForRegeneration } from '@shared/interactionTranscript'
 import { classifyDroppedFiles, droppedFileInputs, droppedFilesFromTransfer, transferHasFiles } from './droppedFiles'
@@ -410,6 +411,8 @@ export default function QuickChat() {
   const isStreamingRef = useRef(false)
   type QueuedDraft = { attachments: PreparedAttachment[]; quoteRefs: KnowledgeReference[] }
   const queuedMessagesRef = useRef<MessageQueues<QueuedDraft>>({})
+  const queuedPumpRef = useRef<(() => Promise<void>) | null>(null)
+  const sendMessageRef = useRef<((content?: string, queued?: QueuedDraft, baseOverride?: Conversation) => Promise<void>) | null>(null)
   const workspaceActivitiesRef = useRef<WorkspaceToolActivity[]>([])
   const workspaceChangedFilesRef = useRef<string[]>([])
   const pendingChatChunksRef = useRef<ChatChunk[]>([])
@@ -419,16 +422,9 @@ export default function QuickChat() {
     isStreamingRef.current = value
     setIsStreaming(value)
     if (!value) {
-      const queued = dequeueMessage(queuedMessagesRef.current, conversationRef.current?.id ?? 'draft', 'draft')
-      queuedMessagesRef.current = queued.queues
-      if (queued.message) {
-        const payload = queued.message.payload
-        if (payload) {
-          setPendingAttachments(payload.attachments)
-          setPendingQuoteRefs(payload.quoteRefs)
-        }
-        setTimeout(() => void sendMessage(queued.message!.text, payload ?? undefined), 0)
-      }
+      void queuedPumpRef.current?.()?.catch((error) => {
+        setStatus(error instanceof Error ? error.message : String(error))
+      })
     }
   }
 
@@ -1888,7 +1884,7 @@ export default function QuickChat() {
     draftTextareaRef.current?.focus()
   }
 
-  async function sendMessage(content = draft, queued?: QueuedDraft) {
+  async function sendMessage(content = draft, queued?: QueuedDraft, baseOverride?: Conversation) {
     if (isStreamingRef.current) {
       if (!settings || isPickingAttachment || preparingWorkspaceRef.current) return
       const text = content.trim()
@@ -1934,17 +1930,17 @@ export default function QuickChat() {
         ? t('quickChat.analyzeImage')
         : t('quickChat.analyzeAttachment'))
 
-    const baseConversation = conversation ?? createQuickConversation(
+    const baseConversation = baseOverride ?? (conversation ?? createQuickConversation(
       assistant,
       t('quickChat.conversationTitle', { text: messageText.slice(0, 18) }),
       activeProjectId || undefined
-    )
+    ))
     const queuedAttachments = queued?.attachments ?? pendingAttachments
     const decision = decideEscalation(baseConversation, text, {
       goalModeArmed,
       hasAttachments: queuedAttachments.length > 0
     })
-    let requestWorkspace = currentWorkspace
+    let requestWorkspace = baseOverride?.workspace ?? currentWorkspace
     if (!requestWorkspace && (decision.allocateWorkspace || queuedAttachments.length > 0)) {
       preparingWorkspaceRef.current = true
       try { requestWorkspace = await window.gllm.ensureConversationWorkspace(baseConversation.id, baseConversation.projectId) }
@@ -2016,6 +2012,33 @@ export default function QuickChat() {
       settings,
       reasoningEffort: nextConversation.reasoningEffort,
       ...getQuickWebSearchRequestSettings(webSearchMode, nextConversation)
+    })
+  }
+
+  sendMessageRef.current = sendMessage
+  if (!queuedPumpRef.current) {
+    queuedPumpRef.current = createQueuedMessagePump<QueuedDraft>({
+      getQueues: () => queuedMessagesRef.current,
+      setQueues: (queues) => { queuedMessagesRef.current = queues },
+      getKey: () => conversationRef.current?.id ?? 'draft',
+      isRunning: () => isStreamingRef.current,
+      loadAuthoritative: async (key) => {
+        const local = conversationRef.current
+        for (let attempt = 0; attempt < 6; attempt += 1) {
+          const state = await window.gllm.getState()
+          const found = state.conversations.find((item) => item.id === key)
+          if (found && (!local || local.id !== key || found.messages.length >= local.messages.length)) return found
+          await new Promise((resolve) => setTimeout(resolve, 100))
+        }
+        const state = await window.gllm.getState()
+        return state.conversations.find((item) => item.id === key)
+      },
+      localConversation: (key) => conversationRef.current?.id === key ? conversationRef.current : undefined,
+      send: async (text, payload, base) => {
+        const send = sendMessageRef.current
+        if (!send) throw new Error('Composer is not ready')
+        await send(text, payload, base)
+      }
     })
   }
 

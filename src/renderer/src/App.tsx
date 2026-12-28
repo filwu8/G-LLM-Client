@@ -147,7 +147,8 @@ import { goalTaskForWorkspaceRetry, hasUnfinishedWorkspaceTask, relocateWorkspac
 import { activateConversationTask, conversationTasks, decideEscalation, deactivateConversationTask, escalateConversationTask } from '@shared/conversationTasks'
 import { AgentTaskBar } from './AgentTaskBar'
 import { AgentBrowserPagesBar } from './AgentBrowserPagesBar'
-import { dequeueMessage, enqueueMessage, type MessageQueues } from '@shared/messageQueue'
+import { enqueueMessage, type MessageQueues } from '@shared/messageQueue'
+import { createQueuedMessagePump } from './queuedMessageDelivery'
 import { mergeLinkedFolders, rememberCapabilities, resolveWorkspaceFolder, unlinkFolder, withAssistantWorkspaceDefaults, withNewWorkspaceCapabilities, workspaceGrantSubject } from '@shared/workspaceDefaults'
 import { WorkspaceFilesPanel } from './WorkspaceFilesPanel'
 import { classifyDroppedFiles, droppedFileInputs, droppedFilesFromTransfer, transferHasFiles } from './droppedFiles'
@@ -976,6 +977,9 @@ export default function App() {
   const conversationRunStatesRef = useRef<ConversationRunStates>({})
   type QueuedDraft = { attachments: PreparedAttachment[]; quoteRefs: KnowledgeReference[]; knowledgeRefs: KnowledgeReference[] }
   const queuedMessagesRef = useRef<MessageQueues<QueuedDraft>>({})
+  const queuedPumpRef = useRef<((key?: string) => Promise<void>) | null>(null)
+  const sendMessageRef = useRef<((content?: string, queued?: QueuedDraft, baseOverride?: Conversation) => Promise<void>) | null>(null)
+  const activeConversationRef = useRef<Conversation | undefined>(undefined)
   const queuedKeyFor = (conversationId?: string) => conversationId ?? newConversationDraftRef.current?.id ?? 'draft'
   const activeConversationIdRef = useRef<string | null>(null)
   const activeProjectIdRef = useRef('')
@@ -1076,17 +1080,9 @@ export default function App() {
         outcome
       )
     )
-    const queued = dequeueMessage(queuedMessagesRef.current, conversationId, 'draft')
-    queuedMessagesRef.current = queued.queues
-    if (queued.message) {
-      const payload = queued.message.payload
-      if (payload) {
-        setPendingAttachments(payload.attachments)
-        setPendingQuoteRefs(payload.quoteRefs)
-        setPendingKnowledgeRefs(payload.knowledgeRefs)
-      }
-      setTimeout(() => void sendMessage(queued.message!.text), 0)
-    }
+    void queuedPumpRef.current?.(conversationId)?.catch((error) => {
+      showToolNotice(error instanceof Error ? error.message : String(error))
+    })
   }
 
   function discardConversationRun(conversationId: string) {
@@ -3719,7 +3715,7 @@ export default function App() {
     textarea?.focus()
   }
 
-  async function sendMessage(content = draft, queued?: QueuedDraft) {
+  async function sendMessage(content = draft, queued?: QueuedDraft, baseOverride?: Conversation) {
     if (isConversationRunning(conversationRunStatesRef.current, activeConversation?.id)) {
       if (!settings || isPickingAttachment || preparingWorkspaceRef.current) return
       const text = content.trim()
@@ -3774,17 +3770,17 @@ export default function App() {
           ? t('notices.analyzeImage')
           : t('notices.analyzeAttachment'))
 
-    const baseConversation =
-      activeConversation?.assistantId === activeAssistant.id
+    const baseConversation = baseOverride
+      ?? (activeConversation?.assistantId === activeAssistant.id
         ? activeConversation
         : newConversationDraftRef.current?.assistantId === activeAssistant.id && newConversationDraftRef.current.projectId === activeProjectId
-          ? newConversationDraftRef.current : createConversation(activeAssistant, assistantDefaultProvider, activeProjectId)
+          ? newConversationDraftRef.current : createConversation(activeAssistant, assistantDefaultProvider, activeProjectId))
     const queuedAttachments = queued?.attachments ?? pendingAttachments
     const decision = decideEscalation(baseConversation, text, {
       goalModeArmed,
       hasAttachments: queuedAttachments.length > 0
     })
-    let requestWorkspace = currentWorkspace
+    let requestWorkspace = baseOverride?.workspace ?? currentWorkspace
     if (!requestWorkspace && (decision.allocateWorkspace || queuedAttachments.length > 0)) {
       preparingWorkspaceRef.current = true
       try { requestWorkspace = await window.gllm.ensureConversationWorkspace(baseConversation.id, baseConversation.projectId) }
@@ -3862,6 +3858,35 @@ export default function App() {
       settings,
       reasoningEffort: nextConversation.reasoningEffort,
       ...getWebSearchRequestSettings(webSearchMode, nextConversation)
+    })
+  }
+
+  sendMessageRef.current = sendMessage
+  activeConversationRef.current = activeConversation ?? undefined
+  if (!queuedPumpRef.current) {
+    queuedPumpRef.current = createQueuedMessagePump<QueuedDraft>({
+      getQueues: () => queuedMessagesRef.current,
+      setQueues: (queues) => { queuedMessagesRef.current = queues },
+      getKey: () => activeConversationIdRef.current ?? newConversationDraftRef.current?.id ?? 'draft',
+      isRunning: (key) => isConversationRunning(conversationRunStatesRef.current, key),
+      loadAuthoritative: async (key) => {
+        const localDraft = streamingConversationDraftsRef.current[key]
+        for (let attempt = 0; attempt < 6; attempt += 1) {
+          const state = await window.gllm.getState()
+          const found = state.conversations.find((item) => item.id === key)
+          if (found && (!localDraft || found.messages.length >= localDraft.messages.length)) return found
+          await new Promise((resolve) => setTimeout(resolve, 100))
+        }
+        const state = await window.gllm.getState()
+        return state.conversations.find((item) => item.id === key)
+      },
+      localConversation: (key) => streamingConversationDraftsRef.current[key]
+        ?? (activeConversationRef.current?.id === key ? activeConversationRef.current : undefined),
+      send: async (text, payload, base) => {
+        const send = sendMessageRef.current
+        if (!send) throw new Error('Composer is not ready')
+        await send(text, payload, base)
+      }
     })
   }
 
