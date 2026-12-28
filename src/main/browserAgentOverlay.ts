@@ -23,10 +23,13 @@ export interface OverlayBridgeOptions {
   socketFactory?: (url: string, headers?: Record<string, string>) => OverlaySocket
   openTimeoutMs?: number
   commandTimeoutMs?: number
+  /** Injectable for tests; production uses a 2s liveness heartbeat. */
+  heartbeatIntervalMs?: number
 }
 
 const OVERLAY_OPEN_TIMEOUT_MS = 10_000
 const OVERLAY_COMMAND_TIMEOUT_MS = 15_000
+const OVERLAY_HEARTBEAT_INTERVAL_MS = 2_000
 
 export interface OverlayRect {
   x: number
@@ -73,6 +76,7 @@ export class BrowserOverlayBridge {
   private pageId?: string
   private readonly onCommand: (command: BrowserAgentCommand) => void
   private readonly options: OverlayBridgeOptions
+  private heartbeatTimer?: ReturnType<typeof setInterval>
   private pendingAttach?: { wsUrl: string; socket: OverlaySocket; client: CdpClient; reject: (error: Error) => void; promise: Promise<boolean> }
 
   constructor(conversationId: string, language: string, onCommand: (command: BrowserAgentCommand) => void, options: OverlayBridgeOptions = {}) {
@@ -158,6 +162,7 @@ export class BrowserOverlayBridge {
       socket.on('message', data => client.handleMessage(String(data)))
       socket.on('close', () => {
         if (this.client === client) {
+          this.stopHeartbeat()
           this.client = undefined
           this.wsUrl = undefined
         }
@@ -215,6 +220,7 @@ export class BrowserOverlayBridge {
       signal?.throwIfAborted()
       this.client = client
       this.wsUrl = wsUrl
+      this.startHeartbeat()
       if (this.pendingAttach?.client === client) this.pendingAttach = undefined
       signal?.removeEventListener('abort', onAbort)
       // A new target or a re-attached tab starts with a default "waiting" panel;
@@ -271,7 +277,38 @@ export class BrowserOverlayBridge {
     return Boolean(this.client && this.script)
   }
 
+  private startHeartbeat(): void {
+    this.stopHeartbeat()
+    const interval = this.options.heartbeatIntervalMs ?? OVERLAY_HEARTBEAT_INTERVAL_MS
+    this.heartbeatTimer = setInterval(() => {
+      void this.client?.send('Runtime.evaluate', {
+        expression: 'globalThis.__gllmAgentOverlay && globalThis.__gllmAgentOverlay.heartbeat()',
+        returnByValue: true
+      }).catch(() => {})
+    }, interval)
+    // A heartbeat must never keep the Electron process alive on its own.
+    ;(this.heartbeatTimer as unknown as { unref?: () => void }).unref?.()
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer)
+    this.heartbeatTimer = undefined
+  }
+
+  /** Remove the injected overlay DOM before closing the CDP channel (app exit). */
+  async destroy(): Promise<void> {
+    this.stopHeartbeat()
+    if (this.client) {
+      await this.client.send('Runtime.evaluate', {
+        expression: 'globalThis.__gllmAgentOverlay && globalThis.__gllmAgentOverlay.destroy()',
+        returnByValue: true
+      }).catch(() => {})
+    }
+    this.detach()
+  }
+
   detach(): void {
+    this.stopHeartbeat()
     const pending = this.pendingAttach
     this.pendingAttach = undefined
     if (pending) {

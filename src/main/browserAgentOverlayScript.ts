@@ -571,7 +571,18 @@ export function browserAgentOverlayScript(options: OverlayScriptOptions): string
     setTimeout(function () { if (node.parentNode) node.parentNode.removeChild(node); }, 760);
   }
 
+  var lastHeartbeat = 0;
+  var livenessTimer = null;
+  function checkLiveness() {
+    if (lastHeartbeat && Date.now() - lastHeartbeat > 6000) {
+      api.destroy();
+      return;
+    }
+    livenessTimer = setTimeout(checkLiveness, 2000);
+  }
+
   var api = {
+    heartbeat: function () { lastHeartbeat = Date.now(); },
     directive: function (event) {
       if (!event || typeof event !== 'object') return;
       if (event.type === 'state') { setState(event.state); return; }
@@ -613,6 +624,7 @@ export function browserAgentOverlayScript(options: OverlayScriptOptions): string
       }
     },
     destroy: function () {
+      if (livenessTimer) { clearTimeout(livenessTimer); livenessTimer = null; }
       stopMotion();
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
@@ -623,6 +635,7 @@ export function browserAgentOverlayScript(options: OverlayScriptOptions): string
     }
   };
   globalThis[KEY] = api;
+  livenessTimer = setTimeout(checkLiveness, 2000);
   setState({ mode: 'ai', status: 'waiting', phase: 'waiting', action: 'none', task: '' });
 })()`;
 }

@@ -42,7 +42,7 @@ import { getSvgClipboardFormat } from '../shared/svgClipboard'
 import { copyMermaidSvgAsPng } from './mermaidPng'
 import { closeAgentBrowser, isAgentBrowserOpen, setAgentBrowserStateListener, showAgentBrowser } from './agentBrowser'
 import { commandBrowserAgent, getBrowserAgentControl, latestBrowserAgentControl, onBrowserAgentControlChanged, setBrowserAgentHooks, setBrowserAgentStatus } from './browserAgentControl'
-import { browserConnectionStatus, configureBrowserRuntime, hasBrowserOverlaySession, launchUserBrowser, openChromeRemoteDebugging, syncBrowserOverlayLanguage } from './browserCdp'
+import { browserConnectionStatus, configureBrowserRuntime, disposeAllBrowserCdpSessions, hasBrowserOverlaySession, launchUserBrowser, openChromeRemoteDebugging, syncBrowserOverlayLanguage } from './browserCdp'
 import { createWebPageTextRenderer } from './webPageRenderer.ts'
 import { setPageTextRenderer } from './webPageReader.ts'
 import { mcpRuntimeManager } from './mcpClient'
@@ -3449,11 +3449,16 @@ app.whenReady().then(() => {
   })
 })
 
-app.on('before-quit', () => {
+app.on('before-quit', event => {
   isQuitting = true
   void mcpRuntimeManager.closeAll()
   clearFloatingMascotHintSchedule()
   if (floatingMascotHintHideTimer) clearTimeout(floatingMascotHintHideTimer)
+  const overlayCleanup = disposeAllBrowserCdpSessions()
+  if (overlayCleanup) {
+    event.preventDefault()
+    void Promise.race([overlayCleanup, new Promise(resolve => setTimeout(resolve, 800))]).finally(() => app.quit())
+  }
 })
 
 app.on('window-all-closed', () => {

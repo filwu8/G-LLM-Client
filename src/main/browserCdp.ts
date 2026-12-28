@@ -440,10 +440,18 @@ export function hasBrowserOverlaySession(conversationId: string): boolean {
   return overlaySessions.has(conversationId)
 }
 
-export function disposeBrowserCdpSession(conversationId: string): void {
-  overlaySessions.get(conversationId)?.dispose()
+export function disposeBrowserCdpSession(conversationId: string): Promise<void> {
+  const session = overlaySessions.get(conversationId)
   overlaySessions.delete(conversationId)
   disposeBrowserAgentControl(conversationId)
+  return session?.dispose() ?? Promise.resolve()
+}
+
+/** Called on app exit so injected overlays do not linger on controlled tabs. */
+export function disposeAllBrowserCdpSessions(): Promise<void> | undefined {
+  const ids = [...overlaySessions.keys()]
+  if (!ids.length) return undefined
+  return Promise.all(ids.map(id => disposeBrowserCdpSession(id))).then(() => undefined)
 }
 
 async function probe(port: number, signal?: AbortSignal): Promise<boolean> {
@@ -566,12 +574,13 @@ export class BrowserCdpSession {
     void this.watchPopupTargets()
   }
 
-  dispose(): void {
+  dispose(): Promise<void> {
     this.targetMonitor?.close()
     this.targetMonitor = undefined
-    this.overlay.detach()
+    const overlayCleanup = this.overlay.destroy()
     this.controlledPages.sync([], undefined, { clear: true })
     setBrowserAgentPages(this.conversationId, [])
+    return overlayCleanup
   }
 
   setOverlayLanguage(language: 'zh-CN' | 'en-US'): Promise<void> {
