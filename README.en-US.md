@@ -2,9 +2,9 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-Current code version: [V2.0.43](docs/releases/v2.0.43.md)
+Current code version: [V2.0.44](docs/releases/v2.0.44.md)
 
-Current public Microsoft Store version: [V2.0.42](https://apps.microsoft.com/detail/9MVD547V4ZN9), released on 2026-12-26. Latest GitHub stable release: [V2.0.43](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.43). The V2.0.43 Store package will be submitted for certification separately; the public Store version follows the Microsoft Store listing.
+Current public Microsoft Store version follows the [Microsoft Store listing](https://apps.microsoft.com/detail/9MVD547V4ZN9). Latest GitHub stable release: [V2.0.43](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.43), released on 2026-12-26. macOS is available through the [Mac App Store](https://apps.apple.com/app/id6830715482), signed and updated by Apple.
 
 > Starting with V1.1.0, the source is licensed under BUSL-1.1 for free personal and internal business use; each version's conversion date is defined by the `LICENSE` included with that release. V1.0.10 and earlier remain under the AGPL-3.0-only license included in their release tags.
 
@@ -23,6 +23,13 @@ Local file tools can generate, modify, and compress files in a conversation. Lig
 | Dark theme | Light theme |
 | --- | --- |
 | ![PDF compression task in the dark theme](./docs/images/gllm-dark-file-tools.png) | ![PDF compression task in the light theme](./docs/images/gllm-light-file-tools.png) |
+
+## V2.0.44 Reliable Message Delivery, Graded Editing and Mac App Store
+
+- Messages inserted while the assistant is replying are no longer lost: queued messages are delivered one at a time and merged with the authoritative transcript persisted by the main process, so history is never overwritten by stale snapshots or delivered twice.
+- When several user messages are sent in a row, only the latest one can be edited and resent, protecting turns that already had side effects. Queued, unsent messages can be freely edited, removed, reordered or copied back to the draft.
+- macOS is signed and updated exclusively through the Mac App Store. In-app update checks and the About dialog open the Store directly instead of unsigned downloads, and GitHub Releases no longer publish macOS assets, so double-clicking to launch no longer triggers a Gatekeeper warning.
+- Research uses the built-in web search instead of navigating the controlled browser to Google Search, avoiding reCAPTCHA image challenges; sign-in, captchas and payments remain manual.
 
 ## V2.0.43 Smoother Browser Collaboration and Self-Recovery
 

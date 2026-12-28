@@ -2,9 +2,9 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-当前代码版本：[V2.0.43](docs/releases/v2.0.43.md)
+当前代码版本：[V2.0.44](docs/releases/v2.0.44.md)
 
-Microsoft Store 当前公开版：[V2.0.42](https://apps.microsoft.com/detail/9MVD547V4ZN9)，发布于 2026-12-26。最近 GitHub 稳定发布：[V2.0.43](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.43)。V2.0.43 商店版将随后提交认证，公开商店版本以 Microsoft Store 页面为准。
+Microsoft Store 当前公开版以 [Microsoft Store 页面](https://apps.microsoft.com/detail/9MVD547V4ZN9) 为准；最近 GitHub 稳定发布：[V2.0.43](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.43)（2026-12-26）。macOS 请通过 [Mac App Store](https://apps.apple.com/app/id6830715482) 获取，由 Apple 签名并管理更新。
 
 > V1.1.0 起采用 BUSL-1.1，允许个人和企业免费内部使用；各版本的转换日期以对应发布版本中附带的 `LICENSE` 为准。V1.0.10 及以前版本继续适用其发布标签中的 AGPL-3.0-only。
 
@@ -23,6 +23,13 @@ Microsoft Store 当前公开版：[V2.0.42](https://apps.microsoft.com/detail/9M
 | 暗色主题 | 亮色主题 |
 | --- | --- |
 | ![暗色主题中的 PDF 压缩任务](./docs/images/gllm-dark-file-tools.png) | ![亮色主题中的 PDF 压缩任务](./docs/images/gllm-light-file-tools.png) |
+
+## V2.0.44 消息投递、分级编辑与 Mac App Store 分发
+
+- 回复中插入的消息不再消失：排队消息串行逐条投递，并与主进程已落盘的权威会话记录合并，不再被旧快照覆盖，也不会重复出队；对话历史完整保留。
+- 连续多句话时只有最后一条可修改重发，避免改动已经产生副作用的历史轮次；未发送的排队消息可自由编辑、删除、上移/下移或复制到草稿，发送前随时调整。
+- macOS 统一由 Mac App Store 签名与更新，客户端「检查更新」和「关于」页直接打开商店，不再引导到未签名安装包；GitHub Releases 停发 macOS 资产，双击启动不再出现「无法验证开发者」。
+- 资料检索改用内置联网搜索，受控浏览器不再自动打开 Google 搜索页，避免触发九宫格机器人验证；登录、验证码与支付仍由你手动完成。
 
 ## V2.0.43 更顺畅的浏览器协作与自动推进
 
