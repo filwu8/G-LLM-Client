@@ -8,7 +8,7 @@ Microsoft Store 当前公开版：[V2.0.42](https://apps.microsoft.com/detail/9M
 
 > V1.1.0 起采用 BUSL-1.1，允许个人和企业免费内部使用；各版本的转换日期以对应发布版本中附带的 `LICENSE` 为准。V1.0.10 及以前版本继续适用其发布标签中的 AGPL-3.0-only。
 
-[下载客户端](https://llm.gprophet.com/download) | [完整更新日志](https://llm.gprophet.com/download/changelog) | [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases)
+[下载客户端](https://llm.gprophet.com/download) | [Mac App Store](https://apps.apple.com/app/id6830715482) | [完整更新日志](https://llm.gprophet.com/download/changelog) | [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases)
 
 知言 · G-LLM Client 是 GPROPHET LIMITED 自研的跨平台桌面 AI 客户端，支持 Windows、macOS 和 Linux。当前产品方向是“助手优先”：用户先选择或创建适合场景的助手，再在同一个桌面客户端里完成模型配置、知识引用、截图提问、文件理解和多轮对话。
 
@@ -385,7 +385,7 @@ Windows Shell 使用系统 CMD 批处理语法，macOS/Linux 使用 sh；Python 
 - 三套主题：默认自动跟随系统亮色/暗色，也可手动选择；使用有效的官方 G-LLM API Key 时开放金色主题。
 - 弹窗体验：全屏弹窗统一使用毛玻璃背景和渐进式入场动画，并支持系统“减少动态效果”偏好。
 - 隐私友好的匿名统计：默认只上报匿名元数据，不采集聊天内容、API Key、文件内容、截图内容、知识库内容或记忆内容，用户可在设置中关闭。
-- 更新机制：Windows 会从 GitHub Releases 检查并后台下载更新，下载完成后可立即重启安装，也可在退出时安装；macOS 与 Linux 保留版本检查和手动下载。
+- 更新机制：Windows 会从 GitHub Releases 检查并后台下载更新，下载完成后可立即重启安装，也可在退出时安装；macOS 通过 Mac App Store 安装与更新；Linux 保留版本检查和手动下载。
 
 ## 桌面常驻体验
 
@@ -402,7 +402,7 @@ Windows Shell 使用系统 CMD 批处理语法，macOS/Linux 使用 sh；Python 
 - 应用启用单进程保护；重复双击快捷方式会唤起已有窗口，不再启动多个进程。
 - 主进程日志写入 `%APPDATA%/G-LLM/logs/main.log`；设置页还可一键导出经过凭据脱敏的 JSON 诊断报告，其中包含最近任务的结构化执行时间线、Token、重试和失败分类。
 
-> V2.0.6 是首个 Windows 自动更新桥接版本，需要从官网下载并手动安装一次；从该版本开始，后续 Windows 版本可在客户端内更新。当前三平台安装包仍未配置商业代码签名证书。
+> V2.0.6 是首个 Windows 自动更新桥接版本，需要从官网下载并手动安装一次；从该版本开始，后续 Windows 版本可在客户端内更新。Windows 安装包目前未配置商业代码签名；macOS 由 Mac App Store 分发与签名，Linux 保持手动下载。
 
 ## Development
 
@@ -427,11 +427,10 @@ pnpm dev
 ```bash
 pnpm build
 pnpm package:win
-pnpm package:mac
 pnpm package:linux
 ```
 
-构建产物输出到 `dist/`。正式 Release 由 GitHub Actions 分别构建 Windows、macOS、Linux 安装包，并生成更新元数据、SHA-256 和来源证明。当前过渡版本未配置商业代码签名；Windows 启用客户端内更新，macOS/Linux 保持手动更新。完整控制见[自动更新与发布](./docs/secure-auto-update.md)。
+构建产物输出到 `dist/`。正式 GitHub Release 由 GitHub Actions 构建 Windows 与 Linux 安装包，并生成更新元数据、SHA-256 和来源证明；macOS 通过 Mac App Store 渠道独立构建、签名与发布。Windows 启用客户端内更新，Linux 保持手动更新。完整控制见[自动更新与发布](./docs/secure-auto-update.md)。
 
 ## API Contract
 

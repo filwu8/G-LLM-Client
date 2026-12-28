@@ -62,8 +62,8 @@
 - 关闭窗口、Dock 图标和菜单栏行为符合 macOS 常规习惯。
 - 从浏览器打开 `gllm://open?source=g-llm`，冷启动和已运行状态都能显示并聚焦主窗口。
 - 非白名单 `gllm` 链接不会触发深链接动作。
-- 无证书过渡版确认系统安全提示与发布说明一致，并验证手动覆盖安装后用户数据保持不变。
-- “关于本系统”显示 macOS 仅支持检查版本和手动下载，不尝试自动执行未签名更新。
+- 从 Mac App Store 安装后双击启动不出现 Gatekeeper 提示，基础能力与 `gllm://` 协议唤起正常。
+- “关于本系统”显示 macOS 由 Mac App Store 管理更新，不尝试自动执行未签名更新。
 
 ## Linux 验收
 
@@ -80,5 +80,5 @@
 - Windows 未签名构建：过渡期允许发布，必须明确未知发布者风险，并记录安装包 SHA256 与 provenance。
 - Windows 签名构建：发布者必须为 `GPROPHET LIMITED`，并记录证书主体、签名时间戳和安装包 SHA256。
 - Microsoft Store/MSIX：账号、包名、发布状态单独记录。
-- macOS 未签名或未 notarize 构建：过渡期允许手动下载发布，必须保持自动安装禁用并明确 Gatekeeper 风险。
+- Mac App Store：账号、应用 Apple ID、审核与发布状态单独记录；GitHub Releases 不再发布 macOS DMG/ZIP 与 `latest-mac.yml`。
 - Linux 正式发布：至少保留 AppImage 和 deb 两种产物，后续可补 apt 仓库。

@@ -101,8 +101,9 @@ jobs:
       attestations: write
 
     strategy:
-      # One platform's packaging must not cancel the others: a Mac user waiting
-      # for the release should still get the macOS build if Linux fails.
+      # One platform's packaging must not cancel the others: a Windows user waiting
+      # for the release should still get the Windows build if Linux fails.
+      # macOS is distributed exclusively through Mac App Store, not GitHub Releases.
       fail-fast: false
       matrix:
         include:
@@ -110,10 +111,6 @@ jobs:
             name: Windows x64
             os: windows-latest
             package_script: package:win
-          - id: macos
-            name: macOS x64 and arm64
-            os: macos-latest
-            package_script: package:mac
           - id: linux
             name: Linux x64
             os: ubuntu-22.04
@@ -181,9 +178,7 @@ jobs:
         run: |
           set -euo pipefail
           config_file=""
-          if [[ "${{ matrix.id }}" == "macos" ]]; then
-            config_file="$(find dist -path '*/Contents/Resources/app-update.yml' -print -quit)"
-          elif [[ "${{ matrix.id }}" == "windows" ]]; then
+          if [[ "${{ matrix.id }}" == "windows" ]]; then
             config_file="dist/win-unpacked/resources/app-update.yml"
           else
             config_file="$(find dist -path '*/resources/app-update.yml' -print -quit)"

@@ -16,6 +16,22 @@ export function supportsAutomaticUpdate(isPackaged: boolean, platform: NodeJS.Pl
 }
 
 export const MICROSOFT_STORE_URL = 'ms-windows-store://pdp/?ProductId=9MVD547V4ZN9'
+export const MAC_APP_STORE_URL = 'macappstore://apps.apple.com/app/id6830715482'
+
+export type ManagedStoreKind = 'microsoft' | 'mac'
+
+export interface StoreDestination {
+  kind: ManagedStoreKind
+  url: string
+}
+
+// macOS is distributed exclusively through Mac App Store, so its update flow
+// must never fall back to GitHub Releases or the website download page.
+export function resolveStoreDestination(platform: NodeJS.Platform, windowsStore: boolean): StoreDestination | null {
+  if (windowsStore) return { kind: 'microsoft', url: MICROSOFT_STORE_URL }
+  if (platform === 'darwin') return { kind: 'mac', url: MAC_APP_STORE_URL }
+  return null
+}
 
 export function normalizeReleaseNotes(value: unknown): string | undefined {
   const notes = Array.isArray(value)

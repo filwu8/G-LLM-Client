@@ -16,7 +16,7 @@ import {
   isRetryableUpdateDownloadError,
   normalizeActiveDownloadProgress,
   normalizeReleaseNotes,
-  MICROSOFT_STORE_URL,
+  resolveStoreDestination,
   supportsAutomaticUpdate
 } from './updatePolicy'
 
@@ -45,7 +45,9 @@ function getReleaseDetails(info: UpdateInfo): Pick<AppUpdateInfo, 'latestVersion
 }
 
 export class AutoUpdateManager {
-  private readonly storeManaged = process.windowsStore === true
+  private readonly store = resolveStoreDestination(process.platform, process.windowsStore === true)
+  private readonly storeManaged = this.store !== null
+  private readonly storeUrl = this.store?.url ?? DOWNLOAD_PAGE_URL
   private readonly supported = supportsAutomaticUpdate(app.isPackaged, process.platform, this.storeManaged)
   private state: AppUpdateInfo
   private checkPromise: Promise<AppUpdateInfo> | null = null
@@ -57,12 +59,22 @@ export class AutoUpdateManager {
   constructor(private readonly options: AutoUpdateManagerOptions) {
     this.state = {
       storeManaged: this.storeManaged,
+      storeKind: this.store?.kind,
       currentVersion: app.getVersion(),
       updateAvailable: false,
       status: 'idle',
       automaticUpdateSupported: this.supported,
-      downloadPageUrl: this.storeManaged ? MICROSOFT_STORE_URL : DOWNLOAD_PAGE_URL,
-      message: mainT(this.storeManaged ? 'main.update.storeManaged' : this.supported ? 'main.update.ready' : 'main.update.manualOnly', options.getLanguage())
+      downloadPageUrl: this.storeUrl,
+      message: mainT(
+        this.store?.kind === 'mac'
+          ? 'main.update.macStoreManaged'
+          : this.storeManaged
+            ? 'main.update.storeManaged'
+            : this.supported
+              ? 'main.update.ready'
+              : 'main.update.manualOnly',
+        options.getLanguage()
+      )
     }
 
     if (!this.supported) return
@@ -150,7 +162,7 @@ export class AutoUpdateManager {
   async checkForUpdates(): Promise<AppUpdateInfo> {
     if (this.storeManaged) {
       this.publish({ ...this.state, status: 'unsupported', updateAvailable: false,
-        message: mainT('main.update.storeManaged', this.options.getLanguage()) })
+        message: mainT(this.store?.kind === 'mac' ? 'main.update.macStoreManaged' : 'main.update.storeManaged', this.options.getLanguage()) })
       return this.getState()
     }
     if (!this.supported) {
@@ -236,10 +248,11 @@ export class AutoUpdateManager {
   private baseState(): AppUpdateInfo {
     return {
       storeManaged: this.storeManaged,
+      storeKind: this.store?.kind,
       currentVersion: app.getVersion(),
       updateAvailable: false,
       automaticUpdateSupported: this.supported,
-      downloadPageUrl: this.storeManaged ? MICROSOFT_STORE_URL : DOWNLOAD_PAGE_URL,
+      downloadPageUrl: this.storeUrl,
       status: 'idle',
       message: ''
     }

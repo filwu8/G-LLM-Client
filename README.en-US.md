@@ -8,7 +8,7 @@ Current public Microsoft Store version: [V2.0.42](https://apps.microsoft.com/det
 
 > Starting with V1.1.0, the source is licensed under BUSL-1.1 for free personal and internal business use; each version's conversion date is defined by the `LICENSE` included with that release. V1.0.10 and earlier remain under the AGPL-3.0-only license included in their release tags.
 
-[Download](https://llm.gprophet.com/download) | [Full changelog](https://llm.gprophet.com/download/changelog) | [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases)
+[Download](https://llm.gprophet.com/download) | [Mac App Store](https://apps.apple.com/app/id6830715482) | [Full changelog](https://llm.gprophet.com/download/changelog) | [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases)
 
 知言 · G-LLM Client is a cross-platform desktop AI client built by GPROPHET LIMITED for Windows, macOS, and Linux. The product direction is assistant-first: users choose or create a role-based assistant, then use one desktop client for model configuration, knowledge references, screenshots, file understanding, and multi-turn conversations.
 
@@ -385,7 +385,7 @@ Windows Shell uses system CMD batch syntax; macOS/Linux use sh. Python runs dire
 - Automatic system light/dark theming with manual overrides, plus a gold theme unlocked by a valid official G-LLM API key.
 - Frosted-glass modal backdrops and progressive entry animations, with reduced-motion preference support.
 - Privacy-friendly anonymous telemetry. The client only sends anonymous metadata and does not collect chat content, API keys, file content, screenshot content, knowledge base content, or memory content. Users can disable telemetry in settings.
-- Updates. Windows checks GitHub Releases and downloads updates in the background, then installs on restart or app exit. macOS and Linux keep version checking with manual downloads.
+- Updates. Windows checks GitHub Releases and downloads updates in the background, then installs on restart or app exit. macOS is installed and updated through the Mac App Store; Linux keeps version checking with manual downloads.
 
 ## Desktop Resident Behavior
 
@@ -402,7 +402,7 @@ The client includes the following resident desktop behavior:
 - Single-instance protection is enabled. Launching the shortcut again brings the existing app to the front instead of starting another process.
 - Main-process logs are written to `%APPDATA%/G-LLM/logs/main.log`. Settings can also export a credential-redacted JSON diagnostic report with recent structured run timelines, token usage, retries, and failure categories.
 
-> V2.0.6 is the first Windows automatic-update bridge release and must be installed manually once. Later Windows releases can update inside the client. Current packages still do not use commercial platform-signing certificates.
+> V2.0.6 is the first Windows automatic-update bridge release and must be installed manually once. Later Windows releases can update inside the client. Windows packages are not commercially code-signed yet; macOS is distributed and signed through the Mac App Store, and Linux remains manual-download.
 
 ## Development
 
@@ -420,11 +420,10 @@ Build:
 ```bash
 pnpm build
 pnpm package:win
-pnpm package:mac
 pnpm package:linux
 ```
 
-Build artifacts are written to `dist/`. GitHub Actions creates Windows, macOS, and Linux packages with updater metadata, SHA-256 manifests, and provenance. The current transition release has no commercial code-signing certificates: Windows supports in-app updates, while macOS and Linux remain manual. See [Automatic updates and releases](./docs/secure-auto-update.md) for the enforced controls.
+Build artifacts are written to `dist/`. GitHub Actions creates Windows and Linux packages with updater metadata, SHA-256 manifests, and provenance; macOS is built, signed, and published independently through the Mac App Store. Windows supports in-app updates, while Linux remains manual-download. See [Automatic updates and releases](./docs/secure-auto-update.md) for the enforced controls.
 
 ## API Contract
 

@@ -8,11 +8,13 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  MAC_APP_STORE_URL,
   MICROSOFT_STORE_URL,
   isRetryableUpdateDownloadError,
   normalizeActiveDownloadProgress,
   normalizeDownloadProgress,
   normalizeReleaseNotes,
+  resolveStoreDestination,
   supportsAutomaticUpdate
 } from './updatePolicy.ts'
 
@@ -21,6 +23,17 @@ test('Store update links open the native product page, including private product
   assert.equal(target.protocol, 'ms-windows-store:')
   assert.equal(target.hostname, 'pdp')
   assert.equal(target.searchParams.get('ProductId'), '9MVD547V4ZN9')
+})
+
+test('macOS updates are managed by Mac App Store and never point to GitHub downloads', () => {
+  const mac = resolveStoreDestination('darwin', false)
+  assert.deepEqual(mac, { kind: 'mac', url: MAC_APP_STORE_URL })
+  assert.equal(new URL(MAC_APP_STORE_URL).protocol, 'macappstore:')
+  assert.match(MAC_APP_STORE_URL, /\/app\/id6830715482$/u)
+
+  assert.equal(resolveStoreDestination('win32', false), null)
+  assert.equal(resolveStoreDestination('linux', false), null)
+  assert.deepEqual(resolveStoreDestination('win32', true), { kind: 'microsoft', url: MICROSOFT_STORE_URL })
 })
 
 test('unsigned automatic installation is enabled only for packaged Windows builds', () => {

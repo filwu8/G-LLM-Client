@@ -1303,6 +1303,7 @@ export interface ConversationChangeEvent {
 
 export interface AppUpdateInfo {
   storeManaged?: boolean
+  storeKind?: 'microsoft' | 'mac'
   currentVersion: string
   latestVersion?: string
   updateAvailable: boolean

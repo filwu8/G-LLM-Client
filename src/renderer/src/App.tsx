@@ -8515,7 +8515,7 @@ function SettingsPanel({
         updateAvailable: false,
         status: 'unavailable',
         automaticUpdateSupported: false,
-        downloadPageUrl: 'https://llm.gprophet.com/download',
+        downloadPageUrl: updateInfo?.downloadPageUrl ?? 'https://llm.gprophet.com/download',
         message: error instanceof Error ? error.message : t('about.updateCheckFailed')
       })
     } finally {
@@ -8532,7 +8532,7 @@ function SettingsPanel({
         updateAvailable: true,
         status: 'error',
         automaticUpdateSupported: true,
-        downloadPageUrl: 'https://llm.gprophet.com/download',
+        downloadPageUrl: updateInfo?.downloadPageUrl ?? 'https://llm.gprophet.com/download',
         message: error instanceof Error ? error.message : t('about.updateCheckFailed')
       })
     }
@@ -9351,7 +9351,7 @@ function SettingsPanel({
                   </button>
                   <button className="about-release-link" onClick={() => void openDownloadPage()} type="button">
                     <ExternalLink size={15} />
-                    {t(updateInfo?.storeManaged ? 'about.openMicrosoftStore' : 'about.downloadAndChangelog')}
+                    {t(updateInfo?.storeKind === 'mac' ? 'about.openMacAppStore' : updateInfo?.storeManaged ? 'about.openMicrosoftStore' : 'about.downloadAndChangelog')}
                   </button>
                 </div>
               </div>
@@ -9359,7 +9359,7 @@ function SettingsPanel({
                 <div className={`about-update-result ${updateInfo.status}`} role="status">
                   <strong>{updateInfo.message}</strong>
                   <small>
-                    {t(updateInfo.storeManaged ? 'about.storeUpdates' : updateInfo.automaticUpdateSupported ? 'about.automaticUpdates' : 'about.manualUpdateOnly')}
+                    {t(updateInfo.storeKind === 'mac' ? 'about.macStoreUpdates' : updateInfo.storeManaged ? 'about.storeUpdates' : updateInfo.automaticUpdateSupported ? 'about.automaticUpdates' : 'about.manualUpdateOnly')}
                   </small>
                   {updateInfo.updatedAt && <small>{t('about.releaseDate', { date: updateInfo.updatedAt })}</small>}
                   {updateInfo.releaseNotes && <p>{updateInfo.releaseNotes}</p>}
@@ -9389,7 +9389,7 @@ function SettingsPanel({
                     updateInfo.status === 'unsupported' ||
                     updateInfo.status === 'error') && (
                     <button onClick={() => void openDownloadPage()} type="button">
-                      {t(updateInfo.storeManaged ? 'about.openMicrosoftStore' : 'about.openDownloadPage')}
+                      {t(updateInfo.storeKind === 'mac' ? 'about.openMacAppStore' : updateInfo.storeManaged ? 'about.openMicrosoftStore' : 'about.openDownloadPage')}
                       <ExternalLink size={14} />
                     </button>
                   )}
