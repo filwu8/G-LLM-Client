@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 GPROPHET LIMITED — SPDX-License-Identifier: BUSL-1.1  — Change Date: 2030-08-01 */
 import { BrowserWindow, session } from 'electron'
 import { createHash, randomUUID } from 'node:crypto'
-import { browserUrl } from './desktopToolPolicy'
+import { assertBrowserNavigationAllowed, browserUrl } from './desktopToolPolicy'
 import { browserActionScript } from './agentBrowserScript'
 import { getAppIconPath } from './appIcon'
 import { setBrowserAgentPhase, waitForAiControl } from './browserAgentControl.ts'
@@ -83,7 +83,7 @@ export async function runBrowserAction(conversationId: string, args: Record<stri
   const action = String(args.action)
   if (!['navigate', 'snapshot', 'click', 'fill', 'press', 'scroll', 'back', 'close'].includes(action)) throw new Error('Unsupported browser action')
   if (action === 'close') { closeAgentBrowser(conversationId); return { output: 'Browser window closed' } }
-  const url = action === 'navigate' ? browserUrl(args.url) : undefined
+  const url = action === 'navigate' ? assertBrowserNavigationAllowed(args.url) : undefined
   if (action === 'fill' && (typeof args.text !== 'string' || args.text.length > 8000)) throw new Error('Text must contain at most 8000 characters')
   if (action === 'press' && !['Enter', 'Tab', 'Escape'].includes(String(args.key))) throw new Error('Unsupported browser key')
   if (action === 'scroll' && !['up', 'down'].includes(String(args.direction))) throw new Error('Choose scroll direction up/down')

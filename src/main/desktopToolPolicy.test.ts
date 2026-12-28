@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { ConversationWorkspace } from '../shared/types'
-import { assertDesktopCapability, browserUrl, computerCode, desktopToolDefinitions } from './desktopToolPolicy.ts'
+import { assertBrowserNavigationAllowed, assertDesktopCapability, browserUrl, computerCode, desktopToolDefinitions, isAutomatedSearchChallengeUrl } from './desktopToolPolicy.ts'
 import { needsWorkspaceApproval } from './workspaceAgentPolicy.ts'
 import { windowKeyCodes, windowScreenshotPoint } from './windowControlPolicy.ts'
 
@@ -57,6 +57,32 @@ test('the browser tool describes the actual attached browser source', () => {
 test('browser rejects local file/protocol execution and embedded credentials', () => {
   for (const url of ['file:///etc/passwd', 'javascript:alert(1)', 'data:text/html,test', 'gllm://key', 'https://user:secret@example.com']) assert.throws(() => browserUrl(url))
   assert.equal(browserUrl('https://example.com'), 'https://example.com/')
+})
+test('automated navigation avoids Google search pages that trigger bot verification', () => {
+  for (const url of [
+    'https://www.google.com/search?q=hello',
+    'https://google.com/search?q=hello',
+    'https://www.google.com.hk/search?q=hello',
+    'https://www.google.com/sorry/index?continue=https%3A%2F%2Fwww.google.com'
+  ]) {
+    assert.equal(isAutomatedSearchChallengeUrl(url), true, url)
+    assert.throws(() => assertBrowserNavigationAllowed(url), /web_search/)
+  }
+  for (const url of [
+    'https://accounts.google.com/signin',
+    'https://docs.google.com/document/d/1',
+    'https://mail.google.com/mail/u/0',
+    'https://www.google.com/maps/search/coffee',
+    'https://example.com/search?q=hello',
+    'https://www.google.com/'
+  ]) {
+    assert.equal(isAutomatedSearchChallengeUrl(url), false, url)
+    assert.equal(assertBrowserNavigationAllowed(url), new URL(url).href)
+  }
+  const browser = { ...workspace, browserWindowAccess: true }
+  for (const mode of ['dedicated', 'auto', 'port'] as const) {
+    assert.match(desktopToolDefinitions(browser, false, 'win32', mode)[0].function.description, /web_search/)
+  }
 })
 test('window shortcuts keep browser keys and desktop combinations in their own scopes', () => {
   assert.deepEqual(windowKeyCodes('Ctrl+Shift+Tab', false), [0x11, 0x10, 0x09])

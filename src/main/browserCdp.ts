@@ -14,7 +14,7 @@ import { clearCrashedSessionFlag, SUPPRESS_CRASH_RESTORE_ARGS } from './browserC
 import { getAppIconPath } from './appIcon'
 import { CdpClient } from './browserCdpClient'
 import { browserCdpActions, browserCdpKey, browserCdpKeyEvent, browserCdpUploadPath, type BrowserCdpAction } from './browserCdpPolicy'
-import { browserUrl } from './desktopToolPolicy'
+import { assertBrowserNavigationAllowed } from './desktopToolPolicy'
 import { BROWSER_AUTH_TOKEN_HEADER, parseDevToolsActivePort, sanitizeBrowserConnection, type BrowserConnectionSettings, type DevToolsActivePort } from '../shared/browserConnection'
 import type { BrowserAgentAction } from '../shared/browserAgentEvents.ts'
 import { browserActionLabel } from '../shared/browserAgentEvents'
@@ -764,7 +764,7 @@ export class BrowserCdpSession {
     }
     if (action === 'scroll' && !['up', 'down'].includes(String(args.direction))) throw new Error('Choose scroll direction up/down')
     if (['click', 'double_click', 'hover', 'fill', 'press'].includes(action) && typeof args.ref !== 'string') throw new Error('Use a control reference from the latest snapshot')
-    const url = action === 'navigate' ? browserUrl(args.url) : undefined
+    const url = action === 'navigate' ? assertBrowserNavigationAllowed(args.url) : undefined
     const task = args.purpose
     const reviewed = action === 'snapshot' ? { action, purpose: task } : { ...args, ...(url ? { url } : {}) }
     return {
@@ -855,7 +855,7 @@ export class BrowserCdpSession {
     }
     const observation = String(args.observation ?? '')
     if (action === 'navigate') {
-      const url = browserUrl(args.url)
+      const url = assertBrowserNavigationAllowed(args.url)
       review.url = url
       return { preview: JSON.stringify(review, null, 2), execute: signal => this.navigate(tabRef, observation, url, signal) }
     }
