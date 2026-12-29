@@ -188,7 +188,7 @@ import {
   setSettings
 } from './storage'
 import { configureGitWriteGrantStorage } from './workspaceGitApproval'
-import { configureApprovalGrantStorage } from './approvalGrantStore'
+import { assistantGrantScope, configureApprovalGrantStorage, forgetApprovalGrants } from './approvalGrantStore'
 import {
   getChatTelemetryProperties,
   getErrorCategory,
@@ -2341,6 +2341,7 @@ app.whenReady().then(() => {
       .map((conversation) => conversation.id)
     for (const conversationId of deletedConversationIds) { cancelActiveResponse(conversationId); closeAgentBrowser(conversationId) }
     deleteAssistant(id)
+    forgetApprovalGrants(undefined, assistantGrantScope(id))
     for (const conversationId of deletedConversationIds) {
       removeWorkspaceCheckpoint(conversationId)
       broadcastConversationChange(conversationId, 'deleted')
@@ -2698,13 +2699,17 @@ app.whenReady().then(() => {
   })
   ipcMain.handle('desktop:browser-status', (_event, conversationId: string) => isAgentBrowserOpen(conversationId))
   ipcMain.handle('desktop:show-browser', (_event, conversationId: string) => showAgentBrowser(conversationId))
-  ipcMain.on('workspace-agent:approval-response', (event, id: string, approved: boolean, remember?: boolean) => {
+  ipcMain.on('workspace-agent:approval-response', (event, id: string, approved: boolean, remember?: boolean, grantScope?: 'workspace' | 'assistant') => {
     const pending = pendingWorkspaceApprovals.get(id)
     if (!pending || pending.senderId !== event.sender.id) return
     // `remember` is only ever set by the dialog's "always allow" answer; a
     // renderer bug that sends it without that intent still cannot invent a
     // rule, because the agent only saves a proposal it generated itself.
-    pending.resolve({ approved: Boolean(approved), remember: approved === true && remember === true })
+    pending.resolve({
+      approved: Boolean(approved),
+      remember: approved === true && remember === true,
+      grantScope: remember === true && grantScope === 'assistant' ? 'assistant' : 'workspace'
+    })
   })
   ipcMain.on('workspace-agent:interaction-response', (event, response: WorkspaceInteractionResponse) => {
     if (!response || typeof response.id !== 'string') return

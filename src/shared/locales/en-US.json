@@ -967,6 +967,8 @@
     "operationAllow": "Allow",
     "operationAllowAlways": "Always allow",
     "operationAllowAlwaysHint": "Choosing \"Always allow\" saves this rule for the current folder, so similar operations stop asking: {rule}",
+    "allowAlwaysScopeAssistant": "Always allow for {{name}} only",
+    "allowAlwaysScopeWorkspace": "Always allow for every assistant in this folder",
     "operationDeny": "Cancel",
     "barExpand": "Show workspace settings",
     "barCollapse": "Hide workspace settings",

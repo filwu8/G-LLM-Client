@@ -39,13 +39,52 @@ import {
   type PermissionRule
 } from './approvalRules.ts'
 
+/**
+ * A saved "always allow" is either workspace-wide (the legacy default) or
+ * restricted to one assistant. Child-session approvals default to the narrow
+ * form so a click on a sub-assistant's dialog never silently authorizes every
+ * other assistant in the same workspace.
+ */
+import type { ApprovalGrantTarget } from '../shared/types.ts'
+
+export type { ApprovalGrantTarget }
+export type ApprovalGrantScope = 'workspace' | `assistant:${string}`
+
+export interface GrantedPermissionRule extends PermissionRule {
+  /** Omitted on workspace-wide rules, including all pre-scope grants on disk. */
+  readonly scope?: ApprovalGrantScope
+}
+
+const ASSISTANT_SCOPE_PATTERN = /^assistant:[A-Za-z0-9_.-]{1,128}$/
+
+export function normalizeApprovalGrantScope(value: unknown): ApprovalGrantScope {
+  if (value === undefined || value === null || value === 'workspace') return 'workspace'
+  if (typeof value === 'string' && ASSISTANT_SCOPE_PATTERN.test(value)) return value as ApprovalGrantScope
+  throw new Error('Invalid approval grant scope; expected workspace or assistant:<id>')
+}
+
+export function assistantGrantScope(assistantId: string): ApprovalGrantScope {
+  const clean = String(assistantId ?? '').replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 128)
+  return clean ? `assistant:${clean}` : 'workspace'
+}
+
+export function normalizeGrantedRules(input: unknown): GrantedPermissionRule[] {
+  const rules = normalizePermissionRules(input)
+  const raw = Array.isArray(input) ? input : []
+  return rules.map((rule, index) => {
+    const entry = raw[index] as Record<string, unknown> | undefined
+    const scope = normalizeApprovalGrantScope(entry?.scope)
+    return scope === 'workspace' ? { ...rule } : { ...rule, scope }
+  })
+}
+
 /** Bounded so a long-lived profile cannot accumulate unbounded grants. */
 const MAX_WORKSPACES = 64
 
 export const CONFIGURED_RULES_FILE = 'approval-rules.json'
 export const GRANTED_RULES_FILE = 'approval-grants.json'
 
-const grants = new Map<string, PermissionRule[]>()
+const grants = new Map<string, GrantedPermissionRule[]>()
 
 let resolveStorageDirectory: (() => string) | null = null
 let loadedDirectory: string | null = null
@@ -89,7 +128,7 @@ function loadFromDisk(): void {
     if (!workspaces || typeof workspaces !== 'object') return
     for (const [root, rules] of Object.entries(workspaces)) {
       try {
-        const normalized = normalizePermissionRules(rules).slice(0, MAX_PERMISSION_RULES)
+        const normalized = normalizeGrantedRules(rules).slice(0, MAX_PERMISSION_RULES)
         if (normalized.length > 0) grants.set(root, normalized)
       } catch {
         // One corrupt workspace entry must not discard every other grant.
@@ -106,7 +145,7 @@ function persistNow(): void {
   if (!directory) return
   try {
     mkdirSync(directory, { recursive: true })
-    const workspaces: Record<string, PermissionRule[]> = {}
+    const workspaces: Record<string, GrantedPermissionRule[]> = {}
     for (const [root, rules] of grants) {
       if (rules.length > 0) workspaces[root] = rules
     }
@@ -119,11 +158,21 @@ function persistNow(): void {
   }
 }
 
-/** Grants recorded for one workspace root, in the order they were added. */
-export function listApprovalGrants(rootPath: string): PermissionRule[] {
+/** All grants recorded for one workspace root, in the order they were added. */
+export function listApprovalGrants(rootPath: string): GrantedPermissionRule[] {
   loadFromDisk()
   const rules = grants.get(normalizeRoot(rootPath))
   return rules ? rules.map((rule) => ({ ...rule })) : []
+}
+
+/** Grants that apply to one assistant: workspace-wide rules plus its own scoped rules. */
+export function listApplicableApprovalGrants(
+  rootPath: string,
+  scope: ApprovalGrantScope
+): GrantedPermissionRule[] {
+  const normalized = normalizeApprovalGrantScope(scope)
+  return listApprovalGrants(rootPath).filter((rule) =>
+    (rule.scope ?? 'workspace') === 'workspace' || (rule.scope ?? 'workspace') === normalized)
 }
 
 /**
@@ -133,9 +182,14 @@ export function listApprovalGrants(rootPath: string): PermissionRule[] {
  * installed block that the user never reviewed in a configuration file, so the
  * only way to add a deny is to write one down deliberately.
  */
-export function rememberApprovalGrant(rootPath: string, rule: PermissionRule): void {
+export function rememberApprovalGrant(
+  rootPath: string,
+  rule: PermissionRule,
+  scope: ApprovalGrantScope = 'workspace'
+): void {
   const root = normalizeRoot(rootPath)
   if (!root) return
+  const normalizedScope = normalizeApprovalGrantScope(scope)
   if (!rule || rule.effect !== 'allow') throw new Error('只能记住 allow 规则；拒绝请写进 approval-rules.json')
   if (!String(rule.action ?? '').trim() || !String(rule.resource ?? '').trim()) {
     throw new Error('记住授权需要 action 和 resource')
@@ -143,9 +197,13 @@ export function rememberApprovalGrant(rootPath: string, rule: PermissionRule): v
   loadFromDisk()
   const existing = grants.get(root) ?? []
   const duplicate = existing.some((entry) =>
-    entry.action === rule.action && entry.resource === rule.resource && entry.effect === rule.effect)
+    entry.action === rule.action && entry.resource === rule.resource && entry.effect === rule.effect
+    && (entry.scope ?? 'workspace') === normalizedScope)
   if (duplicate) return
-  const next = [...existing, { action: rule.action, resource: rule.resource, effect: rule.effect }]
+  const stored: GrantedPermissionRule = normalizedScope === 'workspace'
+    ? { action: rule.action, resource: rule.resource, effect: rule.effect }
+    : { action: rule.action, resource: rule.resource, effect: rule.effect, scope: normalizedScope }
+  const next = [...existing, stored]
   if (next.length > MAX_PERMISSION_RULES) next.splice(0, next.length - MAX_PERMISSION_RULES)
   grants.set(root, next)
   if (grants.size > MAX_WORKSPACES) {
@@ -159,15 +217,22 @@ export function rememberApprovalGrant(rootPath: string, rule: PermissionRule): v
   persistNow()
 }
 
-/** Drop grants for one workspace; omit the root to clear everything. */
-export function forgetApprovalGrants(rootPath?: string): void {
+/** Drop grants for one workspace (or all), optionally restricted to one scope. */
+export function forgetApprovalGrants(rootPath?: string, scope?: ApprovalGrantScope): void {
   loadFromDisk()
-  if (rootPath === undefined) {
+  if (scope !== undefined) {
+    const normalized = normalizeApprovalGrantScope(scope)
+    const roots = rootPath === undefined ? [...grants.keys()] : [normalizeRoot(rootPath)]
+    for (const root of roots) {
+      const remaining = (grants.get(root) ?? []).filter((rule) => (rule.scope ?? 'workspace') !== normalized)
+      if (remaining.length > 0) grants.set(root, remaining)
+      else grants.delete(root)
+    }
+  } else if (rootPath === undefined) {
     grants.clear()
-    if (resolveStorageDirectory) persistNow()
-    return
+  } else {
+    grants.delete(normalizeRoot(rootPath))
   }
-  grants.delete(normalizeRoot(rootPath))
   if (resolveStorageDirectory) persistNow()
 }
 
@@ -209,12 +274,18 @@ export function evaluateApprovalRules(input: {
   root: string
   request: PermissionRequest
   configured: readonly PermissionRule[]
+  /** Assistant whose click is being evaluated; omitted means workspace-wide. */
+  scope?: ApprovalGrantScope
   options?: PermissionMatchOptions
 }): PermissionEffect | undefined {
   const configured = evaluatePermissionRules(input.configured, input.request, input.options)
   // A configured deny is final: a saved click must never lift it.
   if (configured === 'deny') return 'deny'
-  const granted = evaluatePermissionRules(listApprovalGrants(input.root), input.request, input.options)
+  const granted = evaluatePermissionRules(
+    listApplicableApprovalGrants(input.root, input.scope ?? 'workspace'),
+    input.request,
+    input.options
+  )
   if (granted === 'allow') return 'allow'
   return configured
 }

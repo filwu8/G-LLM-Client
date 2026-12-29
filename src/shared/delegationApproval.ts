@@ -4,7 +4,7 @@
  * Change Date: 2030-08-01
  */
 
-import type { DelegatedApprovalOrigin, WorkspaceApprovalPrompt } from './types.ts'
+import type { ApprovalGrantTarget, DelegatedApprovalOrigin, WorkspaceApprovalPrompt } from './types.ts'
 
 export type { DelegatedApprovalOrigin }
 
@@ -12,6 +12,8 @@ export interface DelegatableApprovalRequest {
   purpose: string
   conversationId?: string
   delegation?: DelegatedApprovalOrigin
+  allowAlwaysScope?: ApprovalGrantTarget
+  allowAlwaysAssistantName?: string
 }
 
 export interface DelegatedApprovalOutcome {
@@ -36,7 +38,10 @@ export function scopeDelegatedApprovalHandler<T extends DelegatableApprovalReque
       ...request,
       conversationId: origin.conversationId,
       delegation: origin,
-      purpose: labeled
+      purpose: labeled,
+      // A child session's "always allow" can never default to workspace-wide.
+      allowAlwaysScope: 'assistant',
+      allowAlwaysAssistantName: origin.assistantName
     } as T, signal)
   }
 }
@@ -50,6 +55,8 @@ export function buildDelegationApprovalPrompt(
   return {
     ...prompt,
     delegatedConversationId: approval.delegation.conversationId,
-    delegatedAssistantName: approval.delegation.assistantName
+    delegatedAssistantName: approval.delegation.assistantName,
+    allowAlwaysScope: approval.allowAlwaysScope ?? prompt.allowAlwaysScope ?? 'assistant',
+    allowAlwaysAssistantName: approval.allowAlwaysAssistantName ?? prompt.allowAlwaysAssistantName ?? approval.delegation.assistantName
   }
 }

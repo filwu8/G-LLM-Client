@@ -2728,9 +2728,10 @@ export default function QuickChat() {
       )}
       {currentWorkspace && workspaceApprovalPrompt && workspaceApprovalPrompt.conversationId === conversation?.id && (
         <WorkspaceOperationApprovalDialog
+          key={workspaceApprovalPrompt.id}
           prompt={workspaceApprovalPrompt}
-          onRespond={(approved, remember) => {
-            window.gllm.respondWorkspaceApproval(workspaceApprovalPrompt.id, approved, remember)
+          onRespond={(approved, remember, grantScope) => {
+            window.gllm.respondWorkspaceApproval(workspaceApprovalPrompt.id, approved, remember, grantScope)
             setWorkspaceApprovalPrompt(null)
           }}
         />

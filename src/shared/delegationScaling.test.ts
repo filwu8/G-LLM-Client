@@ -150,6 +150,33 @@ test('delegated approvals carry isolated child-session provenance', async () => 
   assert.equal(scoped.delegatedAssistantName, origin.assistantName)
 })
 
+test('delegated approvals default always-allow to the child assistant only', async () => {
+  const origin: DelegatedApprovalOrigin = {
+    conversationId: 'delegated_run_2',
+    assistantId: 'contract_helper',
+    assistantName: '合同助手',
+    parentConversationId: 'parent_conv_2'
+  }
+  const seen: DelegatableApprovalRequest[] = []
+  const handler = scopeDelegatedApprovalHandler(async (approval) => {
+    seen.push(approval)
+    return { approved: true, remember: true, grantScope: 'assistant' }
+  }, origin)
+  await handler({ tool: 'write_file', purpose: 'write draft.txt', allowAlwaysScope: 'workspace' } as DelegatableApprovalRequest)
+  assert.equal(seen[0].allowAlwaysScope, 'assistant')
+  assert.equal(seen[0].allowAlwaysAssistantName, '合同助手')
+
+  const prompt: WorkspaceApprovalPrompt = {
+    id: 'approval_2', conversationId: 'parent_conv_2', purpose: seen[0].purpose,
+    workspaceName: '项目', canWrite: true, isScript: false, tool: 'write_file',
+    allowAlways: 'edit:draft.txt', allowAlwaysScope: seen[0].allowAlwaysScope,
+    allowAlwaysAssistantName: seen[0].allowAlwaysAssistantName
+  }
+  const scoped = buildDelegationApprovalPrompt(prompt, seen[0])
+  assert.equal(scoped.allowAlwaysScope, 'assistant')
+  assert.equal(scoped.allowAlwaysAssistantName, '合同助手')
+})
+
 test('all delegation scaling layers are wired into runtime, UI and locales', () => {
   const delegation = readSource('./assistantDelegation.ts')
   assert.match(delegation, /normalizeParallelDelegationLimit/)
@@ -160,7 +187,11 @@ test('all delegation scaling layers are wired into runtime, UI and locales', () 
   assert.match(agent, /scopeDelegatedApprovalHandler/)
   assert.match(agent, /effectiveParallelDelegationLimit/)
   assert.match(agent, /request\.settings\.maxDelegationDepth/)
+  assert.match(agent, /grantScope/)
   assert.match(readSource('../main/index.ts'), /buildDelegationApprovalPrompt/)
+  assert.match(readSource('../main/index.ts'), /grantScope/)
+  assert.match(readSource('../preload/index.ts'), /respondWorkspaceApproval/)
+  assert.match(readSource('../renderer/src/WorkspaceBar.tsx'), /allowAlwaysScope/)
   assert.match(readSource('../main/storage.ts'), /maxParallelDelegations/)
   assert.match(readSource('../main/storage.ts'), /maxDelegationDepth/)
   assert.match(readSource('../main/applicationConfigPolicy.ts'), /maxParallelDelegations/)

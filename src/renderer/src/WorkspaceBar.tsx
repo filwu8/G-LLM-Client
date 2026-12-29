@@ -106,10 +106,13 @@ export function WorkspaceApprovalDialog({ rootPath, currentMode, onSelect, onCan
 
 export function WorkspaceOperationApprovalDialog({ prompt, onRespond }: {
   prompt: WorkspaceApprovalPrompt
-  onRespond: (approved: boolean, remember?: boolean) => void
+  onRespond: (approved: boolean, remember?: boolean, grantScope?: 'workspace' | 'assistant') => void
 }) {
   const { t } = useTranslation()
   const [acknowledged, setAcknowledged] = useState(false)
+  const [rememberScope, setRememberScope] = useState<'workspace' | 'assistant'>(
+    prompt.allowAlwaysScope === 'assistant' ? 'assistant' : 'workspace'
+  )
   const risk = prompt.risk
   const riskLabel = risk ? t(`workspace.risk${risk.level === 'high' ? 'High' : risk.level === 'medium' ? 'Medium' : 'Low'}`) : ''
   const blockedByRisk = Boolean(risk?.requiresAcknowledgement) && !acknowledged
@@ -162,12 +165,40 @@ export function WorkspaceOperationApprovalDialog({ prompt, onRespond }: {
           </label>
         )}
         {prompt.allowAlways && (
-          <p className="workspace-always-note">{t('workspace.operationAllowAlwaysHint', { rule: prompt.allowAlways })}</p>
+          <div className="workspace-always-scope">
+            <p className="workspace-always-note">{t('workspace.operationAllowAlwaysHint', { rule: prompt.allowAlways })}</p>
+            {prompt.allowAlwaysAssistantName ? (
+              <div className="workspace-always-scope-options">
+                <label>
+                  <input
+                    checked={rememberScope === 'assistant'}
+                    name="allow-always-scope"
+                    type="radio"
+                    value="assistant"
+                    onChange={() => setRememberScope('assistant')}
+                  />
+                  <span>{t('workspace.allowAlwaysScopeAssistant', { name: prompt.allowAlwaysAssistantName })}</span>
+                </label>
+                <label>
+                  <input
+                    checked={rememberScope === 'workspace'}
+                    name="allow-always-scope"
+                    type="radio"
+                    value="workspace"
+                    onChange={() => setRememberScope('workspace')}
+                  />
+                  <span>{t('workspace.allowAlwaysScopeWorkspace')}</span>
+                </label>
+              </div>
+            ) : (
+              <small className="workspace-always-scope-hint">{t('workspace.allowAlwaysScopeWorkspace')}</small>
+            )}
+          </div>
         )}
         <footer>
           <button className="secondary-action" onClick={() => onRespond(false)} type="button">{t('workspace.operationDeny')}</button>
           {prompt.allowAlways && (
-            <button className="secondary-action" disabled={blockedByRisk} onClick={() => onRespond(true, true)} type="button">{t('workspace.operationAllowAlways')}</button>
+            <button className="secondary-action" disabled={blockedByRisk} onClick={() => onRespond(true, true, rememberScope)} type="button">{t('workspace.operationAllowAlways')}</button>
           )}
           <button className="primary-action" disabled={blockedByRisk} onClick={() => onRespond(true)} type="button">{t('workspace.operationAllow')}</button>
         </footer>

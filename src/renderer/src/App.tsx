@@ -5397,9 +5397,10 @@ export default function App() {
       )}
       {currentWorkspace && workspaceApprovalPrompt && (
         <WorkspaceOperationApprovalDialog
+          key={workspaceApprovalPrompt.id}
           prompt={workspaceApprovalPrompt}
-          onRespond={(approved, remember) => {
-            window.gllm.respondWorkspaceApproval(workspaceApprovalPrompt.id, approved, remember)
+          onRespond={(approved, remember, grantScope) => {
+            window.gllm.respondWorkspaceApproval(workspaceApprovalPrompt.id, approved, remember, grantScope)
             setWorkspaceApprovalPrompts((current) => current.filter((prompt) => prompt.id !== workspaceApprovalPrompt.id))
           }}
         />

@@ -13,8 +13,10 @@ import {
   CONFIGURED_RULES_FILE,
   GRANTED_RULES_FILE,
   configureApprovalGrantStorage,
+  type ApprovalGrantScope,
   evaluateApprovalRules,
   forgetApprovalGrants,
+  listApplicableApprovalGrants,
   listApprovalGrants,
   loadConfiguredApprovalRules,
   rememberApprovalGrant
@@ -213,5 +215,53 @@ test('a corrupt grants file is ignored without discarding the configured rules',
       configured,
       options: CI
     }), 'deny')
+  })
+})
+
+test('an assistant-scoped always-allow grant never leaks to other assistants', () => {
+  withStore((directory) => {
+    rememberApprovalGrant('/work', rule('edit', 'report.txt', 'allow'), 'assistant:helper_a')
+    const request = { action: 'edit', resources: ['report.txt'] }
+    assert.equal(evaluateApprovalRules({ root: '/work', request, configured: [], scope: 'assistant:helper_a', options: CI }), 'allow')
+    assert.equal(evaluateApprovalRules({ root: '/work', request, configured: [], scope: 'assistant:helper_b', options: CI }), undefined)
+    assert.equal(evaluateApprovalRules({ root: '/work', request, configured: [], scope: 'workspace', options: CI }), undefined)
+    assert.equal(evaluateApprovalRules({ root: '/work', request, configured: [], options: CI }), undefined, 'omitting scope must not widen a child grant')
+    const persisted = JSON.parse(readFileSync(join(directory, GRANTED_RULES_FILE), 'utf8'))
+    assert.deepEqual(persisted.workspaces[Object.keys(persisted.workspaces)[0]][0].scope, 'assistant:helper_a')
+
+    // A configured deny still overrides every grant.
+    assert.equal(evaluateApprovalRules({
+      root: '/work', request, configured: [rule('edit', 'report.txt', 'deny')], scope: 'assistant:helper_a', options: CI
+    }), 'deny')
+  })
+})
+
+test('workspace grants apply to every scope and scoped grants can be forgotten individually', () => {
+  withStore(() => {
+    rememberApprovalGrant('/work', rule('edit', 'shared.txt', 'allow'))
+    rememberApprovalGrant('/work', rule('edit', 'a.txt', 'allow'), 'assistant:helper_a')
+    rememberApprovalGrant('/work', rule('edit', 'b.txt', 'allow'), 'assistant:helper_b')
+    assert.equal(evaluateApprovalRules({ root: '/work', request: { action: 'edit', resources: ['shared.txt'] }, configured: [], scope: 'assistant:helper_b', options: CI }), 'allow')
+    assert.deepEqual(listApplicableApprovalGrants('/work', 'assistant:helper_a').map((entry) => entry.resource), ['shared.txt', 'a.txt'])
+    assert.deepEqual(listApplicableApprovalGrants('/work', 'assistant:helper_b').map((entry) => entry.resource), ['shared.txt', 'b.txt'])
+    assert.equal(listApprovalGrants('/work').length, 3)
+
+    forgetApprovalGrants(undefined, 'assistant:helper_a')
+    assert.deepEqual(listApprovalGrants('/work').map((entry) => entry.resource), ['shared.txt', 'b.txt'])
+    assert.equal(evaluateApprovalRules({ root: '/work', request: { action: 'edit', resources: ['a.txt'] }, configured: [], scope: 'assistant:helper_a', options: CI }), undefined)
+    assert.equal(evaluateApprovalRules({ root: '/work', request: { action: 'edit', resources: ['b.txt'] }, configured: [], scope: 'assistant:helper_b', options: CI }), 'allow')
+  })
+})
+
+test('legacy grants without a scope remain workspace-wide and invalid scopes are rejected', () => {
+  withStore((directory) => {
+    writeFileSync(join(directory, GRANTED_RULES_FILE), JSON.stringify({
+      version: 1,
+      workspaces: { '/work': [{ action: 'edit', resource: 'legacy.txt', effect: 'allow' }] }
+    }), 'utf8')
+    assert.equal(evaluateApprovalRules({ root: '/work', request: { action: 'edit', resources: ['legacy.txt'] }, configured: [], scope: 'assistant:helper_a', options: CI }), 'allow')
+    for (const scope of ['admin', 'assistant:', 'assistant:bad id', 'assistant:../escape']) {
+      assert.throws(() => rememberApprovalGrant('/work', rule('edit', 'x.txt', 'allow'), scope as ApprovalGrantScope), /scope|授权范围/i)
+    }
   })
 })

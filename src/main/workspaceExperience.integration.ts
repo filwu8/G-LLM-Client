@@ -8,6 +8,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import type { Conversation, WorkspaceAgentRequest, WorkspaceInteractionRequest } from '../shared/types'
 import { interactionAnswerMessage } from '../shared/interactionTranscript.ts'
+import { forgetApprovalGrants, listApprovalGrants } from './approvalGrantStore.ts'
 import { WorkspaceCheckpointStore, workspaceTaskId } from './workspaceCheckpoint'
 
 const fixture = process.argv[2]
@@ -55,6 +56,7 @@ async function main() {
   let scaleStep = 0
   let chainStep = 0
   let chainExpectBlocked = false
+  let grantStep = 0
   let createdAssistantId = ''
   let parallelAssistantA = ''
   let parallelAssistantB = ''
@@ -471,6 +473,33 @@ async function main() {
         delta = verdict(chainExpectBlocked ? '深度 2 已阻断第三层。' : '三层链式委派完成。', chainExpectBlocked ? '深度 2 已阻断第三层。' : '三层链式委派完成。')
       }
       if (!checkpointRequest && !isChild) chainStep++
+    } else if (scenario === 'grantScope') {
+      const userTurns = request.messages.filter((item: { role: string }) => item.role === 'user')
+      const childTask = String(userTurns[0]?.content ?? '')
+      const isChild = childTask.startsWith('SCOPE_WRITE_')
+      const hasToolResult = request.messages.some((item: { role: string }) => item.role === 'tool')
+      if (childTask === 'SCOPE_WRITE_A' || childTask === 'SCOPE_WRITE_A_AGAIN') {
+        delta = hasToolResult
+          ? verdict('子助手 A 已写入。', '子助手 A 已写入。')
+          : call('write_file', { path: 'scope_a.txt', content: 'scope a' })
+      } else if (childTask === 'SCOPE_WRITE_B') {
+        delta = hasToolResult
+          ? verdict('子助手 B 已写入。', '子助手 B 已写入。')
+          : call('write_file', { path: 'scope_a.txt', content: 'scope b' })
+      } else if (grantStep === 0) {
+        delta = call('delegate_assistant', { assistantId: 'scope_helper_a', task: 'SCOPE_WRITE_A' })
+      } else if (grantStep === 1) {
+        delta = call('write_file', { path: 'scope_a.txt', content: 'root first' })
+      } else if (grantStep === 2) {
+        delta = call('delegate_assistant', { assistantId: 'scope_helper_b', task: 'SCOPE_WRITE_B' })
+      } else if (grantStep === 3) {
+        delta = call('delegate_assistant', { assistantId: 'scope_helper_a', task: 'SCOPE_WRITE_A_AGAIN' })
+      } else if (grantStep === 4 || grantStep === 5) {
+        delta = call('write_file', { path: 'scope_b.txt', content: 'workspace reuse' })
+      } else {
+        delta = verdict('始终允许范围验证完成。', '始终允许范围验证完成。')
+      }
+      if (!checkpointRequest && !isChild) grantStep++
     } else {
       delta = step === 0 ? call('load_tools', { tools: ['update_application_settings'] })
         : step === 1 ? call('update_application_settings', { settings: { theme: 'light' } })
@@ -973,6 +1002,52 @@ async function main() {
     }, undefined, async () => ({ approved: true }))
     await assert.rejects(readFile(join(workspace.rootPath, 'chain_result.txt'), 'utf8'), /ENOENT/, 'depth 2 must block the third-level write')
     chainExpectBlocked = false
+
+    // Black-box "always allow" scope: a child assistant's grant stays isolated
+    // from the parent and siblings, while a workspace grant applies to all.
+    forgetApprovalGrants()
+    for (const [id, name] of [['scope_helper_a', '范围助手 A'], ['scope_helper_b', '范围助手 B']] as Array<[string, string]>) {
+      storage.saveAssistant({
+        id, name, title: '权限范围验证', tone: '审慎', color: 'blue', icon: 'sparkles',
+        systemPrompt: `你是 ${name}`, starterPrompts: [], skillIds: [], toolIds: [], delegateAssistantIds: [],
+        projectId: project.id, status: 'active', builtIn: false, hidden: false,
+        configSource: { type: 'local', version: '1.0.0' }, createdAt: now, updatedAt: now
+      }, project.id)
+    }
+    const scopeOrchestrator = storage.getAssistants(project.id).find(item => item.id === assistant.id)!
+    storage.saveAssistant({
+      ...scopeOrchestrator,
+      delegateAssistantIds: [...(scopeOrchestrator.delegateAssistantIds ?? []), 'scope_helper_a', 'scope_helper_b']
+    }, project.id)
+    scenario = 'grantScope'; grantStep = 0
+    const grantUser = { id: 'grant-user', role: 'user' as const, content: '测试始终允许范围', createdAt: now }
+    const grantApprovals: import('./workspaceAgent').WorkspaceToolApprovalRequest[] = []
+    const grantHandler = async (approval: import('./workspaceAgent').WorkspaceToolApprovalRequest) => {
+      grantApprovals.push(approval)
+      if (grantApprovals.length === 1) return { approved: true, remember: true, grantScope: 'assistant' as const }
+      if (approval.purpose.includes('scope_b.txt')) return { approved: true, remember: true, grantScope: 'workspace' as const }
+      return { approved: true }
+    }
+    storage.saveConversation({ ...makeConversation('grant-parent'), messages: [grantUser] })
+    const grantOutcome = await runWorkspaceAgent({
+      ...request('测试始终允许范围'),
+      conversationId: 'grant-parent',
+      assistant: storage.getAssistants(project.id).find(item => item.id === assistant.id)!,
+      availableAssistants: storage.getAssistants(project.id),
+      settings: { ...storage.getSettings(), language: 'zh-CN', webSearchMode: 'off' },
+      workspace: { ...workspace, approvalMode: 'ask' },
+      messages: [grantUser]
+    }, undefined, grantHandler)
+    assert.equal(grantOutcome.plan.status, 'succeeded', `grant status=${grantOutcome.plan.status}; grantStep=${grantStep}; approvals=${grantApprovals.map(item => `${item.purpose}|${item.delegation?.assistantId ?? 'root'}`).join('; ')}; content=${grantOutcome.content}; fixtureFailures=${fixtureFailures.map(String).join(' | ')}`)
+    assert.equal(grantStep, 7, 'assistant-scoped and workspace-scoped grants must eliminate 2 of the 6 approval-eligible writes')
+    assert.equal(grantApprovals.length, 4, 'assistant-scoped grant must not leak to the parent or siblings; workspace grant must apply to all')
+    assert.equal(grantApprovals[0].allowAlwaysScope, 'assistant')
+    assert.equal(grantApprovals[0].allowAlwaysAssistantName, '范围助手 A')
+    assert.equal(grantApprovals[1].allowAlwaysScope, 'workspace')
+    const allGrants = listApprovalGrants(workspace.rootPath)
+    assert.ok(allGrants.some(item => item.scope === 'assistant:scope_helper_a' && item.resource === 'scope_a.txt'))
+    assert.ok(allGrants.some(item => (item.scope ?? 'workspace') === 'workspace' && item.resource === 'scope_b.txt'))
+    forgetApprovalGrants()
     storage.setSettings(priorSettings)
   } finally { await new Promise<void>(fulfil => server.close(() => fulfil())) }
   // Surface any assertion the mock handler threw. Without this the run reports

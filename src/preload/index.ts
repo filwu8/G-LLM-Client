@@ -183,8 +183,8 @@ const api = {
   getAgentRuns: (): Promise<import('../shared/types').AgentRunSnapshot> => ipcRenderer.invoke('agent:get-runs'),
   removeWorkspaceCheckpoint: (conversationId: string): Promise<void> =>
     ipcRenderer.invoke('workspace:remove-checkpoint', conversationId),
-  respondWorkspaceApproval: (id: string, approved: boolean, remember?: boolean): void =>
-    ipcRenderer.send('workspace-agent:approval-response', id, approved, remember),
+  respondWorkspaceApproval: (id: string, approved: boolean, remember?: boolean, grantScope?: 'workspace' | 'assistant'): void =>
+    ipcRenderer.send('workspace-agent:approval-response', id, approved, remember, grantScope),
   respondWorkspaceInteraction: (response: import('../shared/types').WorkspaceInteractionResponse): void =>
     ipcRenderer.send('workspace-agent:interaction-response', response),
   cancelWorkspaceInteraction: (id: string): void =>

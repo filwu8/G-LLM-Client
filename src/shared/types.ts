@@ -981,6 +981,8 @@ export interface WorkspaceApprovalRisk {
 }
 
 /** Runtime-computed provenance for an approval raised inside a delegated session. */
+export type ApprovalGrantTarget = 'workspace' | 'assistant'
+
 export interface DelegatedApprovalOrigin {
   conversationId: string
   assistantId: string
@@ -997,6 +999,10 @@ export interface WorkspaceApprovalPrompt {
    * Absent when no safe rule exists, which hides the option entirely.
    */
   allowAlways?: string
+  /** Default scope for the "always allow" answer, e.g. `assistant` for a delegated child. */
+  allowAlwaysScope?: ApprovalGrantTarget
+  /** Assistant name for the "only this assistant" scope option. */
+  allowAlwaysAssistantName?: string
   risk?: WorkspaceApprovalRisk
   tool?: string
   capability?: 'computer' | 'browser'

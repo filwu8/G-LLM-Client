@@ -12,7 +12,7 @@ import { assertWorkspacePathAllowed, isProtectedWorkspacePath, loadWorkspaceInst
 import { hasGitWriteGrant, rememberGitWriteGrant } from './workspaceGitApproval'
 import { decidePermission } from './approvalRules'
 import { describeToolPermission, proposeApprovalRule } from './approvalProposal'
-import { evaluateApprovalRules, loadConfiguredApprovalRules, rememberApprovalGrant } from './approvalGrantStore'
+import { assistantGrantScope, evaluateApprovalRules, loadConfiguredApprovalRules, rememberApprovalGrant } from './approvalGrantStore'
 import { appendToolHookNotes, BUILTIN_TOOL_HOOKS, runAfterToolHooks, runBeforeToolHooks } from './toolHooks'
 import { boundaryFromTool } from './executionPolicy'
 import { readRepositoryFiles, searchRepository, repositoryText } from './workspaceRepository'
@@ -196,6 +196,10 @@ export interface WorkspaceToolApprovalRequest {
    * refused later.
    */
   allowAlways?: string
+  /** Default scope offered for "always allow"; child approvals default to assistant-only. */
+  allowAlwaysScope?: import('../shared/types').ApprovalGrantTarget
+  /** Assistant name for the "only this assistant" scope option. */
+  allowAlwaysAssistantName?: string
 }
 
 /**
@@ -206,6 +210,8 @@ export interface WorkspaceToolApprovalOutcome {
   approved: boolean
   /** True only when the user chose to save the proposed rule. */
   remember?: boolean
+  /** Whether the saved rule applies to one assistant or the entire workspace. */
+  grantScope?: import('../shared/types').ApprovalGrantTarget
 }
 
 type WorkspaceToolApprovalHandler = (request: WorkspaceToolApprovalRequest, signal?: AbortSignal) => Promise<WorkspaceToolApprovalOutcome>
@@ -2017,7 +2023,7 @@ export async function runWorkspaceAgentUnlocked(
         const confinedOperation = operationConfinement !== 'danger-full-access'
         const approvalProposal = proposeApprovalRule(toolPermission, { tool: name, confined: confinedOperation })
         const ruleVerdict = toolPermission
-          ? evaluateApprovalRules({ root, request: { action: toolPermission.action, resources: [toolPermission.resource] }, configured: configuredApprovalRules })
+          ? evaluateApprovalRules({ root, request: { action: toolPermission.action, resources: [toolPermission.resource] }, configured: configuredApprovalRules, scope: assistantGrantScope(request.assistant.id) })
           : undefined
         const ruleDecision = decidePermission({
           baselineNeedsApproval: needsWorkspaceApproval(approvalMode, false, true, false),
@@ -2054,6 +2060,8 @@ export async function runWorkspaceAgentUnlocked(
             }),
             tool: name,
             allowAlways: approvalProposal?.label,
+            allowAlwaysScope: (request.delegationContext?.depth ?? 0) > 0 ? 'assistant' : 'workspace',
+            allowAlwaysAssistantName: request.assistant.name,
             purpose: `${name}${approvalTarget ? `: ${approvalTarget}` : ''}`,
             workspaceName: request.workspace.displayName,
             canWrite: true,
@@ -2068,7 +2076,8 @@ export async function runWorkspaceAgentUnlocked(
             throw new ScriptToolError('approval_denied', isEnglish ? 'The user denied this operation' : '用户拒绝了该操作')
           }
           if (approvalOutcome.remember && approvalProposal) {
-            try { rememberApprovalGrant(root, approvalProposal.rule) } catch { /* this call is still approved */ }
+            const grantScope = approvalOutcome.grantScope === 'assistant' ? assistantGrantScope(request.assistant.id) : 'workspace'
+            try { rememberApprovalGrant(root, approvalProposal.rule, grantScope) } catch { /* this call is still approved */ }
           }
         }
       }
@@ -3105,7 +3114,8 @@ ${needsCompletionCheck ? '本轮需要验收。' : '没有调用工具的普通�
               return evaluateApprovalRules({
                 root,
                 request: { action: permission.action, resources: [permission.resource] },
-                configured: configuredApprovalRules
+                configured: configuredApprovalRules,
+                scope: assistantGrantScope(request.assistant.id)
               }) === undefined
             }
           }
@@ -3434,7 +3444,8 @@ ${needsCompletionCheck ? '本轮需要验收。' : '没有调用工具的普通�
         const ruleVerdict = toolPermission ? evaluateApprovalRules({
           root,
           request: { action: toolPermission.action, resources: [toolPermission.resource] },
-          configured: configuredApprovalRules
+          configured: configuredApprovalRules,
+          scope: assistantGrantScope(request.assistant.id)
         }) : undefined
         const ruleDecision = decidePermission({
           baselineNeedsApproval: needsApproval,
@@ -3496,6 +3507,8 @@ ${needsCompletionCheck ? '本轮需要验收。' : '没有调用工具的普通�
             }),
             tool: call.function.name,
             allowAlways: approvalProposal?.label,
+            allowAlwaysScope: (request.delegationContext?.depth ?? 0) > 0 ? 'assistant' : 'workspace',
+            allowAlwaysAssistantName: request.assistant.name,
             preview: preview === undefined ? undefined : redactWorkspaceSecrets(preview, environmentValues),
             backgroundTimeoutMs,
             purpose,
@@ -3525,7 +3538,8 @@ ${needsCompletionCheck ? '本轮需要验收。' : '没有调用工具的普通�
           // this flag on its own, and no proposal means nothing is remembered.
           if (approvalOutcome.remember && approvalProposal) {
             try {
-              rememberApprovalGrant(root, approvalProposal.rule)
+              const grantScope = approvalOutcome.grantScope === 'assistant' ? assistantGrantScope(request.assistant.id) : 'workspace'
+              rememberApprovalGrant(root, approvalProposal.rule, grantScope)
             } catch {
               // A failed write must not fail the operation the user just approved;
               // the click still applies to this call.

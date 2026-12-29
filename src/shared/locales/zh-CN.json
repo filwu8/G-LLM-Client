@@ -967,6 +967,8 @@
     "operationAllow": "允许",
     "operationAllowAlways": "总是允许",
     "operationAllowAlwaysHint": "选「总是允许」会把这条规则保存到当前文件夹，以后同类操作不再询问：{rule}",
+    "allowAlwaysScopeAssistant": "仅授权「{{name}}」此后免确认",
+    "allowAlwaysScopeWorkspace": "授权当前文件夹中所有助手此后免确认",
     "operationDeny": "取消",
     "barExpand": "展开工作区设置",
     "barCollapse": "收起工作区设置",
