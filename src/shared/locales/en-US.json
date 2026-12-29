@@ -262,12 +262,11 @@
     "noTools": "This workspace has no extension tools yet.",
     "delegates": "Allowed assistant delegation",
     "delegatesDescription": "Selected assistants may be called by this assistant when a task requires them.",
-    "delegatesBudgetNote": "Authorization count does not limit per-run dispatches; set the per-run call budget in app settings (default 4, up to 4 assistants in parallel).",
+    "delegatesBudgetNote": "There is no cap on authorized assistants; configure the per-run call budget and parallel batch size separately in app settings.",
     "delegatesSearch": "Search by name, role, or ID",
     "delegatesSelectAll": "Select visible",
     "delegatesClearVisible": "Clear visible",
-    "delegatesCount": "Selected {{count}} / {{max}}",
-    "delegatesCapacityNote": "Authorization limit of {{max}} assistants reached; remove some before adding more.",
+    "delegatesCount": "Selected {{count}}",
     "delegatesNoMatch": "No matching assistants.",
     "delegateGroups": {
       "builtIn": "Built-in assistants",
@@ -961,6 +960,7 @@
     "riskIrreversible": "This operation cannot be undone. Review the impact before continuing.",
     "riskAcknowledge": "I understand the impact and want to continue",
     "operationPurpose": "Purpose",
+    "delegatedApprovalSource": "From sub-assistant: {{name}} (session {{conversationId}})",
     "operationWriteAccess": "This operation can read and modify files inside the current workspace.",
     "operationReadAccess": "This operation only needs to read files inside the current workspace.",
     "operationBoundary": "It cannot access the network, run system commands, or leave the workspace.",
@@ -1226,8 +1226,13 @@
     },
     "delegationBudget": {
       "title": "Per-run delegation call budget",
-      "description": "Limits total delegated calls in a single run (1–12), independent of how many assistants are authorized. A parallel batch dispatches up to 4 distinct assistants.",
+      "description": "Limits total delegated calls in a single run (1–12), independent of how many assistants are authorized; also caps the size of a parallel batch.",
       "unit": "calls / run"
+    },
+    "delegationParallel": {
+      "title": "Parallel batch assistant limit",
+      "description": "Maximum distinct assistants dispatched in one parallel batch (1–8); the effective value never exceeds the per-run call budget.",
+      "unit": "assistants / batch"
     },
     "sendShortcut": {
       "title": "Send messages with",

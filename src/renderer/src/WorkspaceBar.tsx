@@ -127,6 +127,14 @@ export function WorkspaceOperationApprovalDialog({ prompt, onRespond }: {
             <small>{prompt.workspaceName}</small>
           </div>
         </header>
+        {prompt.delegatedAssistantName && (
+          <p className="workspace-delegated-approval">
+            {t('workspace.delegatedApprovalSource', {
+              name: prompt.delegatedAssistantName,
+              conversationId: prompt.delegatedConversationId ?? ''
+            })}
+          </p>
+        )}
         <div className="workspace-operation-purpose">
           <small>{t('workspace.operationPurpose')}</small>
           <strong>{prompt.purpose}</strong>

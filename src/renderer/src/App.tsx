@@ -136,7 +136,7 @@ import { UsageAnalyticsPanel } from './UsageAnalytics'
 import { PreferenceSignalsPanel } from './PreferenceSignalsPanel'
 import { LocalEnginePanel } from './LocalEnginePanel'
 import type { LocalEngineSnapshot } from '../../shared/localEngine'
-import { filterDelegationCandidates, groupDelegationCandidates, HARD_MAX_DELEGATION_CALLS_PER_RUN, MAX_DELEGATE_ASSISTANTS, normalizeDelegationCallBudget, selectVisibleDelegates } from '../../shared/assistantDelegation.ts'
+import { filterDelegationCandidates, groupDelegationCandidates, HARD_MAX_DELEGATION_CALLS_PER_RUN, HARD_MAX_PARALLEL_DELEGATIONS, normalizeDelegationCallBudget, normalizeParallelDelegationLimit, selectVisibleDelegates } from '../../shared/assistantDelegation.ts'
 import { calculateLocalUsageStats } from './localUsageStats'
 import { LocalTaskPanel } from './LocalTaskPanel'
 import {
@@ -827,6 +827,7 @@ function getComparableSettings(settings: AppSettings) {
     enableMaxTokens: settings.enableMaxTokens,
     knowledgeAutoRetrieval: settings.knowledgeAutoRetrieval,
     maxDelegationCallsPerRun: Number(settings.maxDelegationCallsPerRun),
+    maxParallelDelegations: Number(settings.maxParallelDelegations),
     messageSendShortcut: settings.messageSendShortcut,
     floatingMascotSkin: settings.floatingMascotSkin,
     floatingMascotHints: settings.floatingMascotHints,
@@ -6334,14 +6335,12 @@ function AssistantDelegationList({
   const groups = useMemo(() => groupDelegationCandidates(visible), [visible])
   const visibleIds = visible.map((item) => item.id)
   const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id))
-  const atCapacity = selectedIds.length >= MAX_DELEGATE_ASSISTANTS
-  const selectableVisible = selectVisibleDelegates(selectedIds, visibleIds)
   const toggleVisible = () => {
     if (allVisibleSelected) {
       const visibleSet = new Set(visibleIds)
       onChange(selectedIds.filter((id) => !visibleSet.has(id)))
-    } else if (selectableVisible) {
-      onChange(selectableVisible)
+    } else {
+      onChange(selectVisibleDelegates(selectedIds, visibleIds))
     }
   }
 
@@ -6367,15 +6366,14 @@ function AssistantDelegationList({
             />
             <button
               className="secondary-action"
-              disabled={visible.length === 0 || (!allVisibleSelected && selectableVisible === null)}
-              title={atCapacity ? t('assistantSettings.delegatesCapacityNote', { max: MAX_DELEGATE_ASSISTANTS }) : undefined}
+              disabled={visible.length === 0}
               type="button"
               onClick={toggleVisible}
             >
               {t(allVisibleSelected ? 'assistantSettings.delegatesClearVisible' : 'assistantSettings.delegatesSelectAll')}
             </button>
             <span className="assistant-delegation-count">
-              {t('assistantSettings.delegatesCount', { count: selectedIds.length, max: MAX_DELEGATE_ASSISTANTS })}
+              {t('assistantSettings.delegatesCount', { count: selectedIds.length })}
             </span>
           </div>
           {visible.length === 0 ? (
@@ -6391,17 +6389,10 @@ function AssistantDelegationList({
                       <label className={checked ? 'selected' : ''} key={item.id}>
                         <input
                           checked={checked}
-                          disabled={!checked && atCapacity}
-                          title={!checked && atCapacity ? t('assistantSettings.delegatesCapacityNote', { max: MAX_DELEGATE_ASSISTANTS }) : undefined}
                           type="checkbox"
-                          onChange={() => {
-                            if (checked) {
-                              onChange(selectedIds.filter((id) => id !== item.id))
-                            } else {
-                              const next = selectVisibleDelegates(selectedIds, [item.id])
-                              if (next) onChange(next)
-                            }
-                          }}
+                          onChange={() => onChange(checked
+                            ? selectedIds.filter((id) => id !== item.id)
+                            : selectVisibleDelegates(selectedIds, [item.id]))}
                         />
                         <AssistantAvatar assistant={item} />
                         <span>
@@ -9153,6 +9144,27 @@ function SettingsPanel({
                     })}
                   />
                   <span>{t('settings.delegationBudget.unit')}</span>
+                </label>
+              </div>
+              <div className="data-location-head">
+                <div>
+                  <strong>{t('settings.delegationParallel.title')}</strong>
+                  <small>{t('settings.delegationParallel.description')}</small>
+                </div>
+                <label className="delegation-budget-field">
+                  <input
+                    aria-label={t('settings.delegationParallel.title')}
+                    max={HARD_MAX_PARALLEL_DELEGATIONS}
+                    min={1}
+                    step={1}
+                    type="number"
+                    value={settingsDraft.maxParallelDelegations}
+                    onChange={(event) => setSettingsDraft({
+                      ...settingsDraft,
+                      maxParallelDelegations: normalizeParallelDelegationLimit(Number(event.target.value))
+                    })}
+                  />
+                  <span>{t('settings.delegationParallel.unit')}</span>
                 </label>
               </div>
             </section>

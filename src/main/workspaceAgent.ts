@@ -71,7 +71,8 @@ import { createScriptToolBridge, ScriptToolError, SCRIPT_FILE_WRITE_TOOLS, SCRIP
 import { friendlyScriptError } from './workspaceScriptErrors.ts'
 import { permissionModeNote } from './chatMessageOrder.ts'
 import { GOAL_EXECUTION_TIME_LIMIT, normalizeGoalExecutionLimits, WORKSPACE_ACTIVITY_HISTORY, WORKSPACE_TURN_CHECKPOINT } from '../shared/goalMode'
-import { authorizeAssistantDelegationBatch, createDelegationContext, MAX_PARALLEL_DELEGATIONS, type DelegationAssignment, type DelegationDecision } from '../shared/assistantDelegation'
+import { authorizeAssistantDelegationBatch, createDelegationContext, effectiveParallelDelegationLimit, type DelegationAssignment, type DelegationDecision } from '../shared/assistantDelegation'
+import { scopeDelegatedApprovalHandler } from '../shared/delegationApproval.ts'
 import { buildDelegationPromptContext } from '../shared/assistantOverview.ts'
 import { compressImageToTarget, renderPdfToTarget } from './localFileTasks'
 import { addDocxHeaderImage, createDocxDocument, inspectDocxBuffer } from './docxDocument'
@@ -171,6 +172,8 @@ interface WorkspaceToolDefinition {
 
 export interface WorkspaceToolApprovalRequest {
   /** Computed by the runtime, never supplied by the model. */
+  conversationId?: string
+  delegation?: import('../shared/types').DelegatedApprovalOrigin
   risk?: import('../shared/types').WorkspaceApprovalRisk
   capability?: 'computer' | 'browser'
   preview?: string
@@ -331,25 +334,27 @@ const delegationToolDefinition: WorkspaceToolDefinition = {
   }
 }
 
-const parallelDelegationToolDefinition: WorkspaceToolDefinition = {
-  type: 'function',
-  function: {
-    name: 'delegate_assistants',
-    description: `把多份互不依赖的子任务同时派给已获授权的不同助手，并行执行。每项都会在目标助手自己的独立会话中运行，使用其规则、Skill、工具与模型配置；一次最多 ${MAX_PARALLEL_DELEGATIONS} 项，同一助手不能重复。结果按提交顺序汇总，每项都附子会话 ID，任何一项失败不影响其他派单。`,
-    parameters: {
-      type: 'object',
-      required: ['assignments'],
-      properties: {
-        assignments: {
-          type: 'array',
-          minItems: 1,
-          maxItems: MAX_PARALLEL_DELEGATIONS,
-          items: {
-            type: 'object',
-            required: ['assistantId', 'task'],
-            properties: {
-              assistantId: { type: 'string', description: '目标助手 ID' },
-              task: { type: 'string', description: '边界清晰、无需隐含上下文的子任务' }
+function buildParallelDelegationToolDefinition(limit: number): WorkspaceToolDefinition {
+  return {
+    type: 'function',
+    function: {
+      name: 'delegate_assistants',
+      description: `把多份互不依赖的子任务同时派给已获授权的不同助手，并行执行。每项都会在目标助手自己的独立会话中运行，使用其规则、Skill、工具与模型配置；一次最多 ${limit} 项，同一助手不能重复。结果按提交顺序汇总，每项都附子会话 ID，任何一项失败不影响其他派单。`,
+      parameters: {
+        type: 'object',
+        required: ['assignments'],
+        properties: {
+          assignments: {
+            type: 'array',
+            minItems: 1,
+            maxItems: limit,
+            items: {
+              type: 'object',
+              required: ['assistantId', 'task'],
+              properties: {
+                assistantId: { type: 'string', description: '目标助手 ID' },
+                task: { type: 'string', description: '边界清晰、无需隐含上下文的子任务' }
+              }
             }
           }
         }
@@ -419,6 +424,7 @@ function getWorkspaceToolDefinitions(
   const allowed = new Set(request.assistant.delegateAssistantIds ?? [])
   const availableDelegateCount = (request.availableAssistants ?? []).filter((assistant) => allowed.has(assistant.id) && (assistant.status ?? 'active') === 'active').length
   const hasAvailableDelegate = availableDelegateCount > 0
+  const parallelLimit = effectiveParallelDelegationLimit(request.settings)
   const shellDialect = process.platform === 'win32'
     ? 'Windows CMD batch syntax (not PowerShell or POSIX sh). Unix utilities such as head, tail, grep, sed, and awk are not available by default; prefer read_file/search_text for inspection and run_javascript for custom file processing.'
     : 'POSIX sh syntax on macOS/Linux.'
@@ -531,7 +537,7 @@ function getWorkspaceToolDefinitions(
     ...toolDefinitions.filter((tool) => tool.function.name !== 'generate_image' || canGenerateImages(request.provider)),
     ...(request.workspace.harness?.enabled && !request.workspace.harness?.delegateAll && request.workspace.permission === 'read-write' ? [harnessDelegationToolDefinition] : []),
     ...(hasAvailableDelegate ? [delegationToolDefinition] : []),
-    ...(availableDelegateCount >= 2 ? [parallelDelegationToolDefinition] : []),
+    ...(availableDelegateCount >= 2 && parallelLimit >= 2 ? [buildParallelDelegationToolDefinition(parallelLimit)] : []),
     ...extensionDefinitions,
     ...mcpDefinitions
   ]
@@ -733,12 +739,20 @@ async function runDelegatedSession(
     return saved
   }
   const jobs = new WorkspaceJobs()
+  const delegatedApprovalHandler = onToolApproval
+    ? scopeDelegatedApprovalHandler(onToolApproval, {
+        conversationId: session.conversation.id,
+        assistantId: session.request.assistant.id,
+        assistantName: session.targetName,
+        parentConversationId: savedStart.delegation?.parentConversationId ?? ''
+      })
+    : undefined
   try {
     const result = await runWorkspaceAgentUnlocked(
       session.request,
       jobs,
       undefined,
-      onToolApproval,
+      delegatedApprovalHandler,
       signal,
       undefined,
       `${runId}_delegate_${randomUUID().slice(0, 8)}`,
@@ -790,7 +804,13 @@ async function executeAssistantDelegations(
   const assignments = Array.isArray(args.assignments) ? (args.assignments as DelegationAssignment[]) : []
   // Authorize and construct every session before starting any of them, so an
   // oversized or unauthorized batch never leaves half-created conversations.
-  const authorized = authorizeAssistantDelegationBatch(request.assistant, assignments, request.availableAssistants ?? [], context)
+  const authorized = authorizeAssistantDelegationBatch(
+    request.assistant,
+    assignments,
+    request.availableAssistants ?? [],
+    context,
+    effectiveParallelDelegationLimit(request.settings)
+  )
   const prepared = authorized.decisions.map((item) => ({
     item,
     ...prepareDelegatedSession(request, runId, {

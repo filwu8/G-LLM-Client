@@ -37,6 +37,7 @@ import { extname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { DEFAULT_APPROVAL_MODE } from '../shared/autonomyPolicy.ts'
 import { createAssistantTemplateBundle, importAssistantTemplateBundle } from '../shared/assistantTemplates'
+import { buildDelegationApprovalPrompt } from '../shared/delegationApproval.ts'
 import { getSuggestedImageSaveName } from '../shared/imageSaveName'
 import { getSvgClipboardFormat } from '../shared/svgClipboard'
 import { copyMermaidSvgAsPng } from './mermaidPng'
@@ -2955,7 +2956,10 @@ app.whenReady().then(() => {
           )
           if (!sender) return { approved: false }
           const id = randomUUID()
-          const prompt: WorkspaceApprovalPrompt = { id, conversationId: request.conversationId, ...approval }
+          const prompt: WorkspaceApprovalPrompt = buildDelegationApprovalPrompt(
+            { id, conversationId: request.conversationId, ...approval },
+            approval
+          )
           runLedger.record(run.id, 'approval_waiting', 'waiting_approval', {
             tool: approval.tool,
             canWrite: approval.canWrite,

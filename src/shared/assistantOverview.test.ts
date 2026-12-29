@@ -18,7 +18,6 @@ import {
   createDelegationContext,
   filterDelegationCandidates,
   groupDelegationCandidates,
-  MAX_DELEGATE_ASSISTANTS,
   normalizeDelegationCallBudget,
   selectVisibleDelegates
 } from './assistantDelegation.ts'
@@ -137,7 +136,6 @@ test('delegation authorization UI scales with search and grouping', () => {
     builtIn: false
   }))
   const all = [builtIn, ...custom]
-  assert.equal(MAX_DELEGATE_ASSISTANTS, 200)
   assert.equal(filterDelegationCandidates(all, '宏观').length, 30)
   assert.equal(filterDelegationCandidates(all, '行业研究员 7').length, 6)
   assert.equal(filterDelegationCandidates(all, '财报 行业研究员 7').length, 0)
@@ -146,13 +144,10 @@ test('delegation authorization UI scales with search and grouping', () => {
   assert.deepEqual(groups.map((group) => [group.key, group.assistants.length]), [['builtIn', 1], ['custom', 2]])
 })
 
-test('authorization capacity is enforced explicitly instead of silently truncating', () => {
-  const selected = Array.from({ length: MAX_DELEGATE_ASSISTANTS - 1 }, (_, index) => `helper_${index + 1}`)
-  assert.deepEqual(selectVisibleDelegates(selected, ['helper_200']), [...selected, 'helper_200'])
-  assert.equal(selectVisibleDelegates(selected, ['helper_200', 'helper_201']), null)
-  assert.equal(selectVisibleDelegates(selected, ['helper_1', 'helper_200'])?.length, MAX_DELEGATE_ASSISTANTS)
+test('authorization has no arbitrary assistant count cap', () => {
+  const selected = Array.from({ length: 250 }, (_, index) => `helper_${index + 1}`)
+  assert.deepEqual(selectVisibleDelegates(selected, ['helper_251']), [...selected, 'helper_251'])
   assert.deepEqual(authorizeCreatedAssistant(selected, 'assistant_new'), [...selected, 'assistant_new'])
-  assert.throws(() => authorizeCreatedAssistant([...selected, 'assistant_new'], 'assistant_extra'), /授权|limit/i)
 })
 
 test('delegation call budget is configurable with a hard safety cap', () => {
@@ -177,7 +172,6 @@ test('all three layers are wired into the agent, storage, UI and locales', () =>
   assert.match(config, /get_assistant_overview/)
   assert.match(config, /offset: args\.offset/)
   assert.match(config, /authorizeCreatedAssistant/)
-  assert.match(readSource('../main/storage.ts'), /MAX_DELEGATE_ASSISTANTS/)
   assert.match(readSource('../main/storage.ts'), /maxDelegationCallsPerRun/)
   assert.match(readSource('../main/applicationConfigPolicy.ts'), /maxDelegationCallsPerRun/)
 
@@ -185,7 +179,6 @@ test('all three layers are wired into the agent, storage, UI and locales', () =>
   assert.match(app, /filterDelegationCandidates\(/)
   assert.match(app, /groupDelegationCandidates\(/)
   assert.match(app, /selectVisibleDelegates\(/)
-  assert.match(app, /MAX_DELEGATE_ASSISTANTS/)
   assert.match(app, /maxDelegationCallsPerRun/)
   assert.match(readSource('../renderer/src/styles.css'), /\.assistant-delegation-toolbar/)
 

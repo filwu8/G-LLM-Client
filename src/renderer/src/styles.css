@@ -4931,16 +4931,6 @@ img.space-logo {
   background: hsl(var(--accent));
 }
 
-.assistant-settings-modal .assistant-delegation-grid > label:has(input:disabled) {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-
-.assistant-settings-modal .assistant-delegation-grid > label:has(input:disabled):hover {
-  border-color: hsl(var(--border));
-  background: hsl(var(--card));
-}
-
 .assistant-delegation-grid input {
   position: absolute;
   opacity: 0;
@@ -10940,6 +10930,7 @@ img.space-logo {
 .workspace-operation-purpose { display: grid; gap: 5px; margin-top: 14px; border: 1px solid hsl(var(--border)); border-radius: 9px; background: hsl(var(--muted) / .32); padding: 11px; }
 .workspace-operation-purpose small { color: hsl(var(--muted-foreground)); font-size: 10px; }
 .workspace-operation-purpose strong { font-size: 13px; line-height: 1.45; }
+.workspace-delegated-approval { margin: 10px 0 0; padding: 6px 9px; border-left: 2px solid hsl(var(--primary)); background: hsl(var(--accent)); color: hsl(var(--muted-foreground)); font-size: 11px; line-height: 1.4; }
 .workspace-operation-approval > p { margin-bottom: 0; }
 .workspace-operation-approval > footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .workspace-activities { display: grid; gap: 1px; padding: 0 10px 8px; }

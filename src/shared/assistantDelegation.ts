@@ -6,8 +6,8 @@
 
 import type { Assistant, AssistantDelegationContext } from './types'
 
-export const MAX_PARALLEL_DELEGATIONS = 4
-export const MAX_DELEGATE_ASSISTANTS = 200
+export const DEFAULT_MAX_PARALLEL_DELEGATIONS = 4
+export const HARD_MAX_PARALLEL_DELEGATIONS = 8
 export const DEFAULT_MAX_DELEGATION_CALLS_PER_RUN = 4
 export const HARD_MAX_DELEGATION_CALLS_PER_RUN = 12
 
@@ -59,6 +59,22 @@ export function normalizeDelegationCallBudget(value: unknown): number {
   return Math.min(HARD_MAX_DELEGATION_CALLS_PER_RUN, Math.max(1, Math.round(value)))
 }
 
+export function normalizeParallelDelegationLimit(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_MAX_PARALLEL_DELEGATIONS
+  return Math.min(HARD_MAX_PARALLEL_DELEGATIONS, Math.max(1, Math.round(value)))
+}
+
+/** A parallel batch can never spend more than the remaining per-run call budget. */
+export function effectiveParallelDelegationLimit(settings: {
+  maxDelegationCallsPerRun?: unknown
+  maxParallelDelegations?: unknown
+}): number {
+  return Math.min(
+    normalizeDelegationCallBudget(settings.maxDelegationCallsPerRun),
+    normalizeParallelDelegationLimit(settings.maxParallelDelegations)
+  )
+}
+
 export function createDelegationContext(
   assistantId: string,
   maxCalls: unknown = DEFAULT_MAX_DELEGATION_CALLS_PER_RUN
@@ -87,33 +103,13 @@ export function groupDelegationCandidates(assistants: Assistant[]): DelegationCa
   return groups.filter((group) => group.assistants.length > 0)
 }
 
-/**
- * Add all visible candidates at once, or return null when the capacity would be
- * exceeded. Returning null lets the UI refuse the action explicitly instead of
- * silently dropping selected assistants.
- */
-export function selectVisibleDelegates(
-  selectedIds: string[],
-  visibleIds: string[],
-  max = MAX_DELEGATE_ASSISTANTS
-): string[] | null {
-  const next = Array.from(new Set([...selectedIds, ...visibleIds]))
-  return next.length > max ? null : next
-}
-
-export function assertDelegateCapacity(delegateIds: string[], max = MAX_DELEGATE_ASSISTANTS): void {
-  if (new Set(delegateIds ?? []).size >= max) {
-    throw new Error(`Delegate authorization limit reached (${max}); remove some delegates before creating another assistant`)
-  }
+/** Add all visible candidates at once without an arbitrary authorization count cap. */
+export function selectVisibleDelegates(selectedIds: string[], visibleIds: string[]): string[] {
+  return Array.from(new Set([...selectedIds, ...visibleIds]))
 }
 
 /** Authorize a newly created assistant without silently evicting an existing delegate. */
-export function authorizeCreatedAssistant(
-  delegateIds: string[],
-  createdId: string,
-  max = MAX_DELEGATE_ASSISTANTS
-): string[] {
-  assertDelegateCapacity(delegateIds, max)
+export function authorizeCreatedAssistant(delegateIds: string[], createdId: string): string[] {
   return Array.from(new Set([...(delegateIds ?? []), createdId]))
 }
 
@@ -151,10 +147,12 @@ export function authorizeAssistantDelegationBatch(
   source: Assistant,
   assignments: DelegationAssignment[],
   assistants: Assistant[],
-  context: AssistantDelegationContext = createDelegationContext(source.id)
+  context: AssistantDelegationContext = createDelegationContext(source.id),
+  maxParallel = DEFAULT_MAX_PARALLEL_DELEGATIONS
 ): { decisions: BatchDelegationDecision[]; nextContext: AssistantDelegationContext } {
   if (!Array.isArray(assignments) || assignments.length === 0) throw new Error('并行委派需要至少一项任务')
-  if (assignments.length > MAX_PARALLEL_DELEGATIONS) throw new Error(`并行委派一次最多 ${MAX_PARALLEL_DELEGATIONS} 项任务`)
+  const limit = normalizeParallelDelegationLimit(maxParallel)
+  if (assignments.length > limit) throw new Error(`并行委派一次最多 ${limit} 项任务`)
   if (context.remainingCalls < assignments.length) throw new Error('助手协作已达到本轮调用次数上限')
   if (context.depth >= context.maxDepth) throw new Error('助手协作已达到最大调用深度')
   const seen = new Set<string>()

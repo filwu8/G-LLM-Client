@@ -5,7 +5,6 @@
  */
 
 import { sanitizeAssistantSystemPrompt } from './assistantPromptPolicy.ts'
-import { MAX_DELEGATE_ASSISTANTS } from './assistantDelegation.ts'
 import type { Assistant, AssistantColor, AssistantIcon, SkillConfig } from './types.ts'
 
 export const CREATABLE_ASSISTANT_COLORS: AssistantColor[] = ['ink', 'green', 'amber', 'blue', 'rose', 'teal', 'violet', 'slate']
@@ -65,7 +64,7 @@ export function validateCreateAssistantArgs(
     systemPrompt: sanitizeAssistantSystemPrompt(rawPrompt),
     starterPrompts: stringArray(args.starterPrompts, 6, 200),
     skillIds: Array.from(new Set(stringArray(args.skillIds, 50, 128))).filter((id) => activeSkillIds.has(id)),
-    delegateAssistantIds: Array.from(new Set(stringArray(args.delegateAssistantIds, MAX_DELEGATE_ASSISTANTS, 128)))
+    delegateAssistantIds: Array.from(new Set(stringArray(args.delegateAssistantIds, 1000, 128)))
       .filter((id) => activeAssistantIds.has(id))
   }
 }

@@ -17,3 +17,11 @@ test('per-run delegation call budget is bounded and integer', () => {
     assert.throws(() => validateAssistantSettings({ maxDelegationCallsPerRun: value }))
   }
 })
+
+test('parallel delegation limit is bounded and integer', () => {
+  assert.deepEqual(validateAssistantSettings({ maxParallelDelegations: 1 }), { maxParallelDelegations: 1 })
+  assert.deepEqual(validateAssistantSettings({ maxParallelDelegations: 8 }), { maxParallelDelegations: 8 })
+  for (const value of [0, 9, 2.5, '4', NaN, null]) {
+    assert.throws(() => validateAssistantSettings({ maxParallelDelegations: value }))
+  }
+})

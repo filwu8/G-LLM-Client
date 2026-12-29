@@ -27,7 +27,7 @@ import { AUTONOMY_VERSION, DEFAULT_APPROVAL_MODE, migrateAutonomySettings, migra
 import { inferModelType, normalizeModelCapabilities } from '../shared/modelCapabilities'
 import { DEFAULT_PROVIDER, DEFAULT_PROVIDER_ID, isOfficialGllmApiProvider } from '../shared/providers'
 import { sanitizeAssistantSystemPrompt, universalFallbackPrompt } from '../shared/assistantPromptPolicy'
-import { filterAvailableAssistantDelegations, MAX_DELEGATE_ASSISTANTS, normalizeDelegationCallBudget, removeAssistantDelegationReferences } from '../shared/assistantDelegation'
+import { filterAvailableAssistantDelegations, normalizeDelegationCallBudget, normalizeParallelDelegationLimit, removeAssistantDelegationReferences } from '../shared/assistantDelegation'
 import { normalizeGoalWebSearchDomains } from '../shared/goalWebSearch'
 import { isLatestUserTurn, latestUserRequestMessage } from '../shared/interactionTranscript'
 import { estimateTokenCount } from '../shared/tokenEstimate'
@@ -750,6 +750,7 @@ export const defaultSettings: AppSettings = {
   enableMaxTokens: false,
   knowledgeAutoRetrieval: true,
   maxDelegationCallsPerRun: 4,
+  maxParallelDelegations: 4,
   preferenceLearningEnabled: true,
   localEngineResident: false,
   messageSendShortcut: 'enter',
@@ -1701,7 +1702,7 @@ function sanitizeAssistant(assistant: Assistant, fallbackProjectId = getActivePr
     delegateAssistantIds: Array.from(new Set((assistant.delegateAssistantIds ?? [])
       .map(String)
       .map((id) => id.trim())
-      .filter((id) => id && id !== assistant.id))).slice(0, MAX_DELEGATE_ASSISTANTS),
+      .filter((id) => id && id !== assistant.id))),
     createdAt: assistant.createdAt ?? now,
     updatedAt: now
   }
@@ -1753,6 +1754,7 @@ export function getSettings(): AppSettings {
         ? defaultSettings.knowledgeAutoRetrieval
         : Boolean(saved.knowledgeAutoRetrieval),
     maxDelegationCallsPerRun: normalizeDelegationCallBudget(saved.maxDelegationCallsPerRun),
+    maxParallelDelegations: normalizeParallelDelegationLimit(saved.maxParallelDelegations),
     preferenceLearningEnabled:
       saved.preferenceLearningEnabled === undefined
         ? defaultSettings.preferenceLearningEnabled
@@ -1827,6 +1829,7 @@ export function setSettings(settings: AppSettings): AppSettings {
         ? defaultSettings.knowledgeAutoRetrieval
         : Boolean(settings.knowledgeAutoRetrieval),
     maxDelegationCallsPerRun: normalizeDelegationCallBudget(settings.maxDelegationCallsPerRun),
+    maxParallelDelegations: normalizeParallelDelegationLimit(settings.maxParallelDelegations),
     preferenceLearningEnabled:
       settings.preferenceLearningEnabled === undefined
         ? defaultSettings.preferenceLearningEnabled

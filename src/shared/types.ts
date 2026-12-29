@@ -980,7 +980,18 @@ export interface WorkspaceApprovalRisk {
   requiresAcknowledgement?: boolean
 }
 
+/** Runtime-computed provenance for an approval raised inside a delegated session. */
+export interface DelegatedApprovalOrigin {
+  conversationId: string
+  assistantId: string
+  assistantName: string
+  parentConversationId: string
+}
+
 export interface WorkspaceApprovalPrompt {
+  /** Present when the approval belongs to a child session, owned by the parent conversation's UI. */
+  delegatedConversationId?: string
+  delegatedAssistantName?: string
   /**
    * The rule an "always allow" answer would save, e.g. `git status *`.
    * Absent when no safe rule exists, which hides the option entirely.
@@ -1207,6 +1218,8 @@ export interface AppSettings {
   knowledgeAutoRetrieval: boolean
   /** Per-run delegation call budget; independent of how many assistants are authorized. */
   maxDelegationCallsPerRun: number
+  /** Maximum distinct assistants dispatched in one parallel batch (capped by the call budget). */
+  maxParallelDelegations: number
   /** Learn preference signals from local conversation history and inject them into prompts. */
   preferenceLearningEnabled: boolean
   /** Keep the built-in CUDA llama-server process alive in the background. */

@@ -52,6 +52,7 @@ async function main() {
   await writeFile(join(workspace.rootPath, 'source.txt'), Array.from({ length: sections }, (_, index) => `section-${index}\n`.padEnd(256, 'x')).join(''))
 
   let scenario = 'document', step = 0
+  let scaleStep = 0
   let createdAssistantId = ''
   let parallelAssistantA = ''
   let parallelAssistantB = ''
@@ -403,6 +404,42 @@ async function main() {
         assert.doesNotMatch(last, /systemPrompt/)
         delta = verdict('已按授权目录找到投研助手。', '已按授权目录找到投研助手。')
       }
+    } else if (scenario === 'scale') {
+      const last = String(request.messages.at(-1)?.content ?? '')
+      const userTurns = request.messages.filter((item: { role: string }) => item.role === 'user')
+      const childTask = String(userTurns[0]?.content ?? '')
+      const isChild = userTurns.length === 1 && childTask.startsWith('SCALE_TASK ')
+      if (isChild) {
+        const number = childTask.match(/SCALE_TASK (\d+)/)?.[1] ?? '?'
+        const hasToolResult = request.messages.some((item: { role: string }) => item.role === 'tool')
+        delta = hasToolResult
+          ? verdict(`行业研究员 ${number} 已交付报告`, `行业研究员 ${number} 已完成分析。`)
+          : call('write_file', { path: `scale_helper_${number}.txt`, content: `行业研究员 ${number} 的分析结论` })
+      } else if (scaleStep === 0) {
+        const prompt = JSON.stringify(request.messages)
+        const inlineCount = (prompt.match(/assistantId: /g) ?? []).length
+        assert.ok(inlineCount <= 8, `prompt inline delegate count must stay bounded, got ${inlineCount}`)
+        assert.match(prompt, /另有 \d+ 位已授权助手未列出/)
+        assert.ok(request.tools?.some((tool: { function: { name: string } }) => tool.function.name === 'delegate_assistants'), 'parallel delegation tool must be offered')
+        delta = call('load_tools', { tools: ['get_assistant_overview'] })
+      } else if (scaleStep === 1) {
+        delta = call('get_assistant_overview', { limit: 12, offset: 0 })
+      } else if (scaleStep === 2) {
+        assert.match(last, /"offset":0/)
+        assert.match(last, /"hasMore":true/)
+        delta = call('get_assistant_overview', { query: '行业研究员', limit: 12, offset: 12 })
+      } else if (scaleStep === 3) {
+        assert.match(last, /"offset":12/)
+        assert.match(last, /行业研究员 13/)
+        delta = call('delegate_assistants', { assignments: Array.from({ length: 6 }, (_, index) => ({
+          assistantId: `scale_helper_${index + 1}`,
+          task: `SCALE_TASK ${index + 1}`
+        })) })
+      } else {
+        if (scaleStep === 4) assert.match(last, /已完成分析/, `scale step 4 last=${last.slice(0, 500)}`)
+        delta = verdict('6 位行业研究员已并行完成并落盘报告。', '已完成 6 位行业研究员并行分析。')
+      }
+      if (!checkpointRequest && !isChild) scaleStep++
     } else {
       delta = step === 0 ? call('load_tools', { tools: ['update_application_settings'] })
         : step === 1 ? call('update_application_settings', { settings: { theme: 'light' } })
@@ -796,6 +833,60 @@ async function main() {
     })
     assert.match(overview.plan.status, /succeeded|completed/, `overview status=${overview.plan.status}; content=${overview.content}`)
     assert.match(overview.content, /已按授权目录找到投研助手/)
+
+    // Black-box scale scenario: 30+ authorized assistants, paged discovery,
+    // 6-way parallel dispatch, and isolated approval provenance per child.
+    scenario = 'scale'; scaleStep = 0
+    const scaleHelpers = Array.from({ length: 30 }, (_, index) => storage.saveAssistant({
+      id: `scale_helper_${index + 1}`,
+      name: `行业研究员 ${index + 1}`,
+      title: index % 2 === 0 ? '宏观策略' : '财报分析',
+      tone: '审慎', color: 'blue', icon: 'chart',
+      systemPrompt: `你是行业研究员 ${index + 1}，按编号输出结论。`,
+      starterPrompts: [], skillIds: [], toolIds: [], delegateAssistantIds: [],
+      projectId: project.id, status: 'active', builtIn: false, hidden: false,
+      configSource: { type: 'local', version: '1.0.0' }, createdAt: now, updatedAt: now
+    }, project.id))
+    const scaleOrchestrator = storage.getAssistants(project.id).find(item => item.id === assistant.id)!
+    const priorSettings = storage.getSettings()
+    storage.saveAssistant({
+      ...scaleOrchestrator,
+      delegateAssistantIds: Array.from(new Set([...(scaleOrchestrator.delegateAssistantIds ?? []), ...scaleHelpers.map(item => item.id)]))
+    }, project.id)
+    storage.setSettings({ ...priorSettings, maxDelegationCallsPerRun: 12, maxParallelDelegations: 6 })
+    const scaleUser = { id: 'scale-user', role: 'user' as const, content: '并行分析 6 个行业', createdAt: now }
+    storage.saveConversation({ ...makeConversation('scale-parent'), messages: [scaleUser] })
+    const scaleApprovals: import('./workspaceAgent').WorkspaceToolApprovalRequest[] = []
+    const scaleRun = await runWorkspaceAgent({
+      ...request('并行分析 6 个行业'),
+      conversationId: 'scale-parent',
+      assistant: storage.getAssistants(project.id).find(item => item.id === assistant.id)!,
+      availableAssistants: storage.getAssistants(project.id),
+      settings: { ...storage.getSettings(), language: 'zh-CN', webSearchMode: 'off' },
+      workspace: { ...workspace, approvalMode: 'ask' },
+      messages: [scaleUser]
+    }, undefined, async (approval) => {
+      scaleApprovals.push(approval)
+      return { approved: true }
+    })
+    assert.equal(scaleRun.plan.status, 'succeeded', `scale status=${scaleRun.plan.status}; content=${scaleRun.content}; fixtureFailures=${fixtureFailures.map(String).join(' | ')}`)
+    assert.equal(scaleStep, 5, 'paged overview + 6-way parallel dispatch must complete')
+    assert.equal(scaleApprovals.length, 6, 'each child write must be approved separately')
+    for (const approval of scaleApprovals) {
+      assert.equal(approval.conversationId?.startsWith('delegated_'), true, 'child approvals must carry their own conversation id')
+      assert.equal(approval.delegation?.parentConversationId, 'scale-parent')
+      assert.match(approval.delegation?.assistantName ?? '', /^行业研究员 \d+$/)
+      assert.match(approval.purpose, /^\[子助手 行业研究员 \d+\] /)
+    }
+    const scaleChildren = storage.getConversations(project.id).filter(item => item.delegation?.parentConversationId === 'scale-parent')
+    assert.equal(scaleChildren.length, 6)
+    assert.equal(new Set(scaleChildren.map(item => item.assistantId)).size, 6)
+    for (let index = 1; index <= 6; index++) {
+      const report = await readFile(join(workspace.rootPath, `scale_helper_${index}.txt`), 'utf8')
+      assert.match(report, new RegExp(`行业研究员 ${index} 的分析结论`))
+    }
+    assert.ok((storage.getAssistants(project.id).find(item => item.id === assistant.id)?.delegateAssistantIds ?? []).length >= 30, 'authorization must not be capped at 5, 50 or 200')
+    storage.setSettings(priorSettings)
   } finally { await new Promise<void>(fulfil => server.close(() => fulfil())) }
   // Surface any assertion the mock handler threw. Without this the run reports
   // success while the fixture silently verified nothing.

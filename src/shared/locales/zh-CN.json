@@ -262,12 +262,11 @@
     "noTools": "当前工作区还没有扩展工具。",
     "delegates": "允许调用的其他助手",
     "delegatesDescription": "选中的助手可在任务需要时被当前助手调用。",
-    "delegatesBudgetNote": "授权数量不限制单轮派单次数；单轮协作调用上限可在软件设置中调整（默认 4 次，一次并行最多 4 位助手）。",
+    "delegatesBudgetNote": "授权助手数量不设上限；单轮协作调用次数与单次并行派单数可分别在软件设置中调整。",
     "delegatesSearch": "搜索助手名称、职责或 ID",
     "delegatesSelectAll": "全选当前结果",
     "delegatesClearVisible": "取消当前结果",
-    "delegatesCount": "已选 {{count}} / {{max}}",
-    "delegatesCapacityNote": "已达 {{max}} 个助手的授权上限，请先取消部分授权再添加。",
+    "delegatesCount": "已选 {{count}} 位",
     "delegatesNoMatch": "没有匹配的助手。",
     "delegateGroups": {
       "builtIn": "内置助手",
@@ -961,6 +960,7 @@
     "riskIrreversible": "该操作不可撤销，请确认影响范围后再继续。",
     "riskAcknowledge": "我已了解此操作的影响，并确认继续",
     "operationPurpose": "用途",
+    "delegatedApprovalSource": "来自子助手：{{name}}（会话 {{conversationId}}）",
     "operationWriteAccess": "该操作可以读取并修改当前工作目录内的文件。",
     "operationReadAccess": "该操作只需读取当前工作目录内的文件。",
     "operationBoundary": "操作不能联网、执行系统命令或访问工作目录外部。",
@@ -1226,8 +1226,13 @@
     },
     "delegationBudget": {
       "title": "每轮协作调用上限",
-      "description": "限制单轮任务中调用协作助手的总次数（1–12），与授权了多少个助手无关；一次并行派单最多 4 个不同助手。",
+      "description": "限制单轮任务中调用协作助手的总次数（1–12），与授权了多少个助手无关；同时约束单次并行派单的数量。",
       "unit": "次 / 轮"
+    },
+    "delegationParallel": {
+      "title": "单次并行助手上限",
+      "description": "一次并行派单可同时启动的不同助手数（1–8），实际生效值不会超过每轮协作调用上限。",
+      "unit": "位 / 批"
     },
     "sendShortcut": {
       "title": "消息发送方式",
