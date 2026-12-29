@@ -136,6 +136,7 @@ import { UsageAnalyticsPanel } from './UsageAnalytics'
 import { PreferenceSignalsPanel } from './PreferenceSignalsPanel'
 import { LocalEnginePanel } from './LocalEnginePanel'
 import type { LocalEngineSnapshot } from '../../shared/localEngine'
+import { filterDelegationCandidates, groupDelegationCandidates, HARD_MAX_DELEGATION_CALLS_PER_RUN, MAX_DELEGATE_ASSISTANTS, normalizeDelegationCallBudget } from '../../shared/assistantDelegation.ts'
 import { calculateLocalUsageStats } from './localUsageStats'
 import { LocalTaskPanel } from './LocalTaskPanel'
 import {
@@ -825,6 +826,7 @@ function getComparableSettings(settings: AppSettings) {
     maxTokens: Number(settings.maxTokens),
     enableMaxTokens: settings.enableMaxTokens,
     knowledgeAutoRetrieval: settings.knowledgeAutoRetrieval,
+    maxDelegationCallsPerRun: Number(settings.maxDelegationCallsPerRun),
     messageSendShortcut: settings.messageSendShortcut,
     floatingMascotSkin: settings.floatingMascotSkin,
     floatingMascotHints: settings.floatingMascotHints,
@@ -6327,36 +6329,84 @@ function AssistantDelegationList({
   onChange: (ids: string[]) => void
 }) {
   const { t } = useTranslation()
+  const [query, setQuery] = useState('')
+  const visible = useMemo(() => filterDelegationCandidates(assistants, query), [assistants, query])
+  const groups = useMemo(() => groupDelegationCandidates(visible), [visible])
+  const visibleIds = visible.map((item) => item.id)
+  const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id))
+  const toggleVisible = () => {
+    if (allVisibleSelected) {
+      const visibleSet = new Set(visibleIds)
+      onChange(selectedIds.filter((id) => !visibleSet.has(id)))
+    } else {
+      onChange(Array.from(new Set([...selectedIds, ...visibleIds])).slice(0, MAX_DELEGATE_ASSISTANTS))
+    }
+  }
 
   return (
     <fieldset className="assistant-delegation-list">
       <legend>{t('assistantSettings.delegates')}</legend>
-      <p className="assistant-delegation-help">{t('assistantSettings.delegatesDescription')}</p>
+      <p className="assistant-delegation-help">
+        {t('assistantSettings.delegatesDescription')}
+        {' '}
+        {t('assistantSettings.delegatesBudgetNote')}
+      </p>
       {assistants.length === 0 ? (
         <div className="capability-empty-state"><p>{t('assistantSettings.noDelegates')}</p></div>
       ) : (
-        <div className="assistant-delegation-grid">
-          {assistants.map((item) => {
-            const checked = selectedIds.includes(item.id)
-            return (
-              <label className={checked ? 'selected' : ''} key={item.id}>
-                <input
-                  checked={checked}
-                  type="checkbox"
-                  onChange={() => onChange(checked
-                    ? selectedIds.filter((id) => id !== item.id)
-                    : [...selectedIds, item.id])}
-                />
-                <AssistantAvatar assistant={item} />
-                <span>
-                  <strong>{item.name}</strong>
-                  <small>{item.title}</small>
-                </span>
-                <span className="assistant-delegation-check"><CircleCheck size={17} /></span>
-              </label>
-            )
-          })}
-        </div>
+        <>
+          <div className="assistant-delegation-toolbar">
+            <input
+              aria-label={t('assistantSettings.delegatesSearch')}
+              className="assistant-delegation-search"
+              placeholder={t('assistantSettings.delegatesSearch')}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            <button
+              className="secondary-action"
+              disabled={visible.length === 0}
+              type="button"
+              onClick={toggleVisible}
+            >
+              {t(allVisibleSelected ? 'assistantSettings.delegatesClearVisible' : 'assistantSettings.delegatesSelectAll')}
+            </button>
+            <span className="assistant-delegation-count">
+              {t('assistantSettings.delegatesCount', { count: selectedIds.length, max: MAX_DELEGATE_ASSISTANTS })}
+            </span>
+          </div>
+          {visible.length === 0 ? (
+            <div className="capability-empty-state"><p>{t('assistantSettings.delegatesNoMatch')}</p></div>
+          ) : (
+            groups.map((group) => (
+              <div className="assistant-delegation-group" key={group.key}>
+                <h4>{t(`assistantSettings.delegateGroups.${group.key}`)}</h4>
+                <div className="assistant-delegation-grid">
+                  {group.assistants.map((item) => {
+                    const checked = selectedIds.includes(item.id)
+                    return (
+                      <label className={checked ? 'selected' : ''} key={item.id}>
+                        <input
+                          checked={checked}
+                          type="checkbox"
+                          onChange={() => onChange(checked
+                            ? selectedIds.filter((id) => id !== item.id)
+                            : Array.from(new Set([...selectedIds, item.id])).slice(0, MAX_DELEGATE_ASSISTANTS))}
+                        />
+                        <AssistantAvatar assistant={item} />
+                        <span>
+                          <strong>{item.name}</strong>
+                          <small>{item.title}</small>
+                        </span>
+                        <span className="assistant-delegation-check"><CircleCheck size={17} /></span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </div>
+            ))
+          )}
+        </>
       )}
     </fieldset>
   )
@@ -9071,6 +9121,30 @@ function SettingsPanel({
                   {isCheckingThemeEntitlement ? t('settings.theme.checkingEligibility') : themeEntitlementStatus}
                 </small>
               )}
+            </section>
+
+            <section className="preference-section">
+              <div className="data-location-head">
+                <div>
+                  <strong>{t('settings.delegationBudget.title')}</strong>
+                  <small>{t('settings.delegationBudget.description')}</small>
+                </div>
+                <label className="delegation-budget-field">
+                  <input
+                    aria-label={t('settings.delegationBudget.title')}
+                    max={HARD_MAX_DELEGATION_CALLS_PER_RUN}
+                    min={1}
+                    step={1}
+                    type="number"
+                    value={settingsDraft.maxDelegationCallsPerRun}
+                    onChange={(event) => setSettingsDraft({
+                      ...settingsDraft,
+                      maxDelegationCallsPerRun: normalizeDelegationCallBudget(Number(event.target.value))
+                    })}
+                  />
+                  <span>{t('settings.delegationBudget.unit')}</span>
+                </label>
+              </div>
             </section>
 
             <section className="preference-section">

@@ -27,7 +27,7 @@ import { AUTONOMY_VERSION, DEFAULT_APPROVAL_MODE, migrateAutonomySettings, migra
 import { inferModelType, normalizeModelCapabilities } from '../shared/modelCapabilities'
 import { DEFAULT_PROVIDER, DEFAULT_PROVIDER_ID, isOfficialGllmApiProvider } from '../shared/providers'
 import { sanitizeAssistantSystemPrompt, universalFallbackPrompt } from '../shared/assistantPromptPolicy'
-import { filterAvailableAssistantDelegations, removeAssistantDelegationReferences } from '../shared/assistantDelegation'
+import { filterAvailableAssistantDelegations, MAX_DELEGATE_ASSISTANTS, normalizeDelegationCallBudget, removeAssistantDelegationReferences } from '../shared/assistantDelegation'
 import { normalizeGoalWebSearchDomains } from '../shared/goalWebSearch'
 import { isLatestUserTurn, latestUserRequestMessage } from '../shared/interactionTranscript'
 import { estimateTokenCount } from '../shared/tokenEstimate'
@@ -749,6 +749,7 @@ export const defaultSettings: AppSettings = {
   maxTokens: 4096,
   enableMaxTokens: false,
   knowledgeAutoRetrieval: true,
+  maxDelegationCallsPerRun: 4,
   preferenceLearningEnabled: true,
   localEngineResident: false,
   messageSendShortcut: 'enter',
@@ -1700,7 +1701,7 @@ function sanitizeAssistant(assistant: Assistant, fallbackProjectId = getActivePr
     delegateAssistantIds: Array.from(new Set((assistant.delegateAssistantIds ?? [])
       .map(String)
       .map((id) => id.trim())
-      .filter((id) => id && id !== assistant.id))).slice(0, 50),
+      .filter((id) => id && id !== assistant.id))).slice(0, MAX_DELEGATE_ASSISTANTS),
     createdAt: assistant.createdAt ?? now,
     updatedAt: now
   }
@@ -1751,6 +1752,7 @@ export function getSettings(): AppSettings {
       saved.knowledgeAutoRetrieval === undefined
         ? defaultSettings.knowledgeAutoRetrieval
         : Boolean(saved.knowledgeAutoRetrieval),
+    maxDelegationCallsPerRun: normalizeDelegationCallBudget(saved.maxDelegationCallsPerRun),
     preferenceLearningEnabled:
       saved.preferenceLearningEnabled === undefined
         ? defaultSettings.preferenceLearningEnabled
@@ -1824,6 +1826,7 @@ export function setSettings(settings: AppSettings): AppSettings {
       settings.knowledgeAutoRetrieval === undefined
         ? defaultSettings.knowledgeAutoRetrieval
         : Boolean(settings.knowledgeAutoRetrieval),
+    maxDelegationCallsPerRun: normalizeDelegationCallBudget(settings.maxDelegationCallsPerRun),
     preferenceLearningEnabled:
       settings.preferenceLearningEnabled === undefined
         ? defaultSettings.preferenceLearningEnabled

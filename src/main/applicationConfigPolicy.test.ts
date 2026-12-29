@@ -9,3 +9,11 @@ test('only supported non-credential configuration is accepted', () => {
     assert.throws(() => validateAssistantSettings(patch))
   }
 })
+
+test('per-run delegation call budget is bounded and integer', () => {
+  assert.deepEqual(validateAssistantSettings({ maxDelegationCallsPerRun: 1 }), { maxDelegationCallsPerRun: 1 })
+  assert.deepEqual(validateAssistantSettings({ maxDelegationCallsPerRun: 12 }), { maxDelegationCallsPerRun: 12 })
+  for (const value of [0, 13, 2.5, '8', NaN, null]) {
+    assert.throws(() => validateAssistantSettings({ maxDelegationCallsPerRun: value }))
+  }
+})

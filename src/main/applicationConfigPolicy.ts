@@ -1,7 +1,8 @@
 /* Copyright (c) 2026 GPROPHET LIMITED — SPDX-License-Identifier: BUSL-1.1  — Change Date: 2030-08-01 */
 import type { AppSettings } from '../shared/types'
+import { HARD_MAX_DELEGATION_CALLS_PER_RUN } from '../shared/assistantDelegation.ts'
 
-export const assistantSettingKeys = ['language', 'theme', 'timeZone', 'webSearchMode', 'temperature', 'enableTemperature', 'maxTokens', 'enableMaxTokens', 'messageSendShortcut', 'floatingMascotVisible', 'floatingMascotHints'] as const
+export const assistantSettingKeys = ['language', 'theme', 'timeZone', 'webSearchMode', 'temperature', 'enableTemperature', 'maxTokens', 'enableMaxTokens', 'messageSendShortcut', 'floatingMascotVisible', 'floatingMascotHints', 'maxDelegationCallsPerRun'] as const
 export function validateAssistantSettings(value: unknown): Partial<AppSettings> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Provide a settings object')
   const patch = value as Record<string, unknown>
@@ -14,6 +15,8 @@ export function validateAssistantSettings(value: unknown): Partial<AppSettings> 
       if (typeof item !== 'number' || !Number.isFinite(item) || item < 0 || item > 2) throw new Error('Temperature must be between 0 and 2')
     } else if (key === 'maxTokens') {
       if (typeof item !== 'number' || !Number.isInteger(item) || item < 1 || item > 131072) throw new Error('Max tokens must be between 1 and 131072')
+    } else if (key === 'maxDelegationCallsPerRun') {
+      if (typeof item !== 'number' || !Number.isInteger(item) || item < 1 || item > HARD_MAX_DELEGATION_CALLS_PER_RUN) throw new Error(`Max delegation calls per run must be between 1 and ${HARD_MAX_DELEGATION_CALLS_PER_RUN}`)
     } else if (key === 'timeZone') {
       if (typeof item !== 'string') throw new Error('Invalid time zone')
       if (item !== 'system') new Intl.DateTimeFormat('en', { timeZone: item }).format()

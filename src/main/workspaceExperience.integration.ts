@@ -387,6 +387,22 @@ async function main() {
         assert.match(last, /B 材料年份为 2025/)
         delta = verdict('已汇总两份委派结果。', 'A 2026，B 2025。')
       }
+    } else if (scenario === 'overview') {
+      if (step === 0) {
+        const prompt = JSON.stringify(request.messages)
+        assert.match(prompt, /get_assistant_overview/)
+        assert.ok(!prompt.includes('文档助手'), 'unauthorized built-in assistant must not leak into the prompt')
+        assert.match(prompt, /另有 \d+ 位已授权助手未列出|可调用的协作助手/)
+        delta = call('load_tools', { tools: ['get_assistant_overview'] })
+      } else if (step === 1) {
+        delta = call('get_assistant_overview', { query: '投研' })
+      } else {
+        const last = String(request.messages.at(-1)?.content ?? '')
+        assert.match(last, /"name":"投研助手"/)
+        assert.doesNotMatch(last, /"name":"文档助手"/)
+        assert.doesNotMatch(last, /systemPrompt/)
+        delta = verdict('已按授权目录找到投研助手。', '已按授权目录找到投研助手。')
+      }
     } else {
       delta = step === 0 ? call('load_tools', { tools: ['update_application_settings'] })
         : step === 1 ? call('update_application_settings', { settings: { theme: 'light' } })
@@ -771,6 +787,15 @@ async function main() {
     assert.deepEqual(new Set(children.map(item => item.assistantId)), new Set([parallelAssistantA, parallelAssistantB]))
     assert.ok(children.some(item => item.assistantId === parallelAssistantA && /A 材料年份为 2026/.test(item.messages.at(-1)?.content ?? '')))
     assert.ok(children.some(item => item.assistantId === parallelAssistantB && /B 材料年份为 2025/.test(item.messages.at(-1)?.content ?? '')))
+
+    scenario = 'overview'; step = 0
+    const overview = await runWorkspaceAgent({
+      ...request('列出我授权投研的助手'),
+      assistant: storage.getAssistants(project.id).find(item => item.id === assistant.id)!,
+      availableAssistants: storage.getAssistants(project.id)
+    })
+    assert.match(overview.plan.status, /succeeded|completed/, `overview status=${overview.plan.status}; content=${overview.content}`)
+    assert.match(overview.content, /已按授权目录找到投研助手/)
   } finally { await new Promise<void>(fulfil => server.close(() => fulfil())) }
   // Surface any assertion the mock handler threw. Without this the run reports
   // success while the fixture silently verified nothing.

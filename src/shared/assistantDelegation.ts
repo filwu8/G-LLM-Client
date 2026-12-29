@@ -7,6 +7,14 @@
 import type { Assistant, AssistantDelegationContext } from './types'
 
 export const MAX_PARALLEL_DELEGATIONS = 4
+export const MAX_DELEGATE_ASSISTANTS = 50
+export const DEFAULT_MAX_DELEGATION_CALLS_PER_RUN = 4
+export const HARD_MAX_DELEGATION_CALLS_PER_RUN = 12
+
+export interface DelegationCandidateGroup {
+  key: 'builtIn' | 'custom'
+  assistants: Assistant[]
+}
 
 export interface DelegationDecision {
   target: Assistant
@@ -46,8 +54,37 @@ export function filterAvailableAssistantDelegations(assistants: Assistant[]): As
   }))
 }
 
-export function createDelegationContext(assistantId: string): AssistantDelegationContext {
-  return { path: [assistantId], depth: 0, maxDepth: 2, remainingCalls: 4 }
+export function normalizeDelegationCallBudget(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_MAX_DELEGATION_CALLS_PER_RUN
+  return Math.min(HARD_MAX_DELEGATION_CALLS_PER_RUN, Math.max(1, Math.round(value)))
+}
+
+export function createDelegationContext(
+  assistantId: string,
+  maxCalls: unknown = DEFAULT_MAX_DELEGATION_CALLS_PER_RUN
+): AssistantDelegationContext {
+  return { path: [assistantId], depth: 0, maxDepth: 2, remainingCalls: normalizeDelegationCallBudget(maxCalls) }
+}
+
+/** Search by name, title, tone or id; every whitespace-separated term must match. */
+export function filterDelegationCandidates(assistants: Assistant[], query: string): Assistant[] {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (terms.length === 0) return assistants
+  return assistants.filter((assistant) => {
+    const haystack = [assistant.id, assistant.name, assistant.title, assistant.tone].join(' ').toLowerCase()
+    return terms.every((term) => haystack.includes(term))
+  })
+}
+
+export function groupDelegationCandidates(assistants: Assistant[]): DelegationCandidateGroup[] {
+  const groups: DelegationCandidateGroup[] = [
+    { key: 'builtIn', assistants: [] },
+    { key: 'custom', assistants: [] }
+  ]
+  for (const assistant of assistants) {
+    groups[assistant.builtIn ? 0 : 1].assistants.push(assistant)
+  }
+  return groups.filter((group) => group.assistants.length > 0)
 }
 
 export function authorizeAssistantDelegation(

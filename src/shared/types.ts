@@ -1205,6 +1205,8 @@ export interface AppSettings {
    * user to tick notes by hand.
    */
   knowledgeAutoRetrieval: boolean
+  /** Per-run delegation call budget; independent of how many assistants are authorized. */
+  maxDelegationCallsPerRun: number
   /** Learn preference signals from local conversation history and inject them into prompts. */
   preferenceLearningEnabled: boolean
   /** Keep the built-in CUDA llama-server process alive in the background. */

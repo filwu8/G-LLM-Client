@@ -262,6 +262,16 @@
     "noTools": "当前工作区还没有扩展工具。",
     "delegates": "允许调用的其他助手",
     "delegatesDescription": "选中的助手可在任务需要时被当前助手调用。",
+    "delegatesBudgetNote": "授权数量不限制单轮派单次数；单轮协作调用上限可在软件设置中调整（默认 4 次，一次并行最多 4 位助手）。",
+    "delegatesSearch": "搜索助手名称、职责或 ID",
+    "delegatesSelectAll": "全选当前结果",
+    "delegatesClearVisible": "取消当前结果",
+    "delegatesCount": "已选 {{count}} / {{max}}",
+    "delegatesNoMatch": "没有匹配的助手。",
+    "delegateGroups": {
+      "builtIn": "内置助手",
+      "custom": "自定义助手"
+    },
     "noDelegates": "当前空间没有其他可调用助手。",
     "workspacePath": "默认工作文件夹",
     "workspacePathPlaceholder": "未设置，新建会话将使用空间文件夹",
@@ -1212,6 +1222,11 @@
       "title": "对话时区",
       "description": "用于显示每条消息的时间戳，可跟随设备或手动选择。",
       "system": "跟随设备（{{zone}}）"
+    },
+    "delegationBudget": {
+      "title": "每轮协作调用上限",
+      "description": "限制单轮任务中调用协作助手的总次数（1–12），与授权了多少个助手无关；一次并行派单最多 4 个不同助手。",
+      "unit": "次 / 轮"
     },
     "sendShortcut": {
       "title": "消息发送方式",

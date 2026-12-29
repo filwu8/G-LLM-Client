@@ -21,7 +21,8 @@ export const SCRIPT_READONLY_TOOL_NAMES = [
   'list_directory',
   'inspect_file',
   'git_read',
-  'get_application_configuration'
+  'get_application_configuration',
+  'get_assistant_overview'
 ] as const
 
 export const SCRIPT_READONLY_TOOLS: ReadonlySet<string> = new Set(SCRIPT_READONLY_TOOL_NAMES)

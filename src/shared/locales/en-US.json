@@ -262,6 +262,16 @@
     "noTools": "This workspace has no extension tools yet.",
     "delegates": "Allowed assistant delegation",
     "delegatesDescription": "Selected assistants may be called by this assistant when a task requires them.",
+    "delegatesBudgetNote": "Authorization count does not limit per-run dispatches; set the per-run call budget in app settings (default 4, up to 4 assistants in parallel).",
+    "delegatesSearch": "Search by name, role, or ID",
+    "delegatesSelectAll": "Select visible",
+    "delegatesClearVisible": "Clear visible",
+    "delegatesCount": "Selected {{count}} / {{max}}",
+    "delegatesNoMatch": "No matching assistants.",
+    "delegateGroups": {
+      "builtIn": "Built-in assistants",
+      "custom": "Custom assistants"
+    },
     "noDelegates": "There are no other assistants in this workspace.",
     "workspacePath": "Default working folder",
     "workspacePathPlaceholder": "Not set; new chats use the space folder",
@@ -1212,6 +1222,11 @@
       "title": "Conversation time zone",
       "description": "Controls message timestamps; follow this device or choose a time zone manually.",
       "system": "Use device time zone ({{zone}})"
+    },
+    "delegationBudget": {
+      "title": "Per-run delegation call budget",
+      "description": "Limits total delegated calls in a single run (1–12), independent of how many assistants are authorized. A parallel batch dispatches up to 4 distinct assistants.",
+      "unit": "calls / run"
     },
     "sendShortcut": {
       "title": "Send messages with",
