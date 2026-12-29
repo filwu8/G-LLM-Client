@@ -53,6 +53,8 @@ async function main() {
 
   let scenario = 'document', step = 0
   let scaleStep = 0
+  let chainStep = 0
+  let chainExpectBlocked = false
   let createdAssistantId = ''
   let parallelAssistantA = ''
   let parallelAssistantB = ''
@@ -440,6 +442,35 @@ async function main() {
         delta = verdict('6 位行业研究员已并行完成并落盘报告。', '已完成 6 位行业研究员并行分析。')
       }
       if (!checkpointRequest && !isChild) scaleStep++
+    } else if (scenario === 'chain') {
+      const userTurns = request.messages.filter((item: { role: string }) => item.role === 'user')
+      const childTask = String(userTurns[0]?.content ?? '')
+      const isChild = childTask.startsWith('CHAIN_')
+      const last = String(request.messages.at(-1)?.content ?? '')
+      const hasToolResult = request.messages.some((item: { role: string }) => item.role === 'tool')
+      const expectedResult = chainExpectBlocked ? /深度 2 已阻断/ : /三层链式委派完成/
+      if (childTask === 'CHAIN_A') {
+        if (hasToolResult) assert.match(last, expectedResult, `chain A last=${last.slice(0, 400)}`)
+        delta = hasToolResult
+          ? verdict('链路助手 A 已确认下游结果。', chainExpectBlocked ? '深度 2 已阻断第三层。' : '三层链式委派完成。')
+          : call('delegate_assistant', { assistantId: 'chain_b', task: 'CHAIN_B' })
+      } else if (childTask === 'CHAIN_B') {
+        if (hasToolResult) assert.match(last, chainExpectBlocked ? /最大调用深度/ : /三层链式委派完成/, `chain B last=${last.slice(0, 400)}`)
+        delta = hasToolResult
+          ? verdict('链路助手 B 已确认下游结果。', chainExpectBlocked ? '深度 2 已阻断第三层。' : '三层链式委派完成。')
+          : call('delegate_assistant', { assistantId: 'chain_c', task: 'CHAIN_C' })
+      } else if (childTask === 'CHAIN_C') {
+        assert.equal(chainExpectBlocked, false, 'depth 2 must not dispatch a third-level child')
+        delta = hasToolResult
+          ? verdict('链路助手 C 已落盘三层结果。', '三层链式委派完成。')
+          : call('write_file', { path: 'chain_result.txt', content: '三层链式委派完成' })
+      } else if (chainStep === 0) {
+        delta = call('delegate_assistant', { assistantId: 'chain_a', task: 'CHAIN_A' })
+      } else {
+        assert.match(last, expectedResult, `chain root last=${last.slice(0, 400)}`)
+        delta = verdict(chainExpectBlocked ? '深度 2 已阻断第三层。' : '三层链式委派完成。', chainExpectBlocked ? '深度 2 已阻断第三层。' : '三层链式委派完成。')
+      }
+      if (!checkpointRequest && !isChild) chainStep++
     } else {
       delta = step === 0 ? call('load_tools', { tools: ['update_application_settings'] })
         : step === 1 ? call('update_application_settings', { settings: { theme: 'light' } })
@@ -886,6 +917,62 @@ async function main() {
       assert.match(report, new RegExp(`行业研究员 ${index} 的分析结论`))
     }
     assert.ok((storage.getAssistants(project.id).find(item => item.id === assistant.id)?.delegateAssistantIds ?? []).length >= 30, 'authorization must not be capped at 5, 50 or 200')
+
+    // Black-box 3-level chain: depth 3 + a >12 per-run call budget must work,
+    // while depth 2 must stop the third-level write.
+    for (const [id, delegateAssistantIds] of [['chain_a', ['chain_b']], ['chain_b', ['chain_c']], ['chain_c', []]] as Array<[string, string[]]>) {
+      storage.saveAssistant({
+        id, name: `链路助手 ${id.slice(-1).toUpperCase()}`, title: '链式委派', tone: '审慎', color: 'blue', icon: 'sparkles',
+        systemPrompt: `你是 ${id}`, starterPrompts: [], skillIds: [], toolIds: [], delegateAssistantIds,
+        projectId: project.id, status: 'active', builtIn: false, hidden: false,
+        configSource: { type: 'local', version: '1.0.0' }, createdAt: now, updatedAt: now
+      }, project.id)
+    }
+    const chainOrchestrator = storage.getAssistants(project.id).find(item => item.id === assistant.id)!
+    storage.saveAssistant({ ...chainOrchestrator, delegateAssistantIds: [...(chainOrchestrator.delegateAssistantIds ?? []), 'chain_a'] }, project.id)
+    storage.setSettings({ ...storage.getSettings(), maxDelegationCallsPerRun: 20, maxDelegationDepth: 3 })
+    assert.equal(storage.getSettings().maxDelegationCallsPerRun, 20, 'per-run call budget must not be capped at 12')
+    assert.equal(storage.getSettings().maxDelegationDepth, 3)
+    scenario = 'chain'; chainStep = 0
+    const chainUser = { id: 'chain-user', role: 'user' as const, content: '启动三层链式委派', createdAt: now }
+    storage.saveConversation({ ...makeConversation('chain-parent'), messages: [chainUser] })
+    const chainApprovals: import('./workspaceAgent').WorkspaceToolApprovalRequest[] = []
+    const chainRun = await runWorkspaceAgent({
+      ...request('启动三层链式委派'),
+      conversationId: 'chain-parent',
+      assistant: storage.getAssistants(project.id).find(item => item.id === assistant.id)!,
+      availableAssistants: storage.getAssistants(project.id),
+      settings: { ...storage.getSettings(), language: 'zh-CN', webSearchMode: 'off' },
+      workspace: { ...workspace, approvalMode: 'ask' },
+      messages: [chainUser]
+    }, undefined, async (approval) => {
+      chainApprovals.push(approval)
+      return { approved: true }
+    })
+    assert.equal(chainRun.plan.status, 'succeeded', `chain status=${chainRun.plan.status}; content=${chainRun.content}; fixtureFailures=${fixtureFailures.map(String).join(' | ')}`)
+    assert.equal(chainStep, 2, '3-level chain must complete and return to the parent')
+    assert.equal(await readFile(join(workspace.rootPath, 'chain_result.txt'), 'utf8'), '三层链式委派完成')
+    const chainSessions = storage.getConversations(project.id).filter(item => ['chain_a', 'chain_b', 'chain_c'].includes(item.assistantId))
+    assert.equal(new Set(chainSessions.map(item => item.assistantId)).size, 3, 'each chain level must run in its own conversation')
+    assert.equal(chainApprovals.length, 1)
+    assert.match(chainApprovals[0].purpose, /^\[子助手 链路助手 C\] /)
+
+    storage.setSettings({ ...storage.getSettings(), maxDelegationDepth: 2 })
+    await rm(join(workspace.rootPath, 'chain_result.txt'), { force: true })
+    chainExpectBlocked = true
+    chainStep = 0
+    storage.saveConversation({ ...makeConversation('chain-parent-2'), messages: [chainUser] })
+    await runWorkspaceAgent({
+      ...request('启动三层链式委派'),
+      conversationId: 'chain-parent-2',
+      assistant: storage.getAssistants(project.id).find(item => item.id === assistant.id)!,
+      availableAssistants: storage.getAssistants(project.id),
+      settings: { ...storage.getSettings(), language: 'zh-CN', webSearchMode: 'off' },
+      workspace: { ...workspace, approvalMode: 'ask' },
+      messages: [chainUser]
+    }, undefined, async () => ({ approved: true }))
+    await assert.rejects(readFile(join(workspace.rootPath, 'chain_result.txt'), 'utf8'), /ENOENT/, 'depth 2 must block the third-level write')
+    chainExpectBlocked = false
     storage.setSettings(priorSettings)
   } finally { await new Promise<void>(fulfil => server.close(() => fulfil())) }
   // Surface any assertion the mock handler threw. Without this the run reports

@@ -1,8 +1,8 @@
 /* Copyright (c) 2026 GPROPHET LIMITED — SPDX-License-Identifier: BUSL-1.1  — Change Date: 2030-08-01 */
 import type { AppSettings } from '../shared/types'
-import { HARD_MAX_DELEGATION_CALLS_PER_RUN, HARD_MAX_PARALLEL_DELEGATIONS } from '../shared/assistantDelegation.ts'
+import { HARD_MAX_PARALLEL_DELEGATIONS } from '../shared/assistantDelegation.ts'
 
-export const assistantSettingKeys = ['language', 'theme', 'timeZone', 'webSearchMode', 'temperature', 'enableTemperature', 'maxTokens', 'enableMaxTokens', 'messageSendShortcut', 'floatingMascotVisible', 'floatingMascotHints', 'maxDelegationCallsPerRun', 'maxParallelDelegations'] as const
+export const assistantSettingKeys = ['language', 'theme', 'timeZone', 'webSearchMode', 'temperature', 'enableTemperature', 'maxTokens', 'enableMaxTokens', 'messageSendShortcut', 'floatingMascotVisible', 'floatingMascotHints', 'maxDelegationCallsPerRun', 'maxParallelDelegations', 'maxDelegationDepth'] as const
 export function validateAssistantSettings(value: unknown): Partial<AppSettings> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Provide a settings object')
   const patch = value as Record<string, unknown>
@@ -15,8 +15,8 @@ export function validateAssistantSettings(value: unknown): Partial<AppSettings> 
       if (typeof item !== 'number' || !Number.isFinite(item) || item < 0 || item > 2) throw new Error('Temperature must be between 0 and 2')
     } else if (key === 'maxTokens') {
       if (typeof item !== 'number' || !Number.isInteger(item) || item < 1 || item > 131072) throw new Error('Max tokens must be between 1 and 131072')
-    } else if (key === 'maxDelegationCallsPerRun') {
-      if (typeof item !== 'number' || !Number.isInteger(item) || item < 1 || item > HARD_MAX_DELEGATION_CALLS_PER_RUN) throw new Error(`Max delegation calls per run must be between 1 and ${HARD_MAX_DELEGATION_CALLS_PER_RUN}`)
+    } else if (key === 'maxDelegationCallsPerRun' || key === 'maxDelegationDepth') {
+      if (typeof item !== 'number' || !Number.isSafeInteger(item) || item < 1) throw new Error(`${key} must be a positive integer`)
     } else if (key === 'maxParallelDelegations') {
       if (typeof item !== 'number' || !Number.isInteger(item) || item < 1 || item > HARD_MAX_PARALLEL_DELEGATIONS) throw new Error(`Max parallel delegations must be between 1 and ${HARD_MAX_PARALLEL_DELEGATIONS}`)
     } else if (key === 'timeZone') {

@@ -27,7 +27,7 @@ import { AUTONOMY_VERSION, DEFAULT_APPROVAL_MODE, migrateAutonomySettings, migra
 import { inferModelType, normalizeModelCapabilities } from '../shared/modelCapabilities'
 import { DEFAULT_PROVIDER, DEFAULT_PROVIDER_ID, isOfficialGllmApiProvider } from '../shared/providers'
 import { sanitizeAssistantSystemPrompt, universalFallbackPrompt } from '../shared/assistantPromptPolicy'
-import { filterAvailableAssistantDelegations, normalizeDelegationCallBudget, normalizeParallelDelegationLimit, removeAssistantDelegationReferences } from '../shared/assistantDelegation'
+import { filterAvailableAssistantDelegations, normalizeDelegationCallBudget, normalizeDelegationDepth, normalizeParallelDelegationLimit, removeAssistantDelegationReferences } from '../shared/assistantDelegation'
 import { normalizeGoalWebSearchDomains } from '../shared/goalWebSearch'
 import { isLatestUserTurn, latestUserRequestMessage } from '../shared/interactionTranscript'
 import { estimateTokenCount } from '../shared/tokenEstimate'
@@ -751,6 +751,7 @@ export const defaultSettings: AppSettings = {
   knowledgeAutoRetrieval: true,
   maxDelegationCallsPerRun: 4,
   maxParallelDelegations: 4,
+  maxDelegationDepth: 2,
   preferenceLearningEnabled: true,
   localEngineResident: false,
   messageSendShortcut: 'enter',
@@ -1755,6 +1756,7 @@ export function getSettings(): AppSettings {
         : Boolean(saved.knowledgeAutoRetrieval),
     maxDelegationCallsPerRun: normalizeDelegationCallBudget(saved.maxDelegationCallsPerRun),
     maxParallelDelegations: normalizeParallelDelegationLimit(saved.maxParallelDelegations),
+    maxDelegationDepth: normalizeDelegationDepth(saved.maxDelegationDepth),
     preferenceLearningEnabled:
       saved.preferenceLearningEnabled === undefined
         ? defaultSettings.preferenceLearningEnabled
@@ -1830,6 +1832,7 @@ export function setSettings(settings: AppSettings): AppSettings {
         : Boolean(settings.knowledgeAutoRetrieval),
     maxDelegationCallsPerRun: normalizeDelegationCallBudget(settings.maxDelegationCallsPerRun),
     maxParallelDelegations: normalizeParallelDelegationLimit(settings.maxParallelDelegations),
+    maxDelegationDepth: normalizeDelegationDepth(settings.maxDelegationDepth),
     preferenceLearningEnabled:
       settings.preferenceLearningEnabled === undefined
         ? defaultSettings.preferenceLearningEnabled

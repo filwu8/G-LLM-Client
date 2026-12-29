@@ -9,7 +9,7 @@ import type { Assistant, AssistantDelegationContext } from './types'
 export const DEFAULT_MAX_PARALLEL_DELEGATIONS = 4
 export const HARD_MAX_PARALLEL_DELEGATIONS = 8
 export const DEFAULT_MAX_DELEGATION_CALLS_PER_RUN = 4
-export const HARD_MAX_DELEGATION_CALLS_PER_RUN = 12
+export const DEFAULT_MAX_DELEGATION_DEPTH = 2
 
 export interface DelegationCandidateGroup {
   key: 'builtIn' | 'custom'
@@ -54,9 +54,20 @@ export function filterAvailableAssistantDelegations(assistants: Assistant[]): As
   }))
 }
 
+/**
+ * Normalize a positive integer budget. There is no arbitrary ceiling: every
+ * authorization strictly decrements remainingCalls, and path-based cycle
+ * detection bounds a chain by the number of distinct assistants, so the run
+ * always terminates.
+ */
 export function normalizeDelegationCallBudget(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_MAX_DELEGATION_CALLS_PER_RUN
-  return Math.min(HARD_MAX_DELEGATION_CALLS_PER_RUN, Math.max(1, Math.round(value)))
+  if (typeof value !== 'number' || !Number.isSafeInteger(value)) return DEFAULT_MAX_DELEGATION_CALLS_PER_RUN
+  return Math.max(1, value)
+}
+
+export function normalizeDelegationDepth(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value)) return DEFAULT_MAX_DELEGATION_DEPTH
+  return Math.max(1, value)
 }
 
 export function normalizeParallelDelegationLimit(value: unknown): number {
@@ -77,9 +88,15 @@ export function effectiveParallelDelegationLimit(settings: {
 
 export function createDelegationContext(
   assistantId: string,
-  maxCalls: unknown = DEFAULT_MAX_DELEGATION_CALLS_PER_RUN
+  maxCalls: unknown = DEFAULT_MAX_DELEGATION_CALLS_PER_RUN,
+  maxDepth: unknown = DEFAULT_MAX_DELEGATION_DEPTH
 ): AssistantDelegationContext {
-  return { path: [assistantId], depth: 0, maxDepth: 2, remainingCalls: normalizeDelegationCallBudget(maxCalls) }
+  return {
+    path: [assistantId],
+    depth: 0,
+    maxDepth: normalizeDelegationDepth(maxDepth),
+    remainingCalls: normalizeDelegationCallBudget(maxCalls)
+  }
 }
 
 /** Search by name, title, tone or id; every whitespace-separated term must match. */

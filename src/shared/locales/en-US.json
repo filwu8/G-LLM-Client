@@ -262,7 +262,7 @@
     "noTools": "This workspace has no extension tools yet.",
     "delegates": "Allowed assistant delegation",
     "delegatesDescription": "Selected assistants may be called by this assistant when a task requires them.",
-    "delegatesBudgetNote": "There is no cap on authorized assistants; configure the per-run call budget and parallel batch size separately in app settings.",
+    "delegatesBudgetNote": "There is no cap on authorized assistants; configure the per-run call budget, parallel batch size and delegation depth separately in app settings.",
     "delegatesSearch": "Search by name, role, or ID",
     "delegatesSelectAll": "Select visible",
     "delegatesClearVisible": "Clear visible",
@@ -1226,13 +1226,18 @@
     },
     "delegationBudget": {
       "title": "Per-run delegation call budget",
-      "description": "Limits total delegated calls in a single run (1–12), independent of how many assistants are authorized; also caps the size of a parallel batch.",
+      "description": "Limits total delegated calls in a single run (positive integer, default 4, no arbitrary ceiling), independent of how many assistants are authorized; also caps the size of a parallel batch.",
       "unit": "calls / run"
     },
     "delegationParallel": {
       "title": "Parallel batch assistant limit",
       "description": "Maximum distinct assistants dispatched in one parallel batch (1–8); the effective value never exceeds the per-run call budget.",
       "unit": "assistants / batch"
+    },
+    "delegationDepth": {
+      "title": "Maximum delegation depth",
+      "description": "Maximum levels of nested assistant delegation (positive integer, default 2, no arbitrary ceiling); revisiting an assistant on the same chain is still blocked automatically.",
+      "unit": "levels"
     },
     "sendShortcut": {
       "title": "Send messages with",

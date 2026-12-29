@@ -150,15 +150,15 @@ test('authorization has no arbitrary assistant count cap', () => {
   assert.deepEqual(authorizeCreatedAssistant(selected, 'assistant_new'), [...selected, 'assistant_new'])
 })
 
-test('delegation call budget is configurable with a hard safety cap', () => {
+test('delegation call budget is configurable without an arbitrary ceiling', () => {
   assert.equal(normalizeDelegationCallBudget(undefined), 4)
   assert.equal(normalizeDelegationCallBudget(8), 8)
   assert.equal(normalizeDelegationCallBudget(0), 1)
-  assert.equal(normalizeDelegationCallBudget(999), 12)
+  assert.equal(normalizeDelegationCallBudget(999), 999)
   assert.equal(normalizeDelegationCallBudget('bad'), 4)
   assert.equal(createDelegationContext('general').remainingCalls, 4)
   assert.equal(createDelegationContext('general', 10).remainingCalls, 10)
-  assert.equal(createDelegationContext('general', 99).remainingCalls, 12)
+  assert.equal(createDelegationContext('general', 99).remainingCalls, 99)
 })
 
 test('all three layers are wired into the agent, storage, UI and locales', () => {
@@ -166,7 +166,7 @@ test('all three layers are wired into the agent, storage, UI and locales', () =>
   assert.doesNotMatch(agent, /allowedDelegates\.map\(\(assistant\) => `- \$\{assistant\.name\}/, 'the prompt must not expand every authorized assistant linearly')
   assert.match(agent, /buildDelegationPromptContext\(/)
   assert.match(agent, /get_assistant_overview/)
-  assert.match(agent, /createDelegationContext\(request\.assistant\.id, request\.settings\.maxDelegationCallsPerRun\)/)
+  assert.match(agent, /createDelegationContext\(request\.assistant\.id, request\.settings\.maxDelegationCallsPerRun, request\.settings\.maxDelegationDepth\)/)
   assert.match(readSource('../main/workspaceScriptPtc.ts'), /'get_assistant_overview'/)
   const config = readSource('../main/applicationConfiguration.ts')
   assert.match(config, /get_assistant_overview/)

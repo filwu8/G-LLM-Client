@@ -1956,7 +1956,7 @@ export async function runWorkspaceAgentUnlocked(
       compactedItems: totalCompactedItems
     }
   }
-  let delegationContext = request.delegationContext ?? createDelegationContext(request.assistant.id, request.settings.maxDelegationCallsPerRun)
+  let delegationContext = request.delegationContext ?? createDelegationContext(request.assistant.id, request.settings.maxDelegationCallsPerRun, request.settings.maxDelegationDepth)
   let pythonAvailable = false
   // Probed once per process. Without it a shell that cannot start makes the
   // model retry the same failing command until the run stalls; with it the

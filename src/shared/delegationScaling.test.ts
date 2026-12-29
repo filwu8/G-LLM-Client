@@ -9,11 +9,14 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 import {
+  authorizeAssistantDelegation,
   authorizeAssistantDelegationBatch,
   authorizeCreatedAssistant,
   createDelegationContext,
   effectiveParallelDelegationLimit,
   HARD_MAX_PARALLEL_DELEGATIONS,
+  normalizeDelegationCallBudget,
+  normalizeDelegationDepth,
   normalizeParallelDelegationLimit,
   selectVisibleDelegates
 } from './assistantDelegation.ts'
@@ -62,6 +65,57 @@ test('parallel dispatch limit is configurable and bounded by the per-run budget'
   assert.throws(() => authorizeAssistantDelegationBatch(source9, nineAssignments, [source9, ...nine], createDelegationContext('general', 12), 99), /最多 8 项/)
 })
 
+test('delegation depth is configurable and cycle protection still holds', () => {
+  assert.equal(normalizeDelegationDepth(undefined), 2)
+  assert.equal(normalizeDelegationDepth(4), 4)
+  assert.equal(normalizeDelegationDepth(0), 1)
+  assert.equal(normalizeDelegationDepth(999), 999)
+  assert.equal(normalizeDelegationDepth('bad'), 2)
+  assert.equal(createDelegationContext('general').maxDepth, 2)
+  assert.equal(createDelegationContext('general', 20, 4).maxDepth, 4)
+  assert.equal(createDelegationContext('general', 20, 99).remainingCalls, 20)
+
+  const chain = ['general', 'chain_a', 'chain_b', 'chain_c'].map((id, index) =>
+    assistant(id, index === 0 ? ['chain_a'] : index === 3 ? ['chain_a'] : [`chain_${String.fromCharCode(97 + index)}`]))
+  const all = chain
+  const deep = createDelegationContext('general', 20, 3)
+  const first = authorizeAssistantDelegation(chain[0], 'chain_a', all, deep)
+  const second = authorizeAssistantDelegation(first.target, 'chain_b', all, first.nextContext)
+  const third = authorizeAssistantDelegation(second.target, 'chain_c', all, second.nextContext)
+  assert.equal(third.nextContext.depth, 3)
+  assert.equal(third.nextContext.remainingCalls, 17)
+  assert.equal(third.nextContext.maxDepth, 3)
+  assert.throws(() => authorizeAssistantDelegation(third.target, 'chain_a', all, { ...third.nextContext, maxDepth: 6 }), /循环/)
+  const defaultDepth = createDelegationContext('general', 20)
+  const d1 = authorizeAssistantDelegation(chain[0], 'chain_a', all, defaultDepth)
+  assert.equal(d1.nextContext.maxDepth, 2)
+  const d2 = authorizeAssistantDelegation(d1.target, 'chain_b', all, d1.nextContext)
+  assert.equal(d2.nextContext.depth, 2)
+  assert.throws(() => authorizeAssistantDelegation(d2.target, 'chain_c', all, d2.nextContext), /深度/)
+
+  const shallow = createDelegationContext('general', 20, 1)
+  const one = authorizeAssistantDelegation(chain[0], 'chain_a', all, shallow)
+  assert.throws(() => authorizeAssistantDelegation(one.target, 'chain_b', all, one.nextContext), /深度/)
+  assert.throws(() => authorizeAssistantDelegation(chain[0], 'chain_a', all, { ...deep, remainingCalls: 0 }), /次数上限/)
+})
+
+test('per-run call budget has no arbitrary 12-call ceiling', () => {
+  assert.equal(normalizeDelegationCallBudget(20), 20)
+  assert.equal(normalizeDelegationCallBudget(999), 999)
+  assert.equal(normalizeDelegationCallBudget(undefined), 4)
+  assert.equal(normalizeDelegationCallBudget('bad'), 4)
+  assert.equal(createDelegationContext('general', 20).remainingCalls, 20)
+
+  const targets = Array.from({ length: 6 }, (_, index) => assistant(`helper_${index + 1}`))
+  const source = assistant('general', targets.map((item) => item.id))
+  const context = createDelegationContext('general', 20, 4)
+  const batch = authorizeAssistantDelegationBatch(source, targets.slice(0, 5).map(item => ({ assistantId: item.id, task: `处理 ${item.id}` })), [source, ...targets], context, 5)
+  assert.equal(batch.nextContext.remainingCalls, 15)
+  const followUp = authorizeAssistantDelegation(source, 'helper_6', [source, ...targets], batch.nextContext)
+  assert.equal(followUp.nextContext.remainingCalls, 14)
+  assert.throws(() => authorizeAssistantDelegation(source, 'helper_1', [source, ...targets], { ...context, remainingCalls: 0 }), /次数上限/)
+})
+
 test('delegated approvals carry isolated child-session provenance', async () => {
   const origin: DelegatedApprovalOrigin = {
     conversationId: 'delegated_run_1',
@@ -100,17 +154,25 @@ test('all delegation scaling layers are wired into runtime, UI and locales', () 
   const delegation = readSource('./assistantDelegation.ts')
   assert.match(delegation, /normalizeParallelDelegationLimit/)
   assert.match(delegation, /effectiveParallelDelegationLimit/)
+  assert.match(delegation, /normalizeDelegationDepth/)
+  assert.doesNotMatch(delegation, /HARD_MAX_DELEGATION_CALLS_PER_RUN/)
   const agent = readSource('../main/workspaceAgent.ts')
   assert.match(agent, /scopeDelegatedApprovalHandler/)
   assert.match(agent, /effectiveParallelDelegationLimit/)
+  assert.match(agent, /request\.settings\.maxDelegationDepth/)
   assert.match(readSource('../main/index.ts'), /buildDelegationApprovalPrompt/)
   assert.match(readSource('../main/storage.ts'), /maxParallelDelegations/)
+  assert.match(readSource('../main/storage.ts'), /maxDelegationDepth/)
   assert.match(readSource('../main/applicationConfigPolicy.ts'), /maxParallelDelegations/)
+  assert.match(readSource('../main/applicationConfigPolicy.ts'), /maxDelegationDepth/)
   assert.match(readSource('../renderer/src/App.tsx'), /maxParallelDelegations/)
+  assert.match(readSource('../renderer/src/App.tsx'), /maxDelegationDepth/)
   assert.match(readSource('../renderer/src/WorkspaceBar.tsx'), /delegatedAssistantName/)
   for (const locale of ['zh-CN', 'en-US']) {
     const catalog = JSON.parse(readSource(`../shared/locales/${locale}.json`))
     assert.ok(catalog.settings.delegationParallel.title, `${locale} needs parallel setting`)
+    assert.ok(catalog.settings.delegationDepth.title, `${locale} needs depth setting`)
+    assert.doesNotMatch(catalog.settings.delegationBudget.description, /1–12|1-12/)
     assert.ok(catalog.workspace.delegatedApprovalSource, `${locale} needs delegated approval source`)
   }
 })

@@ -1220,6 +1220,8 @@ export interface AppSettings {
   maxDelegationCallsPerRun: number
   /** Maximum distinct assistants dispatched in one parallel batch (capped by the call budget). */
   maxParallelDelegations: number
+  /** Maximum chain depth for nested assistant delegation (default 2). */
+  maxDelegationDepth: number
   /** Learn preference signals from local conversation history and inject them into prompts. */
   preferenceLearningEnabled: boolean
   /** Keep the built-in CUDA llama-server process alive in the background. */

@@ -10,11 +10,19 @@ test('only supported non-credential configuration is accepted', () => {
   }
 })
 
-test('per-run delegation call budget is bounded and integer', () => {
+test('per-run delegation call budget is a positive integer with no arbitrary ceiling', () => {
   assert.deepEqual(validateAssistantSettings({ maxDelegationCallsPerRun: 1 }), { maxDelegationCallsPerRun: 1 })
-  assert.deepEqual(validateAssistantSettings({ maxDelegationCallsPerRun: 12 }), { maxDelegationCallsPerRun: 12 })
-  for (const value of [0, 13, 2.5, '8', NaN, null]) {
+  assert.deepEqual(validateAssistantSettings({ maxDelegationCallsPerRun: 20 }), { maxDelegationCallsPerRun: 20 })
+  for (const value of [0, 2.5, '8', NaN, Infinity, null]) {
     assert.throws(() => validateAssistantSettings({ maxDelegationCallsPerRun: value }))
+  }
+})
+
+test('delegation depth is a positive integer with no arbitrary ceiling', () => {
+  assert.deepEqual(validateAssistantSettings({ maxDelegationDepth: 1 }), { maxDelegationDepth: 1 })
+  assert.deepEqual(validateAssistantSettings({ maxDelegationDepth: 4 }), { maxDelegationDepth: 4 })
+  for (const value of [0, 2.5, '4', NaN, Infinity, null]) {
+    assert.throws(() => validateAssistantSettings({ maxDelegationDepth: value }))
   }
 })
 

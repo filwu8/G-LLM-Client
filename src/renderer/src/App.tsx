@@ -136,7 +136,7 @@ import { UsageAnalyticsPanel } from './UsageAnalytics'
 import { PreferenceSignalsPanel } from './PreferenceSignalsPanel'
 import { LocalEnginePanel } from './LocalEnginePanel'
 import type { LocalEngineSnapshot } from '../../shared/localEngine'
-import { filterDelegationCandidates, groupDelegationCandidates, HARD_MAX_DELEGATION_CALLS_PER_RUN, HARD_MAX_PARALLEL_DELEGATIONS, normalizeDelegationCallBudget, normalizeParallelDelegationLimit, selectVisibleDelegates } from '../../shared/assistantDelegation.ts'
+import { filterDelegationCandidates, groupDelegationCandidates, HARD_MAX_PARALLEL_DELEGATIONS, normalizeDelegationCallBudget, normalizeDelegationDepth, normalizeParallelDelegationLimit, selectVisibleDelegates } from '../../shared/assistantDelegation.ts'
 import { calculateLocalUsageStats } from './localUsageStats'
 import { LocalTaskPanel } from './LocalTaskPanel'
 import {
@@ -828,6 +828,7 @@ function getComparableSettings(settings: AppSettings) {
     knowledgeAutoRetrieval: settings.knowledgeAutoRetrieval,
     maxDelegationCallsPerRun: Number(settings.maxDelegationCallsPerRun),
     maxParallelDelegations: Number(settings.maxParallelDelegations),
+    maxDelegationDepth: Number(settings.maxDelegationDepth),
     messageSendShortcut: settings.messageSendShortcut,
     floatingMascotSkin: settings.floatingMascotSkin,
     floatingMascotHints: settings.floatingMascotHints,
@@ -9133,7 +9134,6 @@ function SettingsPanel({
                 <label className="delegation-budget-field">
                   <input
                     aria-label={t('settings.delegationBudget.title')}
-                    max={HARD_MAX_DELEGATION_CALLS_PER_RUN}
                     min={1}
                     step={1}
                     type="number"
@@ -9165,6 +9165,26 @@ function SettingsPanel({
                     })}
                   />
                   <span>{t('settings.delegationParallel.unit')}</span>
+                </label>
+              </div>
+              <div className="data-location-head">
+                <div>
+                  <strong>{t('settings.delegationDepth.title')}</strong>
+                  <small>{t('settings.delegationDepth.description')}</small>
+                </div>
+                <label className="delegation-budget-field">
+                  <input
+                    aria-label={t('settings.delegationDepth.title')}
+                    min={1}
+                    step={1}
+                    type="number"
+                    value={settingsDraft.maxDelegationDepth}
+                    onChange={(event) => setSettingsDraft({
+                      ...settingsDraft,
+                      maxDelegationDepth: normalizeDelegationDepth(Number(event.target.value))
+                    })}
+                  />
+                  <span>{t('settings.delegationDepth.unit')}</span>
                 </label>
               </div>
             </section>
