@@ -1241,6 +1241,22 @@
       "description": "助手可继续调用下级助手的最大层数（正整数，默认 2，不设人为上限）；同一条链路中重复调用某个助手仍会被自动阻止。",
       "unit": "层"
     },
+    "approvalGrants": {
+      "title": "已记住的授权规则",
+      "description": "查看并撤销审批中点击「总是允许」保存的规则；撤销后对应操作会重新询问。手动写入 approval-rules.json 的拒绝规则不受影响。",
+      "empty": "暂无已记住的授权规则。",
+      "count": "共 {{count}} 条规则",
+      "workspace": "整个文件夹",
+      "assistant": "仅「{{name}}」",
+      "deletedAssistant": "已删除助手（{{id}}）",
+      "action": "操作",
+      "resource": "目标",
+      "revoke": "撤销",
+      "clear": "清空全部",
+      "clearConfirm": "确定清空所有已记住的授权规则吗？此操作立即生效，之后相关操作将重新询问。",
+      "clearConfirmAction": "确认清空",
+      "clearCancel": "取消"
+    },
     "sendShortcut": {
       "title": "消息发送方式",
       "description": "用于主窗口和小窗口输入框。中文输入法正在组词时，回车只确认输入，不会发送消息。",

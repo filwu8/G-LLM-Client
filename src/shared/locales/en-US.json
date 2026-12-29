@@ -1241,6 +1241,22 @@
       "description": "Maximum levels of nested assistant delegation (positive integer, default 2, no arbitrary ceiling); revisiting an assistant on the same chain is still blocked automatically.",
       "unit": "levels"
     },
+    "approvalGrants": {
+      "title": "Remembered allow rules",
+      "description": "Inspect and revoke rules saved when you chose \"Always allow\" in an approval dialog. Revoking restores the confirmation prompt. Deny rules written manually in approval-rules.json are unaffected.",
+      "empty": "No remembered allow rules yet.",
+      "count": "{{count}} rules",
+      "workspace": "Entire folder",
+      "assistant": "{{name}} only",
+      "deletedAssistant": "Deleted assistant ({{id}})",
+      "action": "Action",
+      "resource": "Target",
+      "revoke": "Revoke",
+      "clear": "Clear all",
+      "clearConfirm": "Clear every remembered allow rule? This takes effect immediately and future operations will ask again.",
+      "clearConfirmAction": "Confirm clear",
+      "clearCancel": "Cancel"
+    },
     "sendShortcut": {
       "title": "Send messages with",
       "description": "Applies to the main and quick chat composers. Enter confirms text while an input method is composing.",

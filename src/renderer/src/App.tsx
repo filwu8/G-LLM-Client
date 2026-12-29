@@ -8227,6 +8227,25 @@ function SettingsPanel({
   const [apiKeyVisible, setApiKeyVisible] = useState(false)
   const [activeSettingsTab, setActiveSettingsTab] = useState<SettingsTab>(initialTab)
   const [agentRuns, setAgentRuns] = useState<import('../../shared/types').AgentRunSnapshot | null>(null)
+  const [approvalGrants, setApprovalGrants] = useState<Array<{ root: string; rules: Array<{ action: string; resource: string; scope?: string }> }>>([])
+  const [confirmClearGrants, setConfirmClearGrants] = useState(false)
+  useEffect(() => {
+    let alive = true
+    void window.gllm.listApprovalGrants().then((entries) => {
+      if (alive) setApprovalGrants(entries)
+    }).catch(() => {})
+    return () => { alive = false }
+  }, [])
+  const grantCount = approvalGrants.reduce((sum, entry) => sum + entry.rules.length, 0)
+  const revokeApprovalGrantEntry = async (root: string, rule: { action: string; resource: string; scope?: string }) => {
+    await window.gllm.revokeApprovalGrant(root, { action: rule.action, resource: rule.resource, scope: rule.scope })
+    setApprovalGrants(await window.gllm.listApprovalGrants())
+  }
+  const clearApprovalGrantEntries = async () => {
+    await window.gllm.clearApprovalGrants()
+    setConfirmClearGrants(false)
+    setApprovalGrants(await window.gllm.listApprovalGrants())
+  }
   const [agentRunsPage, setAgentRunsPage] = useState(0)
   const [agentRunsPageSize, setAgentRunsPageSize] = useState(18)
   const agentRunsPanelRef = useRef<HTMLElement | null>(null)
@@ -9287,6 +9306,69 @@ function SettingsPanel({
                   onChange={(event) => setSettingsDraft({ ...settingsDraft, rememberWorkspaceCapabilities: event.target.checked })}
                 />
               </label>
+            </section>
+
+            <section className="preference-section approval-grants-section">
+              <div className="data-location-head">
+                <div>
+                  <strong>{t('settings.approvalGrants.title')}</strong>
+                  <small>{t('settings.approvalGrants.description')}</small>
+                </div>
+                {grantCount > 0 && (
+                  <button className="secondary-action" onClick={() => setConfirmClearGrants(true)} type="button">
+                    {t('settings.approvalGrants.clear')}
+                  </button>
+                )}
+              </div>
+              {confirmClearGrants && (
+                <div className="approval-grants-confirm">
+                  <small>{t('settings.approvalGrants.clearConfirm')}</small>
+                  <button className="secondary-action" onClick={() => setConfirmClearGrants(false)} type="button">
+                    {t('settings.approvalGrants.clearCancel')}
+                  </button>
+                  <button className="primary-action" onClick={() => void clearApprovalGrantEntries()} type="button">
+                    {t('settings.approvalGrants.clearConfirmAction')}
+                  </button>
+                </div>
+              )}
+              {grantCount === 0 ? (
+                <p className="approval-grants-empty">{t('settings.approvalGrants.empty')}</p>
+              ) : (
+                <div className="approval-grants-list">
+                  <small className="approval-grants-count">{t('settings.approvalGrants.count', { count: grantCount })}</small>
+                  {approvalGrants.map(({ root, rules }) => (
+                    <div className="approval-grants-group" key={root}>
+                      <div className="approval-grants-root" title={root}>{root}</div>
+                      {rules.map((rule) => {
+                        const scope = rule.scope ?? 'workspace'
+                        const assistantId = scope.startsWith('assistant:') ? scope.slice('assistant:'.length) : ''
+                        const assistantName = assistantId ? assistants.find((item) => item.id === assistantId)?.name : undefined
+                        const scopeLabel = assistantId
+                          ? assistantName
+                            ? t('settings.approvalGrants.assistant', { name: assistantName })
+                            : t('settings.approvalGrants.deletedAssistant', { id: assistantId })
+                          : t('settings.approvalGrants.workspace')
+                        return (
+                          <div className="approval-grants-row" key={`${root}|${rule.action}|${rule.resource}|${scope}`}>
+                            <span className="approval-grants-scope">{scopeLabel}</span>
+                            <span className="approval-grants-rule">
+                              <small>{t('settings.approvalGrants.action')}</small> <code>{rule.action}</code>
+                              <small>{t('settings.approvalGrants.resource')}</small> <code title={rule.resource}>{rule.resource}</code>
+                            </span>
+                            <button
+                              className="secondary-action"
+                              onClick={() => void revokeApprovalGrantEntry(root, rule)}
+                              type="button"
+                            >
+                              {t('settings.approvalGrants.revoke')}
+                            </button>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
 
             <div className="form-actions settings-panel-actions">

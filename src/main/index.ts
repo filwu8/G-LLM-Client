@@ -188,7 +188,7 @@ import {
   setSettings
 } from './storage'
 import { configureGitWriteGrantStorage } from './workspaceGitApproval'
-import { assistantGrantScope, configureApprovalGrantStorage, forgetApprovalGrants } from './approvalGrantStore'
+import { assistantGrantScope, configureApprovalGrantStorage, forgetApprovalGrant, forgetApprovalGrants, listAllApprovalGrants, normalizeApprovalGrantScope, type ApprovalGrantScope } from './approvalGrantStore'
 import {
   getChatTelemetryProperties,
   getErrorCategory,
@@ -2699,6 +2699,29 @@ app.whenReady().then(() => {
   })
   ipcMain.handle('desktop:browser-status', (_event, conversationId: string) => isAgentBrowserOpen(conversationId))
   ipcMain.handle('desktop:show-browser', (_event, conversationId: string) => showAgentBrowser(conversationId))
+  ipcMain.handle('approval-grants:list', () => listAllApprovalGrants())
+  ipcMain.handle('approval-grants:revoke', (_event, root: string, rule: {
+    action?: unknown
+    resource?: unknown
+    scope?: unknown
+  }) => {
+    if (typeof root !== 'string' || !root.trim() || !rule || typeof rule !== 'object') return false
+    let scope: ApprovalGrantScope
+    try {
+      scope = normalizeApprovalGrantScope(rule.scope)
+    } catch {
+      return false
+    }
+    return forgetApprovalGrant(root, {
+      action: String(rule.action ?? ''),
+      resource: String(rule.resource ?? ''),
+      effect: 'allow',
+      scope
+    })
+  })
+  ipcMain.handle('approval-grants:clear', () => {
+    forgetApprovalGrants()
+  })
   ipcMain.on('workspace-agent:approval-response', (event, id: string, approved: boolean, remember?: boolean, grantScope?: 'workspace' | 'assistant') => {
     const pending = pendingWorkspaceApprovals.get(id)
     if (!pending || pending.senderId !== event.sender.id) return

@@ -8,7 +8,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import type { Conversation, WorkspaceAgentRequest, WorkspaceInteractionRequest } from '../shared/types'
 import { interactionAnswerMessage } from '../shared/interactionTranscript.ts'
-import { forgetApprovalGrants, listApprovalGrants } from './approvalGrantStore.ts'
+import { forgetApprovalGrant, forgetApprovalGrants, listAllApprovalGrants, listApprovalGrants } from './approvalGrantStore.ts'
 import { WorkspaceCheckpointStore, workspaceTaskId } from './workspaceCheckpoint'
 
 const fixture = process.argv[2]
@@ -498,6 +498,23 @@ async function main() {
         delta = call('write_file', { path: 'scope_b.txt', content: 'workspace reuse' })
       } else {
         delta = verdict('始终允许范围验证完成。', '始终允许范围验证完成。')
+      }
+      if (!checkpointRequest && !isChild) grantStep++
+    } else if (scenario === 'grantRevoke') {
+      const userTurns = request.messages.filter((item: { role: string }) => item.role === 'user')
+      const childTask = String(userTurns[0]?.content ?? '')
+      const isChild = childTask.startsWith('SCOPE_WRITE_')
+      const hasToolResult = request.messages.some((item: { role: string }) => item.role === 'tool')
+      if (childTask === 'SCOPE_WRITE_A') {
+        delta = hasToolResult
+          ? verdict('子助手 A 已写入。', '子助手 A 已写入。')
+          : call('write_file', { path: 'scope_a.txt', content: 'scope a after revoke' })
+      } else if (grantStep === 0) {
+        delta = call('delegate_assistant', { assistantId: 'scope_helper_a', task: 'SCOPE_WRITE_A' })
+      } else if (grantStep === 1) {
+        delta = call('write_file', { path: 'scope_b.txt', content: 'workspace grant still active' })
+      } else {
+        delta = verdict('撤销规则后重新询问验证完成。', '撤销规则后重新询问验证完成。')
       }
       if (!checkpointRequest && !isChild) grantStep++
     } else {
@@ -1047,6 +1064,34 @@ async function main() {
     const allGrants = listApprovalGrants(workspace.rootPath)
     assert.ok(allGrants.some(item => item.scope === 'assistant:scope_helper_a' && item.resource === 'scope_a.txt'))
     assert.ok(allGrants.some(item => (item.scope ?? 'workspace') === 'workspace' && item.resource === 'scope_b.txt'))
+
+    // Black-box "revoke a remembered rule": removing the child's scoped grant
+    // must restore its confirmation prompt while the workspace grant stays silent.
+    const scopedGrant = allGrants.find(item => item.scope === 'assistant:scope_helper_a' && item.resource === 'scope_a.txt')
+    assert.ok(scopedGrant)
+    assert.equal(forgetApprovalGrant(workspace.rootPath, scopedGrant), true)
+    assert.equal(listAllApprovalGrants().flatMap(entry => entry.rules).some(item => item.scope === 'assistant:scope_helper_a' && item.resource === 'scope_a.txt'), false)
+    scenario = 'grantRevoke'; grantStep = 0
+    const revokeUser = { id: 'revoke-user', role: 'user' as const, content: '验证撤销规则后重新询问', createdAt: now }
+    const revokeApprovals: import('./workspaceAgent').WorkspaceToolApprovalRequest[] = []
+    storage.saveConversation({ ...makeConversation('revoke-parent'), messages: [revokeUser] })
+    const revokeOutcome = await runWorkspaceAgent({
+      ...request('验证撤销规则后重新询问'),
+      conversationId: 'revoke-parent',
+      assistant: storage.getAssistants(project.id).find(item => item.id === assistant.id)!,
+      availableAssistants: storage.getAssistants(project.id),
+      settings: { ...storage.getSettings(), language: 'zh-CN', webSearchMode: 'off' },
+      workspace: { ...workspace, approvalMode: 'ask' },
+      messages: [revokeUser]
+    }, undefined, async (approval) => {
+      revokeApprovals.push(approval)
+      return { approved: true }
+    })
+    assert.equal(revokeOutcome.plan.status, 'succeeded', `revoke status=${revokeOutcome.plan.status}; grantStep=${grantStep}; approvals=${revokeApprovals.length}; content=${revokeOutcome.content}`)
+    assert.equal(grantStep, 3)
+    assert.equal(revokeApprovals.length, 1, 'revoked assistant grant must ask again while the workspace grant stays silent')
+    assert.equal(revokeApprovals[0].allowAlwaysScope, 'assistant')
+    assert.equal(revokeApprovals[0].allowAlwaysAssistantName, '范围助手 A')
     forgetApprovalGrants()
     storage.setSettings(priorSettings)
   } finally { await new Promise<void>(fulfil => server.close(() => fulfil())) }

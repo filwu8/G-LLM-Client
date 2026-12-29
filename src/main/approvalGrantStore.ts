@@ -165,6 +165,33 @@ export function listApprovalGrants(rootPath: string): GrantedPermissionRule[] {
   return rules ? rules.map((rule) => ({ ...rule })) : []
 }
 
+/** All saved grants, grouped by workspace root, for the settings management UI. */
+export function listAllApprovalGrants(): Array<{ root: string; rules: GrantedPermissionRule[] }> {
+  loadFromDisk()
+  return [...grants.entries()].map(([root, rules]) => ({ root, rules: rules.map((rule) => ({ ...rule })) }))
+}
+
+/** Revoke one exact saved "always allow" rule without touching any other scope. */
+export function forgetApprovalGrant(
+  rootPath: string,
+  rule: Pick<GrantedPermissionRule, 'action' | 'resource' | 'effect'> & { scope?: ApprovalGrantScope }
+): boolean {
+  loadFromDisk()
+  const root = normalizeRoot(rootPath)
+  const existing = grants.get(root)
+  if (!existing || !rule) return false
+  const scope = normalizeApprovalGrantScope(rule.scope)
+  const index = existing.findIndex((entry) =>
+    entry.action === rule.action && entry.resource === rule.resource && entry.effect === rule.effect
+    && (entry.scope ?? 'workspace') === scope)
+  if (index < 0) return false
+  const remaining = [...existing.slice(0, index), ...existing.slice(index + 1)]
+  if (remaining.length > 0) grants.set(root, remaining)
+  else grants.delete(root)
+  persistNow()
+  return true
+}
+
 /** Grants that apply to one assistant: workspace-wide rules plus its own scoped rules. */
 export function listApplicableApprovalGrants(
   rootPath: string,

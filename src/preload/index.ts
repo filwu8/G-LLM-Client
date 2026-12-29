@@ -185,6 +185,14 @@ const api = {
     ipcRenderer.invoke('workspace:remove-checkpoint', conversationId),
   respondWorkspaceApproval: (id: string, approved: boolean, remember?: boolean, grantScope?: 'workspace' | 'assistant'): void =>
     ipcRenderer.send('workspace-agent:approval-response', id, approved, remember, grantScope),
+  listApprovalGrants: (): Promise<Array<{ root: string; rules: import('../main/approvalGrantStore').GrantedPermissionRule[] }>> =>
+    ipcRenderer.invoke('approval-grants:list'),
+  revokeApprovalGrant: (root: string, rule: {
+    action: string
+    resource: string
+    scope?: string
+  }): Promise<boolean> => ipcRenderer.invoke('approval-grants:revoke', root, rule),
+  clearApprovalGrants: (): Promise<void> => ipcRenderer.invoke('approval-grants:clear'),
   respondWorkspaceInteraction: (response: import('../shared/types').WorkspaceInteractionResponse): void =>
     ipcRenderer.send('workspace-agent:interaction-response', response),
   cancelWorkspaceInteraction: (id: string): void =>
