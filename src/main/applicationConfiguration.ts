@@ -7,11 +7,12 @@ import { assistantSettingKeys, validateAssistantSettings } from './applicationCo
 import { evolveSkill } from '../shared/skillLifecycle'
 import { formatCreateAssistantPreview, validateCreateAssistantArgs } from '../shared/assistantCreation'
 import { getAssistantOverview } from '../shared/assistantOverview.ts'
+import { assertDelegateCapacity, authorizeCreatedAssistant } from '../shared/assistantDelegation.ts'
 import { mainT } from './i18n'
 
 const applicationToolDefinitionsBase = [
   { type: 'function' as const, function: { name: 'get_application_configuration', description: 'Read supported application settings and the current assistant’s skill bindings. Supply skillId to read an existing skill’s complete instructions before updating it. Never reads keys or credential values. HTTP function tools and configured MCP servers are supported; plugin runtimes are not available.', parameters: { type: 'object', properties: { skillId: { type: 'string' } } } } },
-  { type: 'function' as const, function: { name: 'get_assistant_overview', description: 'Read-only paged directory of the assistants this assistant is authorized to delegate to. Supply query to filter by name, title, tone, id or bound skill name; omit query to page through the full directory. Returns only display metadata (id, name, title, tone, bound skill names), never system prompts, endpoints or credentials. Use the returned assistantId with delegate_assistant or delegate_assistants.', parameters: { type: 'object', properties: { query: { type: 'string' }, limit: { type: 'number' } } } } },
+  { type: 'function' as const, function: { name: 'get_assistant_overview', description: 'Read-only paged directory of the assistants this assistant is authorized to delegate to. Supply query to filter by name, title, tone, id or bound skill name; omit query to browse the full directory. Use offset with limit to page through results (hasMore indicates another page). Returns only display metadata (id, name, title, tone, bound skill names), never system prompts, endpoints or credentials. Use the returned assistantId with delegate_assistant or delegate_assistants.', parameters: { type: 'object', properties: { query: { type: 'string' }, limit: { type: 'number' }, offset: { type: 'number' } } } } },
   { type: 'function' as const, function: { name: 'update_application_settings', description: 'Actually change supported application settings through the app, with preview and explicit approval. Applies to subsequent requests. Supported keys: language (system/zh-CN/en-US), theme (auto/light/dark), timeZone, webSearchMode (off/auto/on), temperature (0-2), enableTemperature, maxTokens (1-131072), enableMaxTokens, messageSendShortcut (enter/ctrl-enter), floatingMascotVisible, floatingMascotHints, maxDelegationCallsPerRun (1-12, per-run delegation call budget; independent of how many assistants are authorized). No credentials or permissions can be changed.', parameters: { type: 'object', required: ['settings'], properties: { settings: { type: 'object', additionalProperties: true } } } } },
   { type: 'function' as const, function: { name: 'configure_assistant_skill', description: 'Create or update an instruction skill in the current project and bind it to this assistant. Requires explicit approval. Before updating an existing skill, read its full instructions with get_application_configuration(skillId) and preserve rules the user did not ask to change. Provide complete instructions, not a file path. To install a remote Skill.md the user can send its URL with an install request. Does not install software, executable plugins or MCP servers.', parameters: { type: 'object', required: ['name', 'instructions'], properties: { skillId: { type: 'string' }, name: { type: 'string' }, description: { type: 'string' }, instructions: { type: 'string' } } } } },
   { type: 'function' as const, function: { name: 'create_assistant', description: 'Create a new specialist assistant in the current project with its own instructions, skills and optional delegates, and automatically authorize the pinned orchestrator to delegate to it. Requires explicit approval. Only available to the pinned orchestrator assistant (general). Provide complete instructions, not a file path; does not install software, executable plugins, MCP servers or credentials.', parameters: { type: 'object', required: ['name', 'systemPrompt'], properties: { name: { type: 'string' }, title: { type: 'string' }, tone: { type: 'string' }, color: { type: 'string' }, icon: { type: 'string' }, systemPrompt: { type: 'string' }, starterPrompts: { type: 'array', items: { type: 'string' } }, skillIds: { type: 'array', items: { type: 'string' } }, delegateAssistantIds: { type: 'array', items: { type: 'string' } } }, additionalProperties: false } } }
@@ -42,7 +43,8 @@ export function getAssistantOverviewConfiguration(request: WorkspaceAgentRequest
     assistants: getAssistants(projectId),
     skillNames,
     query: args.query,
-    limit: args.limit
+    limit: args.limit,
+    offset: args.offset
   })
 }
 export function getApplicationConfiguration(request: WorkspaceAgentRequest, skillId?: unknown) {
@@ -85,15 +87,19 @@ export function prepareApplicationChange(request: WorkspaceAgentRequest, tool: s
       request.availableAssistants ?? getAssistants(projectId),
       getSkills(projectId)
     )
+    assertDelegateCapacity(getAssistants(projectId).find((item) => item.id === 'general')?.delegateAssistantIds ?? [])
     const english = mainT('main.locale', request.settings.language) === 'en-US'
     const preview = formatCreateAssistantPreview(spec, orchestrator.name, english)
     return { preview, commit() {
       const assistants = getAssistants(projectId)
       validateCreateAssistantArgs(args, assistants, request.availableAssistants ?? assistants, getSkills(projectId))
       const now = Date.now()
+      const createdId = `assistant_${randomUUID()}`
+      const pinned = getAssistants(projectId).find((item) => item.id === 'general')
+      const nextDelegateIds = pinned ? authorizeCreatedAssistant(pinned.delegateAssistantIds ?? [], createdId) : null
       const created = saveAssistant({
         ...spec,
-        id: `assistant_${randomUUID()}`,
+        id: createdId,
         projectId,
         status: 'active',
         builtIn: false,
@@ -102,12 +108,11 @@ export function prepareApplicationChange(request: WorkspaceAgentRequest, tool: s
         createdAt: now,
         updatedAt: now
       }, projectId)
-      const pinned = getAssistants(projectId).find((item) => item.id === 'general')
-      if (pinned) {
+      if (pinned && nextDelegateIds) {
         saveAssistant({
           ...pinned,
           projectId,
-          delegateAssistantIds: Array.from(new Set([...(pinned.delegateAssistantIds ?? []), created.id]))
+          delegateAssistantIds: nextDelegateIds
         }, projectId)
       }
       if (request.availableAssistants && !request.availableAssistants.some((item) => item.id === created.id)) {

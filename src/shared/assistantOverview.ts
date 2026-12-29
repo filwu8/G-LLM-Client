@@ -21,6 +21,7 @@ export interface AssistantOverviewEntry {
 }
 
 export interface AssistantOverviewResult {
+  offset: number
   total: number
   matched: number
   hasMore: boolean
@@ -33,6 +34,7 @@ export interface AssistantOverviewInput {
   skillNames?: Map<string, string>
   query?: unknown
   limit?: unknown
+  offset?: unknown
 }
 
 export interface DelegationPromptContextOptions {
@@ -43,6 +45,11 @@ export interface DelegationPromptContextOptions {
 function clampLimit(value: unknown, fallback: number, max: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
   return Math.min(max, Math.max(1, Math.round(value)))
+}
+
+function clampOffset(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0
+  return Math.max(0, Math.floor(value))
 }
 
 /**
@@ -81,11 +88,14 @@ export function getAssistantOverview(input: AssistantOverviewInput): AssistantOv
   const skillNames = input.skillNames ?? new Map<string, string>()
   const matched = delegates.filter((assistant) => matchesQuery(assistant, skillNames, terms))
   const limit = clampLimit(input.limit, MAX_ASSISTANT_OVERVIEW_RESULTS, HARD_OVERVIEW_RESULT_LIMIT)
+  const offset = clampOffset(input.offset)
+  const page = matched.slice(offset, offset + limit)
   return {
+    offset,
     total: delegates.length,
     matched: matched.length,
-    hasMore: matched.length > limit,
-    assistants: matched.slice(0, limit).map((assistant) => ({
+    hasMore: offset + page.length < matched.length,
+    assistants: page.map((assistant) => ({
       id: assistant.id,
       name: assistant.name,
       title: assistant.title,

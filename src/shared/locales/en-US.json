@@ -267,6 +267,7 @@
     "delegatesSelectAll": "Select visible",
     "delegatesClearVisible": "Clear visible",
     "delegatesCount": "Selected {{count}} / {{max}}",
+    "delegatesCapacityNote": "Authorization limit of {{max}} assistants reached; remove some before adding more.",
     "delegatesNoMatch": "No matching assistants.",
     "delegateGroups": {
       "builtIn": "Built-in assistants",

@@ -267,6 +267,7 @@
     "delegatesSelectAll": "全选当前结果",
     "delegatesClearVisible": "取消当前结果",
     "delegatesCount": "已选 {{count}} / {{max}}",
+    "delegatesCapacityNote": "已达 {{max}} 个助手的授权上限，请先取消部分授权再添加。",
     "delegatesNoMatch": "没有匹配的助手。",
     "delegateGroups": {
       "builtIn": "内置助手",

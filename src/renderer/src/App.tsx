@@ -136,7 +136,7 @@ import { UsageAnalyticsPanel } from './UsageAnalytics'
 import { PreferenceSignalsPanel } from './PreferenceSignalsPanel'
 import { LocalEnginePanel } from './LocalEnginePanel'
 import type { LocalEngineSnapshot } from '../../shared/localEngine'
-import { filterDelegationCandidates, groupDelegationCandidates, HARD_MAX_DELEGATION_CALLS_PER_RUN, MAX_DELEGATE_ASSISTANTS, normalizeDelegationCallBudget } from '../../shared/assistantDelegation.ts'
+import { filterDelegationCandidates, groupDelegationCandidates, HARD_MAX_DELEGATION_CALLS_PER_RUN, MAX_DELEGATE_ASSISTANTS, normalizeDelegationCallBudget, selectVisibleDelegates } from '../../shared/assistantDelegation.ts'
 import { calculateLocalUsageStats } from './localUsageStats'
 import { LocalTaskPanel } from './LocalTaskPanel'
 import {
@@ -6334,12 +6334,14 @@ function AssistantDelegationList({
   const groups = useMemo(() => groupDelegationCandidates(visible), [visible])
   const visibleIds = visible.map((item) => item.id)
   const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id))
+  const atCapacity = selectedIds.length >= MAX_DELEGATE_ASSISTANTS
+  const selectableVisible = selectVisibleDelegates(selectedIds, visibleIds)
   const toggleVisible = () => {
     if (allVisibleSelected) {
       const visibleSet = new Set(visibleIds)
       onChange(selectedIds.filter((id) => !visibleSet.has(id)))
-    } else {
-      onChange(Array.from(new Set([...selectedIds, ...visibleIds])).slice(0, MAX_DELEGATE_ASSISTANTS))
+    } else if (selectableVisible) {
+      onChange(selectableVisible)
     }
   }
 
@@ -6365,7 +6367,8 @@ function AssistantDelegationList({
             />
             <button
               className="secondary-action"
-              disabled={visible.length === 0}
+              disabled={visible.length === 0 || (!allVisibleSelected && selectableVisible === null)}
+              title={atCapacity ? t('assistantSettings.delegatesCapacityNote', { max: MAX_DELEGATE_ASSISTANTS }) : undefined}
               type="button"
               onClick={toggleVisible}
             >
@@ -6388,10 +6391,17 @@ function AssistantDelegationList({
                       <label className={checked ? 'selected' : ''} key={item.id}>
                         <input
                           checked={checked}
+                          disabled={!checked && atCapacity}
+                          title={!checked && atCapacity ? t('assistantSettings.delegatesCapacityNote', { max: MAX_DELEGATE_ASSISTANTS }) : undefined}
                           type="checkbox"
-                          onChange={() => onChange(checked
-                            ? selectedIds.filter((id) => id !== item.id)
-                            : Array.from(new Set([...selectedIds, item.id])).slice(0, MAX_DELEGATE_ASSISTANTS))}
+                          onChange={() => {
+                            if (checked) {
+                              onChange(selectedIds.filter((id) => id !== item.id))
+                            } else {
+                              const next = selectVisibleDelegates(selectedIds, [item.id])
+                              if (next) onChange(next)
+                            }
+                          }}
                         />
                         <AssistantAvatar assistant={item} />
                         <span>

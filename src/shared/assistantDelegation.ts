@@ -7,7 +7,7 @@
 import type { Assistant, AssistantDelegationContext } from './types'
 
 export const MAX_PARALLEL_DELEGATIONS = 4
-export const MAX_DELEGATE_ASSISTANTS = 50
+export const MAX_DELEGATE_ASSISTANTS = 200
 export const DEFAULT_MAX_DELEGATION_CALLS_PER_RUN = 4
 export const HARD_MAX_DELEGATION_CALLS_PER_RUN = 12
 
@@ -85,6 +85,36 @@ export function groupDelegationCandidates(assistants: Assistant[]): DelegationCa
     groups[assistant.builtIn ? 0 : 1].assistants.push(assistant)
   }
   return groups.filter((group) => group.assistants.length > 0)
+}
+
+/**
+ * Add all visible candidates at once, or return null when the capacity would be
+ * exceeded. Returning null lets the UI refuse the action explicitly instead of
+ * silently dropping selected assistants.
+ */
+export function selectVisibleDelegates(
+  selectedIds: string[],
+  visibleIds: string[],
+  max = MAX_DELEGATE_ASSISTANTS
+): string[] | null {
+  const next = Array.from(new Set([...selectedIds, ...visibleIds]))
+  return next.length > max ? null : next
+}
+
+export function assertDelegateCapacity(delegateIds: string[], max = MAX_DELEGATE_ASSISTANTS): void {
+  if (new Set(delegateIds ?? []).size >= max) {
+    throw new Error(`Delegate authorization limit reached (${max}); remove some delegates before creating another assistant`)
+  }
+}
+
+/** Authorize a newly created assistant without silently evicting an existing delegate. */
+export function authorizeCreatedAssistant(
+  delegateIds: string[],
+  createdId: string,
+  max = MAX_DELEGATE_ASSISTANTS
+): string[] {
+  assertDelegateCapacity(delegateIds, max)
+  return Array.from(new Set([...(delegateIds ?? []), createdId]))
 }
 
 export function authorizeAssistantDelegation(

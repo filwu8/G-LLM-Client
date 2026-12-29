@@ -14,11 +14,13 @@ import {
   PROMPT_DELEGATE_PREVIEW_LIMIT
 } from './assistantOverview.ts'
 import {
+  authorizeCreatedAssistant,
   createDelegationContext,
   filterDelegationCandidates,
   groupDelegationCandidates,
   MAX_DELEGATE_ASSISTANTS,
-  normalizeDelegationCallBudget
+  normalizeDelegationCallBudget,
+  selectVisibleDelegates
 } from './assistantDelegation.ts'
 import type { Assistant } from './types.ts'
 
@@ -62,8 +64,8 @@ test('assistant overview returns only authorized active assistants and supports 
   const source = assistant('general', ['doc', 'contract', 'paused_helper', 'missing'])
   const assistants = [
     source,
-    assistant('doc', { name: '文档助手', title: '总结提炼', tone: '结构化', skillIds: ['skill_doc'] }),
-    assistant('contract', { name: '合同助手', title: '条款风险', tone: '审慎' }),
+    assistant('doc', { name: '文档助手', title: '总结提炼', tone: '结构化', skillIds: ['skill_doc'], systemPrompt: 'SECRET_SYSTEM_PROMPT_DO_NOT_LEAK' }),
+    assistant('contract', { name: '合同助手', title: '条款风险', tone: '审慎', systemPrompt: 'ANOTHER_SECRET_PROMPT' }),
     assistant('paused_helper', { name: '暂停助手', status: 'paused' }),
     assistant('unauthorized', { name: '未授权助手', title: '总结提炼' })
   ]
@@ -73,7 +75,7 @@ test('assistant overview returns only authorized active assistants and supports 
   assert.equal(all.total, 2)
   assert.deepEqual(all.assistants.map((item) => item.id), ['doc', 'contract'])
   assert.deepEqual(all.assistants[0].skills, ['会议纪要提炼'])
-  assert.ok(!JSON.stringify(all).includes('结构化指令'))
+  assert.doesNotMatch(JSON.stringify(all), /SECRET_SYSTEM_PROMPT_DO_NOT_LEAK|ANOTHER_SECRET_PROMPT/)
 
   const byTitle = getAssistantOverview({ source, assistants, query: '总结' })
   assert.deepEqual(byTitle.assistants.map((item) => item.id), ['doc'])
@@ -102,6 +104,31 @@ test('assistant overview caps results and reports whether more matches exist', (
   assert.deepEqual(last.assistants.map((item) => item.id), ['helper_30'])
 })
 
+test('assistant overview supports offset paging through the full directory', () => {
+  const delegates = manyDelegates(30)
+  const source = assistant('general', delegates.map((item) => item.id))
+  const all = [source, ...delegates]
+  const page1 = getAssistantOverview({ source, assistants: all, limit: 12, offset: 0 })
+  const page2 = getAssistantOverview({ source, assistants: all, limit: 12, offset: 12 })
+  const page3 = getAssistantOverview({ source, assistants: all, limit: 12, offset: 24 })
+  const pastEnd = getAssistantOverview({ source, assistants: all, limit: 12, offset: 99 })
+  const invalid = getAssistantOverview({ source, assistants: all, limit: 12, offset: -5 })
+
+  assert.deepEqual(page1.assistants.map((item) => item.id), delegates.slice(0, 12).map((item) => item.id))
+  assert.deepEqual(page2.assistants.map((item) => item.id), delegates.slice(12, 24).map((item) => item.id))
+  assert.deepEqual(page3.assistants.map((item) => item.id), delegates.slice(24, 30).map((item) => item.id))
+  assert.equal(page1.offset, 0)
+  assert.equal(page2.offset, 12)
+  assert.equal(page3.offset, 24)
+  assert.equal(page1.hasMore, true)
+  assert.equal(page2.hasMore, true)
+  assert.equal(page3.hasMore, false)
+  assert.equal(pastEnd.assistants.length, 0)
+  assert.equal(pastEnd.hasMore, false)
+  assert.equal(invalid.offset, 0)
+  assert.deepEqual(invalid.assistants.map((item) => item.id), page1.assistants.map((item) => item.id))
+})
+
 test('delegation authorization UI scales with search and grouping', () => {
   const builtIn = assistant('built_in', { name: '内置助手', builtIn: true })
   const custom = Array.from({ length: 60 }, (_, index) => assistant(`helper_${index + 1}`, {
@@ -110,13 +137,22 @@ test('delegation authorization UI scales with search and grouping', () => {
     builtIn: false
   }))
   const all = [builtIn, ...custom]
-  assert.equal(MAX_DELEGATE_ASSISTANTS, 50)
+  assert.equal(MAX_DELEGATE_ASSISTANTS, 200)
   assert.equal(filterDelegationCandidates(all, '宏观').length, 30)
   assert.equal(filterDelegationCandidates(all, '行业研究员 7').length, 6)
   assert.equal(filterDelegationCandidates(all, '财报 行业研究员 7').length, 0)
   assert.deepEqual(filterDelegationCandidates(all, '   '), all)
   const groups = groupDelegationCandidates([builtIn, custom[0], custom[1]])
   assert.deepEqual(groups.map((group) => [group.key, group.assistants.length]), [['builtIn', 1], ['custom', 2]])
+})
+
+test('authorization capacity is enforced explicitly instead of silently truncating', () => {
+  const selected = Array.from({ length: MAX_DELEGATE_ASSISTANTS - 1 }, (_, index) => `helper_${index + 1}`)
+  assert.deepEqual(selectVisibleDelegates(selected, ['helper_200']), [...selected, 'helper_200'])
+  assert.equal(selectVisibleDelegates(selected, ['helper_200', 'helper_201']), null)
+  assert.equal(selectVisibleDelegates(selected, ['helper_1', 'helper_200'])?.length, MAX_DELEGATE_ASSISTANTS)
+  assert.deepEqual(authorizeCreatedAssistant(selected, 'assistant_new'), [...selected, 'assistant_new'])
+  assert.throws(() => authorizeCreatedAssistant([...selected, 'assistant_new'], 'assistant_extra'), /授权|limit/i)
 })
 
 test('delegation call budget is configurable with a hard safety cap', () => {
@@ -137,7 +173,10 @@ test('all three layers are wired into the agent, storage, UI and locales', () =>
   assert.match(agent, /get_assistant_overview/)
   assert.match(agent, /createDelegationContext\(request\.assistant\.id, request\.settings\.maxDelegationCallsPerRun\)/)
   assert.match(readSource('../main/workspaceScriptPtc.ts'), /'get_assistant_overview'/)
-  assert.match(readSource('../main/applicationConfiguration.ts'), /get_assistant_overview/)
+  const config = readSource('../main/applicationConfiguration.ts')
+  assert.match(config, /get_assistant_overview/)
+  assert.match(config, /offset: args\.offset/)
+  assert.match(config, /authorizeCreatedAssistant/)
   assert.match(readSource('../main/storage.ts'), /MAX_DELEGATE_ASSISTANTS/)
   assert.match(readSource('../main/storage.ts'), /maxDelegationCallsPerRun/)
   assert.match(readSource('../main/applicationConfigPolicy.ts'), /maxDelegationCallsPerRun/)
@@ -145,6 +184,7 @@ test('all three layers are wired into the agent, storage, UI and locales', () =>
   const app = readSource('../renderer/src/App.tsx')
   assert.match(app, /filterDelegationCandidates\(/)
   assert.match(app, /groupDelegationCandidates\(/)
+  assert.match(app, /selectVisibleDelegates\(/)
   assert.match(app, /MAX_DELEGATE_ASSISTANTS/)
   assert.match(app, /maxDelegationCallsPerRun/)
   assert.match(readSource('../renderer/src/styles.css'), /\.assistant-delegation-toolbar/)
