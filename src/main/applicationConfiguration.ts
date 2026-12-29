@@ -5,18 +5,20 @@ import type { AppSettings, WorkspaceAgentRequest } from '../shared/types'
 import { deleteSkill, getActiveProjectId, getAssistants, getSettings, getSkills, saveAssistant, saveSkill, setSettings } from './storage'
 import { assistantSettingKeys, validateAssistantSettings } from './applicationConfigPolicy'
 import { evolveSkill } from '../shared/skillLifecycle'
+import { formatCreateAssistantPreview, validateCreateAssistantArgs } from '../shared/assistantCreation'
 import { mainT } from './i18n'
 
 const applicationToolDefinitionsBase = [
   { type: 'function' as const, function: { name: 'get_application_configuration', description: 'Read supported application settings and the current assistant’s skill bindings. Supply skillId to read an existing skill’s complete instructions before updating it. Never reads keys or credential values. HTTP function tools and configured MCP servers are supported; plugin runtimes are not available.', parameters: { type: 'object', properties: { skillId: { type: 'string' } } } } },
   { type: 'function' as const, function: { name: 'update_application_settings', description: 'Actually change supported application settings through the app, with preview and explicit approval. Applies to subsequent requests. Supported keys: language (system/zh-CN/en-US), theme (auto/light/dark), timeZone, webSearchMode (off/auto/on), temperature (0-2), enableTemperature, maxTokens (1-131072), enableMaxTokens, messageSendShortcut (enter/ctrl-enter), floatingMascotVisible, floatingMascotHints. No credentials or permissions can be changed.', parameters: { type: 'object', required: ['settings'], properties: { settings: { type: 'object', additionalProperties: true } } } } },
-  { type: 'function' as const, function: { name: 'configure_assistant_skill', description: 'Create or update an instruction skill in the current project and bind it to this assistant. Requires explicit approval. Before updating an existing skill, read its full instructions with get_application_configuration(skillId) and preserve rules the user did not ask to change. Provide complete instructions, not a file path. To install a remote Skill.md the user can send its URL with an install request. Does not install software, executable plugins or MCP servers.', parameters: { type: 'object', required: ['name', 'instructions'], properties: { skillId: { type: 'string' }, name: { type: 'string' }, description: { type: 'string' }, instructions: { type: 'string' } } } } }
+  { type: 'function' as const, function: { name: 'configure_assistant_skill', description: 'Create or update an instruction skill in the current project and bind it to this assistant. Requires explicit approval. Before updating an existing skill, read its full instructions with get_application_configuration(skillId) and preserve rules the user did not ask to change. Provide complete instructions, not a file path. To install a remote Skill.md the user can send its URL with an install request. Does not install software, executable plugins or MCP servers.', parameters: { type: 'object', required: ['name', 'instructions'], properties: { skillId: { type: 'string' }, name: { type: 'string' }, description: { type: 'string' }, instructions: { type: 'string' } } } } },
+  { type: 'function' as const, function: { name: 'create_assistant', description: 'Create a new specialist assistant in the current project with its own instructions, skills and optional delegates, and automatically authorize the pinned orchestrator to delegate to it. Requires explicit approval. Only available to the pinned orchestrator assistant (general). Provide complete instructions, not a file path; does not install software, executable plugins, MCP servers or credentials.', parameters: { type: 'object', required: ['name', 'systemPrompt'], properties: { name: { type: 'string' }, title: { type: 'string' }, tone: { type: 'string' }, color: { type: 'string' }, icon: { type: 'string' }, systemPrompt: { type: 'string' }, starterPrompts: { type: 'array', items: { type: 'string' } }, skillIds: { type: 'array', items: { type: 'string' } }, delegateAssistantIds: { type: 'array', items: { type: 'string' } } }, additionalProperties: false } } }
 ]
 export const applicationToolDefinitions = applicationToolDefinitionsBase.map((tool) => ({
   ...tool,
   catalog: { exposure: 'deferred' as const, namespace: '应用设置' }
 }))
-export function isApplicationChange(tool: string) { return tool === 'update_application_settings' || tool === 'configure_assistant_skill' }
+export function isApplicationChange(tool: string) { return tool === 'update_application_settings' || tool === 'configure_assistant_skill' || tool === 'create_assistant' }
 let settingsApplied = (saved: AppSettings, _previous: AppSettings) => broadcast('settings:changed', saved)
 export function setApplicationSettingsListener(listener: typeof settingsApplied) { settingsApplied = listener }
 function scope(request: WorkspaceAgentRequest) {
@@ -59,6 +61,52 @@ export function prepareApplicationChange(request: WorkspaceAgentRequest, tool: s
       }
       try { settingsApplied(saved, current) } catch { broadcast('settings:changed', saved) }
       return { saved: true, changes, verified: true, appliesTo: 'subsequent requests' }
+    } }
+  }
+  if (tool === 'create_assistant') {
+    if (request.assistant.id !== 'general') throw new Error('Only the pinned orchestrator assistant may create assistants')
+    const { projectId, assistant: orchestrator } = scope(request)
+    const spec = validateCreateAssistantArgs(
+      args,
+      getAssistants(projectId),
+      request.availableAssistants ?? getAssistants(projectId),
+      getSkills(projectId)
+    )
+    const english = mainT('main.locale', request.settings.language) === 'en-US'
+    const preview = formatCreateAssistantPreview(spec, orchestrator.name, english)
+    return { preview, commit() {
+      const assistants = getAssistants(projectId)
+      validateCreateAssistantArgs(args, assistants, request.availableAssistants ?? assistants, getSkills(projectId))
+      const now = Date.now()
+      const created = saveAssistant({
+        ...spec,
+        id: `assistant_${randomUUID()}`,
+        projectId,
+        status: 'active',
+        builtIn: false,
+        hidden: false,
+        configSource: { type: 'local', version: '1.0.0' },
+        createdAt: now,
+        updatedAt: now
+      }, projectId)
+      const pinned = getAssistants(projectId).find((item) => item.id === 'general')
+      if (pinned) {
+        saveAssistant({
+          ...pinned,
+          projectId,
+          delegateAssistantIds: Array.from(new Set([...(pinned.delegateAssistantIds ?? []), created.id]))
+        }, projectId)
+      }
+      if (request.availableAssistants && !request.availableAssistants.some((item) => item.id === created.id)) {
+        request.availableAssistants.push(created)
+      }
+      broadcast('assistant:capabilities-changed', { projectId, assistants: getAssistants(projectId), skills: getSkills(projectId) })
+      return {
+        saved: true,
+        assistant: { id: created.id, name: created.name, title: created.title, assistantId: created.id },
+        delegatedBy: 'general',
+        appliesTo: 'subsequent requests'
+      }
     } }
   }
   if (tool !== 'configure_assistant_skill') throw new Error('Unknown application configuration tool')

@@ -347,6 +347,11 @@ export interface Conversation {
    */
   pendingChoice?: PendingChoice
   projectMemory?: ConversationProjectMemory
+  /** Origin of a real child conversation spawned by `delegate_assistant`. */
+  delegation?: {
+    parentConversationId: string
+    parentAssistantId: string
+  }
   pinnedAt?: number
   totalTokens?: number
   totalInputTokens?: number

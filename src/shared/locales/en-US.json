@@ -1087,12 +1087,12 @@
   },
   "assistants": {
     "general": {
-      "name": "General Assistant",
-      "title": "Everyday questions, writing, and analysis",
+      "name": "Grand Steward",
+      "title": "Coordinates work and delegates to assistants",
       "starters": [
-        "Help me organize a work plan",
-        "Make this text more professional",
-        "Explain this concept in simple terms"
+        "Break this complex task down across specialist assistants",
+        "Create a dedicated assistant for this long-term work",
+        "Summarize the results into a decision brief"
       ]
     },
     "document": {

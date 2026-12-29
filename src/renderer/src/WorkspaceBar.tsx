@@ -113,7 +113,7 @@ export function WorkspaceOperationApprovalDialog({ prompt, onRespond }: {
   const risk = prompt.risk
   const riskLabel = risk ? t(`workspace.risk${risk.level === 'high' ? 'High' : risk.level === 'medium' ? 'Medium' : 'Low'}`) : ''
   const blockedByRisk = Boolean(risk?.requiresAcknowledgement) && !acknowledged
-  const configuration = prompt.tool === 'update_application_settings' || prompt.tool === 'configure_assistant_skill'
+  const configuration = prompt.tool === 'update_application_settings' || prompt.tool === 'configure_assistant_skill' || prompt.tool === 'create_assistant'
   const windowControl = prompt.tool === 'computer_window' || prompt.tool === 'browser_window'
   const desktopDescription = prompt.tool === 'computer_window' ? 'workspace.computerWindowAccessDescription'
     : prompt.tool === 'browser_window' ? 'workspace.browserWindowAccessDescription'

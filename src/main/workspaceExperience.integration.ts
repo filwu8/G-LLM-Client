@@ -52,6 +52,7 @@ async function main() {
   await writeFile(join(workspace.rootPath, 'source.txt'), Array.from({ length: sections }, (_, index) => `section-${index}\n`.padEnd(256, 'x')).join(''))
 
   let scenario = 'document', step = 0
+  let createdAssistantId = ''
   let compactions = 0
   let overflowRejected = false
   let reconnectHits = 0
@@ -343,6 +344,18 @@ async function main() {
         // know the write was refused rather than lost.
         assert.match(request.messages.at(-1).content, /Blocked by tool hook permission-file-guard/)
         delta = verdict('写审批配置被客户端钩子拒绝。', '无法修改审批配置，需要你手工改。', 'blocked')
+      }
+    } else if (scenario === 'delegation') {
+      if (step === 0) {
+        assert.ok(request.tools?.some((tool: { function: { name: string } }) => tool.function.name === 'delegate_assistant'), 'authorized orchestrator must see delegate_assistant')
+        delta = call('delegate_assistant', { assistantId: createdAssistantId, task: '核对三份材料的年份' })
+      } else if (step === 1) {
+        assert.equal(request.messages.filter((item: { role: string }) => item.role === 'user').length, 1, 'delegated assistant runs in its own conversation')
+        assert.match(JSON.stringify(request.messages), /核对三份材料的年份/)
+        delta = verdict('三份材料年份均为 2026。', '三份材料年份均为 2026。')
+      } else {
+        assert.match(String(request.messages.at(-1).content), /子助手 投研助手 的结果/)
+        delta = verdict('已汇总子助手结论。', '结论：三份材料年份均为 2026。')
       }
     } else {
       delta = step === 0 ? call('load_tools', { tools: ['update_application_settings'] })
@@ -652,25 +665,60 @@ async function main() {
     assert.equal(vetoed.plan.status, 'waiting')
     assert.match(vetoed.content, /无法修改审批配置/)
     await assert.rejects(readFile(join(workspace.rootPath, 'approval-rules.json')), 'a vetoed write must not reach disk')
+
+    const stale = configuration.prepareApplicationChange(request('change settings'), 'update_application_settings', { settings: { theme: 'light' } })
+    storage.setSettings({ ...storage.getSettings(), theme: 'auto' })
+    assert.throws(() => stale.commit(), /changed while/)
+    assert.throws(() => configuration.prepareApplicationChange(request('change settings'), 'update_application_settings', { settings: { apiKey: 'never-save-this' } }))
+    const skill = configuration.prepareApplicationChange(request('创建合同审阅技能'), 'configure_assistant_skill', { name: '合同审阅', instructions: '读取原始合同，列出条款原文、问题和修改建议；未知信息标记待确认。' })
+    const receipt = skill.commit(); assert.equal(receipt.saved, true)
+    assert.ok(storage.getAssistants(project.id).find(item => item.id === assistant.id)?.skillIds?.length)
+    const installed = storage.getSkills(project.id).find(item => item.name === '合同审阅')!
+    assert.equal(configuration.getApplicationConfiguration(request('读取技能说明'), installed.id).skill?.instructions, installed.instructions)
+    configuration.prepareApplicationChange(request('更新技能'), 'configure_assistant_skill', { skillId: installed.id, name: installed.name, instructions: '读取合同原件，列出风险并生成可编辑审阅稿。' }).commit()
+    const revised = storage.getSkills(project.id).find(item => item.id === installed.id)!
+    assert.equal(revised.revisions?.at(-1)?.instructions, installed.instructions)
+    assert.notEqual(revised.version, installed.version)
+    assert.equal(JSON.stringify(configuration.getApplicationConfiguration(request('settings'))).includes('apiKey'), false)
+    const created = configuration.prepareApplicationChange(request('创建投研助手'), 'create_assistant', {
+      name: '投研助手', title: '财报核对', systemPrompt: '按季度核对关键指标并标注数据来源。'
+    })
+    assert.match(created.preview, /投研助手/)
+    const createdReceipt = created.commit()
+    assert.equal(createdReceipt.saved, true)
+    assert.ok('assistant' in createdReceipt)
+    const createdAssistant = storage.getAssistants(project.id).find(item => item.id === createdReceipt.assistant.id)
+    assert.ok(createdAssistant, 'created assistant must be persisted')
+    assert.ok(storage.getAssistants(project.id).find(item => item.id === assistant.id)?.delegateAssistantIds?.includes(createdAssistant.id), 'orchestrator must be authorized to delegate to its new assistant')
+    assert.throws(() => configuration.prepareApplicationChange(
+      { ...request('越权创建'), assistant: createdAssistant },
+      'create_assistant',
+      { name: '另一个助手', systemPrompt: '规则' }
+    ), /Only the pinned orchestrator/)
+    createdAssistantId = createdAssistant.id
+    const parentMessage = { id: 'delegation-user', role: 'user' as const, content: '把核对任务交给投研助手', createdAt: now }
+    storage.saveConversation({ ...makeConversation('delegation-parent'), messages: [parentMessage] })
+    scenario = 'delegation'; step = 0
+    const orchestrator = storage.getAssistants(project.id).find(item => item.id === assistant.id)!
+    const delegated = await runWorkspaceAgent({
+      ...request('把核对任务交给投研助手'),
+      conversationId: 'delegation-parent',
+      assistant: orchestrator,
+      availableAssistants: storage.getAssistants(project.id),
+      messages: [parentMessage]
+    })
+    assert.match(delegated.plan.status, /succeeded|completed/)
+    assert.match(delegated.content, /三份材料年份均为 2026/)
+    const child = storage.getConversations(project.id).find(item => item.delegation?.parentConversationId === 'delegation-parent')
+    assert.ok(child, 'delegation must create a persisted child conversation')
+    assert.equal(child.assistantId, createdAssistant.id)
+    assert.equal(child.delegation?.parentAssistantId, assistant.id)
+    assert.match(child.messages.at(-1)?.content ?? '', /三份材料年份均为 2026/)
   } finally { await new Promise<void>(fulfil => server.close(() => fulfil())) }
   // Surface any assertion the mock handler threw. Without this the run reports
   // success while the fixture silently verified nothing.
   assert.deepEqual(fixtureFailures, [], 'mock server assertions must hold')
 
-  const stale = configuration.prepareApplicationChange(request('change settings'), 'update_application_settings', { settings: { theme: 'light' } })
-  storage.setSettings({ ...storage.getSettings(), theme: 'auto' })
-  assert.throws(() => stale.commit(), /changed while/)
-  assert.throws(() => configuration.prepareApplicationChange(request('change settings'), 'update_application_settings', { settings: { apiKey: 'never-save-this' } }))
-  const skill = configuration.prepareApplicationChange(request('创建合同审阅技能'), 'configure_assistant_skill', { name: '合同审阅', instructions: '读取原始合同，列出条款原文、问题和修改建议；未知信息标记待确认。' })
-  const receipt = skill.commit(); assert.equal(receipt.saved, true)
-  assert.ok(storage.getAssistants(project.id).find(item => item.id === assistant.id)?.skillIds?.length)
-  const installed = storage.getSkills(project.id).find(item => item.name === '合同审阅')!
-  assert.equal(configuration.getApplicationConfiguration(request('读取技能说明'), installed.id).skill?.instructions, installed.instructions)
-  configuration.prepareApplicationChange(request('更新技能'), 'configure_assistant_skill', { skillId: installed.id, name: installed.name, instructions: '读取合同原件，列出风险并生成可编辑审阅稿。' }).commit()
-  const revised = storage.getSkills(project.id).find(item => item.id === installed.id)!
-  assert.equal(revised.revisions?.at(-1)?.instructions, installed.instructions)
-  assert.notEqual(revised.version, installed.version)
-  assert.equal(JSON.stringify(configuration.getApplicationConfiguration(request('settings'))).includes('apiKey'), false)
   // Binding an external folder must use it directly, without moving its files.
   const external = join(fixture, 'existing-project'); mkdirSync(external)
   await writeFile(join(external, 'keep.txt'), 'original')
