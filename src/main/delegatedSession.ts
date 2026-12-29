@@ -5,7 +5,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { authorizeAssistantDelegation } from '../shared/assistantDelegation.ts'
+import { authorizeAssistantDelegation, type DelegationDecision } from '../shared/assistantDelegation.ts'
 import { resolveAssistantSkills, resolveAssistantTools } from '../shared/assistantCapabilities.ts'
 import type {
   ApiProvider,
@@ -22,6 +22,8 @@ export interface DelegatedSessionInput {
   targetId: string
   task: string
   context: AssistantDelegationContext
+  decision?: DelegationDecision
+  childContext?: AssistantDelegationContext
   runId: string
   projectId: string
   allSkills: SkillConfig[]
@@ -58,7 +60,7 @@ function resolveTargetProvider(
 export function buildDelegatedSession(input: DelegatedSessionInput): DelegatedSession {
   const task = input.task.trim().slice(0, 8000)
   if (!task) throw new Error('调用其他助手需要 assistantId 和 task')
-  const decision = authorizeAssistantDelegation(
+  const decision = input.decision ?? authorizeAssistantDelegation(
     input.parent.assistant,
     input.targetId,
     input.parent.availableAssistants ?? [],
@@ -99,7 +101,7 @@ export function buildDelegatedSession(input: DelegatedSessionInput): DelegatedSe
     assistant: target,
     assistantSkills: resolveAssistantSkills(target, input.allSkills),
     assistantTools: resolveAssistantTools(target, input.allTools),
-    delegationContext: decision.nextContext,
+    delegationContext: input.childContext ?? decision.nextContext,
     provider,
     messages: conversation.messages,
     projectMemory: undefined,

@@ -20,7 +20,7 @@ import { createOutputTokenBudget } from './workspaceTokenBudget'
 import { WorkspaceJobs } from './workspaceJobs'
 import { WorkspaceCheckpointStore, WORKSPACE_EVIDENCE_HISTORY, workspaceTaskId } from './workspaceCheckpoint'
 import { getActiveProjectId, getDataLocationInfo, getPreferenceSignals, getProviders, getSettings, getSkills, getTools, resolveCurrentDataPath, saveConversation } from './storage'
-import { buildDelegatedSession } from './delegatedSession.ts'
+import { buildDelegatedSession, type DelegatedSession } from './delegatedSession.ts'
 import { ensureLocalEngineRunning } from './localEngineRuntime.ts'
 import { buildPreferenceContext } from '../shared/preferenceSignals.ts'
 import { redactMainLogText } from './logRedaction'
@@ -71,7 +71,7 @@ import { createScriptToolBridge, ScriptToolError, SCRIPT_FILE_WRITE_TOOLS, SCRIP
 import { friendlyScriptError } from './workspaceScriptErrors.ts'
 import { permissionModeNote } from './chatMessageOrder.ts'
 import { GOAL_EXECUTION_TIME_LIMIT, normalizeGoalExecutionLimits, WORKSPACE_ACTIVITY_HISTORY, WORKSPACE_TURN_CHECKPOINT } from '../shared/goalMode'
-import { createDelegationContext } from '../shared/assistantDelegation'
+import { authorizeAssistantDelegationBatch, createDelegationContext, MAX_PARALLEL_DELEGATIONS, type DelegationAssignment, type DelegationDecision } from '../shared/assistantDelegation'
 import { compressImageToTarget, renderPdfToTarget } from './localFileTasks'
 import { addDocxHeaderImage, createDocxDocument, inspectDocxBuffer } from './docxDocument'
 import {
@@ -330,6 +330,33 @@ const delegationToolDefinition: WorkspaceToolDefinition = {
   }
 }
 
+const parallelDelegationToolDefinition: WorkspaceToolDefinition = {
+  type: 'function',
+  function: {
+    name: 'delegate_assistants',
+    description: `把多份互不依赖的子任务同时派给已获授权的不同助手，并行执行。每项都会在目标助手自己的独立会话中运行，使用其规则、Skill、工具与模型配置；一次最多 ${MAX_PARALLEL_DELEGATIONS} 项，同一助手不能重复。结果按提交顺序汇总，每项都附子会话 ID，任何一项失败不影响其他派单。`,
+    parameters: {
+      type: 'object',
+      required: ['assignments'],
+      properties: {
+        assignments: {
+          type: 'array',
+          minItems: 1,
+          maxItems: MAX_PARALLEL_DELEGATIONS,
+          items: {
+            type: 'object',
+            required: ['assistantId', 'task'],
+            properties: {
+              assistantId: { type: 'string', description: '目标助手 ID' },
+              task: { type: 'string', description: '边界清晰、无需隐含上下文的子任务' }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 interface McpToolBinding {
   config: NonNullable<WorkspaceAgentRequest['assistantTools']>[number]
   mcpToolName: string
@@ -389,7 +416,8 @@ function getWorkspaceToolDefinitions(
   mcpBindings: Map<string, McpToolBinding> = new Map()
 ) {
   const allowed = new Set(request.assistant.delegateAssistantIds ?? [])
-  const hasAvailableDelegate = (request.availableAssistants ?? []).some((assistant) => allowed.has(assistant.id) && (assistant.status ?? 'active') === 'active')
+  const availableDelegateCount = (request.availableAssistants ?? []).filter((assistant) => allowed.has(assistant.id) && (assistant.status ?? 'active') === 'active').length
+  const hasAvailableDelegate = availableDelegateCount > 0
   const shellDialect = process.platform === 'win32'
     ? 'Windows CMD batch syntax (not PowerShell or POSIX sh). Unix utilities such as head, tail, grep, sed, and awk are not available by default; prefer read_file/search_text for inspection and run_javascript for custom file processing.'
     : 'POSIX sh syntax on macOS/Linux.'
@@ -502,6 +530,7 @@ function getWorkspaceToolDefinitions(
     ...toolDefinitions.filter((tool) => tool.function.name !== 'generate_image' || canGenerateImages(request.provider)),
     ...(request.workspace.harness?.enabled && !request.workspace.harness?.delegateAll && request.workspace.permission === 'read-write' ? [harnessDelegationToolDefinition] : []),
     ...(hasAvailableDelegate ? [delegationToolDefinition] : []),
+    ...(availableDelegateCount >= 2 ? [parallelDelegationToolDefinition] : []),
     ...extensionDefinitions,
     ...mcpDefinitions
   ]
@@ -636,30 +665,51 @@ function broadcastDelegatedConversation(conversation: Conversation) {
   }
 }
 
-async function executeAssistantDelegation(
+function prepareDelegatedSession(
   request: WorkspaceAgentRequest,
-  args: Record<string, unknown>,
-  context: NonNullable<WorkspaceAgentRequest['delegationContext']>,
+  runId: string,
+  input: {
+    targetId: string
+    task: string
+    context: NonNullable<WorkspaceAgentRequest['delegationContext']>
+    decision?: DelegationDecision
+    childContext?: NonNullable<WorkspaceAgentRequest['delegationContext']>
+  }
+): { projectId: string; session: DelegatedSession } {
+  const projectId = request.assistant.projectId ?? getActiveProjectId()
+  return {
+    projectId,
+    session: buildDelegatedSession({
+      parent: request,
+      targetId: input.targetId,
+      task: input.task,
+      context: input.context,
+      decision: input.decision,
+      childContext: input.childContext,
+      runId,
+      projectId,
+      allSkills: getSkills(projectId),
+      allTools: getTools(projectId),
+      providers: getProviders()
+    })
+  }
+}
+
+function saveDelegatedSessionStart(session: DelegatedSession, projectId: string): Conversation {
+  const saved = saveConversation(session.conversation, projectId)
+  broadcastDelegatedConversation(saved)
+  return saved
+}
+
+async function runDelegatedSession(
+  savedStart: Conversation,
+  session: DelegatedSession,
+  projectId: string,
   runId: string,
   signal?: AbortSignal,
   onToolApproval?: WorkspaceToolApprovalHandler,
   resolveApprovalMode?: () => string | undefined
-): Promise<{ output: string; context: NonNullable<WorkspaceAgentRequest['delegationContext']>; conversationId: string }> {
-  const targetId = String(args.assistantId ?? '').trim()
-  const projectId = request.assistant.projectId ?? getActiveProjectId()
-  const session = buildDelegatedSession({
-    parent: request,
-    targetId,
-    task: String(args.task ?? ''),
-    context,
-    runId,
-    projectId,
-    allSkills: getSkills(projectId),
-    allTools: getTools(projectId),
-    providers: getProviders()
-  })
-  const savedStart = saveConversation(session.conversation, projectId)
-  broadcastDelegatedConversation(savedStart)
+): Promise<string> {
   const finishConversation = (content: string, activities?: WorkspaceToolActivity[], changedFiles?: string[], error?: string) => {
     const now = Date.now()
     const final: Conversation = {
@@ -697,22 +747,71 @@ async function executeAssistantDelegation(
     const output = result.content.trim()
     if (!output) throw new Error('子助手没有返回可用结果')
     finishConversation(output, result.activities, result.changedFiles)
-    return {
-      output: `[子助手 ${session.targetName} 的结果 · 会话 ${session.conversation.id}]\n${output.slice(0, 50_000)}`,
-      context: session.nextContext,
-      conversationId: session.conversation.id
-    }
+    return `[子助手 ${session.targetName} 的结果 · 会话 ${session.conversation.id}]\n${output.slice(0, 50_000)}`
   } catch (error) {
     if (signal?.aborted) throw error
     const detail = error instanceof Error ? error.message : String(error)
     finishConversation('', undefined, undefined, detail)
-    return {
-      output: `[子助手 ${session.targetName} 执行失败 · 会话 ${session.conversation.id}]\n${detail.slice(0, 5000)}`,
-      context: session.nextContext,
-      conversationId: session.conversation.id
-    }
+    return `[子助手 ${session.targetName} 执行失败 · 会话 ${session.conversation.id}]\n${detail.slice(0, 5000)}`
   } finally {
     await jobs.dispose()
+  }
+}
+
+async function executeAssistantDelegation(
+  request: WorkspaceAgentRequest,
+  args: Record<string, unknown>,
+  context: NonNullable<WorkspaceAgentRequest['delegationContext']>,
+  runId: string,
+  signal?: AbortSignal,
+  onToolApproval?: WorkspaceToolApprovalHandler,
+  resolveApprovalMode?: () => string | undefined
+): Promise<{ output: string; context: NonNullable<WorkspaceAgentRequest['delegationContext']>; conversationId: string }> {
+  const { projectId, session } = prepareDelegatedSession(request, runId, {
+    targetId: String(args.assistantId ?? '').trim(),
+    task: String(args.task ?? ''),
+    context
+  })
+  const savedStart = saveDelegatedSessionStart(session, projectId)
+  const output = await runDelegatedSession(savedStart, session, projectId, runId, signal, onToolApproval, resolveApprovalMode)
+  return { output, context: session.nextContext, conversationId: session.conversation.id }
+}
+
+async function executeAssistantDelegations(
+  request: WorkspaceAgentRequest,
+  args: Record<string, unknown>,
+  context: NonNullable<WorkspaceAgentRequest['delegationContext']>,
+  runId: string,
+  signal?: AbortSignal,
+  onToolApproval?: WorkspaceToolApprovalHandler,
+  resolveApprovalMode?: () => string | undefined
+): Promise<{ output: string; context: NonNullable<WorkspaceAgentRequest['delegationContext']>; conversationIds: string[] }> {
+  const assignments = Array.isArray(args.assignments) ? (args.assignments as DelegationAssignment[]) : []
+  // Authorize and construct every session before starting any of them, so an
+  // oversized or unauthorized batch never leaves half-created conversations.
+  const authorized = authorizeAssistantDelegationBatch(request.assistant, assignments, request.availableAssistants ?? [], context)
+  const prepared = authorized.decisions.map((item) => ({
+    item,
+    ...prepareDelegatedSession(request, runId, {
+      targetId: item.assistantId,
+      task: item.task,
+      context,
+      decision: item.decision,
+      childContext: item.childContext
+    })
+  }))
+  const started = prepared.map(({ session, projectId }) => ({
+    session,
+    projectId,
+    savedStart: saveDelegatedSessionStart(session, projectId)
+  }))
+  const outputs = await Promise.all(started.map(({ session, projectId, savedStart }) =>
+    runDelegatedSession(savedStart, session, projectId, runId, signal, onToolApproval, resolveApprovalMode)
+  ))
+  return {
+    output: `[并行派单结果]\n${outputs.join('\n\n')}`,
+    context: authorized.nextContext,
+    conversationIds: started.map(({ session }) => session.conversation.id)
   }
 }
 
@@ -1480,6 +1579,7 @@ function activityLabel(tool: string, request: WorkspaceAgentRequest, mcpBindings
   if (tool === 'run_python') return 'Python'
   if (tool === 'run_shell') return process.platform === 'win32' ? 'CMD' : 'Shell'
   if (tool === 'delegate_assistant') return mainT('main.locale', request.settings.language) === 'en-US' ? 'Delegate to assistant' : '调用协作助手'
+  if (tool === 'delegate_assistants') return mainT('main.locale', request.settings.language) === 'en-US' ? 'Dispatch assistants in parallel' : '并行派单给协作助手'
   if (tool === 'delegate_to_harness') return mainT('main.locale', request.settings.language) === 'en-US' ? 'Delegate to Harness' : '委派给 Harness 引擎'
   if (tool === 'git_write') return mainT('main.locale', request.settings.language) === 'en-US' ? 'Git write' : '修改 Git 仓库'
   if (tool === 'ask_user') return mainT('main.locale', request.settings.language) === 'en-US' ? 'Ask you to decide' : '向你确认'
@@ -2081,7 +2181,7 @@ export async function runWorkspaceAgentUnlocked(
       ? `\n\n[工作区扩展工具绑定]\n${(request.assistantTools ?? []).map((tool) => `- ${tool.name}：${tool.description ?? tool.type}`).join('\n')}\n这些绑定用于声明助手能力；只有本轮实际提供在 tools 参数中的工具才能调用。`
       : '',
     allowedDelegates.length > 0
-      ? `\n\n[可调用的协作助手]\n${allowedDelegates.map((assistant) => `- ${assistant.name}（assistantId: ${assistant.id}）：${assistant.title}`).join('\n')}\n仅当子任务适合独立处理时使用 delegate_assistant；它会在该助手的独立会话中执行并保留可追溯的会话记录。`
+      ? `\n\n[可调用的协作助手]\n${allowedDelegates.map((assistant) => `- ${assistant.name}（assistantId: ${assistant.id}）：${assistant.title}`).join('\n')}\n仅当子任务适合独立处理时使用 delegate_assistant；多份互不依赖的子任务可一次用 delegate_assistants 并行派单。每个子助手都在自己的独立会话中执行并保留可追溯的会话记录。`
       : '',
     request.settings.preferenceLearningEnabled
       ? buildPreferenceContext(getPreferenceSignals())
@@ -3254,7 +3354,7 @@ ${needsCompletionCheck ? '本轮需要验收。' : '没有调用工具的普通�
           )
         )
         if (call.function.name === 'commit_text_replacements' && request.workspace.permission !== 'read-write') throw new Error('Workspace is read-only')
-        if (jobs.pending && (canWrite || isScript || call.function.name === 'delegate_assistant')) throw new Error('Collect or stop the pending background job before another write or execution')
+        if (jobs.pending && (canWrite || isScript || call.function.name === 'delegate_assistant' || call.function.name === 'delegate_assistants')) throw new Error('Collect or stop the pending background job before another write or execution')
         const replacementPreview = call.function.name === 'commit_text_replacements' ? replacements.review(args.planId) : undefined
         // The mode is read at the moment each tool call starts, so switching it
         // in the UI takes effect on the very next call of a running task.
@@ -3462,6 +3562,11 @@ ${needsCompletionCheck ? '本轮需要验收。' : '没有调用工具的普通�
           ? { output: outputStore.read(args, charAllowance, tokenAllowance) }
         : call.function.name === 'delegate_assistant'
           ? await executeAssistantDelegation(request, args, delegationContext, runId, signal, onToolApproval, resolveApprovalMode).then((delegation) => {
+              delegationContext = delegation.context
+              return { output: delegation.output }
+            })
+          : call.function.name === 'delegate_assistants'
+          ? await executeAssistantDelegations(request, args, delegationContext, runId, signal, onToolApproval, resolveApprovalMode).then((delegation) => {
               delegationContext = delegation.context
               return { output: delegation.output }
             })

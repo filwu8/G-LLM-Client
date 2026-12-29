@@ -11031,6 +11031,35 @@ img.space-logo {
 .theme-gold .history-item-main small .history-run-label.completed { color: hsl(95 54% 65%); }
 .theme-gold .history-item .history-run-badge.error,
 .theme-gold .history-item-main small .history-run-label.error { color: hsl(2 82% 70%); }
+.history-item.delegated-nested {
+  margin-left: 12px;
+  min-height: 42px;
+  padding: 5px 6px 5px 8px;
+  border-left: 2px solid hsl(var(--primary) / .45);
+  background: hsl(var(--muted) / .32);
+}
+.history-item.delegated-nested:hover,
+.history-item.delegated-nested.active { background: hsl(var(--card)); }
+.history-item .history-delegation-branch,
+.history-item .history-delegation-icon,
+.history-item .history-delegation-badge { flex: 0 0 auto; color: hsl(var(--primary) / .85); }
+.history-item .history-delegation-count {
+  flex: 0 0 auto;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: hsl(var(--primary) / .15);
+  color: hsl(var(--primary));
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+.history-item-main small .history-delegation-label,
+.history-item-main small .history-delegation-assistant { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.theme-gold .history-item .history-delegation-branch,
+.theme-gold .history-item .history-delegation-badge,
+.theme-gold .history-item-main small .history-delegation-label { color: hsl(var(--gold-bright)); }
 
 .send-button.stop:not(:disabled),
 .quick-send-button.stop:not(:disabled),

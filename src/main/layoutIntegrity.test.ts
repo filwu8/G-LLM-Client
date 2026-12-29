@@ -598,3 +598,19 @@ test("local engine card clamps its grid columns so long model names cannot widen
   assert.match(iconButton, /height:26px/)
   assert.match(ruleBody(".model-card-status .model-download-icon"), /color:hsl\(var\(--primary\)\)/)
 })
+
+test("the sidebar renders delegated conversations as an indented trace with badges", () => {
+  const app = readFileSync(new URL("../renderer/src/App.tsx", import.meta.url), "utf8")
+  assert.match(app, /groupDelegatedConversations\(conversations\)/, "the sidebar must group child conversations under their parent")
+  assert.match(app, /isDelegatedConversation\(conversation\)/, "delegated conversations must carry a visible badge")
+  assert.match(app, /conversationActions\.delegatedBy/, "the badge must name the delegating assistant")
+  assert.match(app, /selectSidebarConversation\(conversation\)/, "opening a child from the parent trace must switch to its assistant")
+  assert.match(ruleBody(".history-item.delegated-nested"), /margin-left:\s*12px/)
+  assert.match(ruleBody(".history-item.delegated-nested"), /border-left:\s*2px solid/)
+  assert.match(ruleBody(".history-item .history-delegation-count"), /border-radius:\s*999px/)
+  for (const locale of ["zh-CN", "en-US"]) {
+    const catalog = JSON.parse(readFileSync(new URL(`../shared/locales/${locale}.json`, import.meta.url), "utf8"))
+    assert.ok(catalog.conversationActions?.delegatedBy?.includes("{{assistant}}"), `${locale} needs the delegating-assistant label`)
+    assert.ok(catalog.conversationActions?.delegations?.includes("{{count}}"), `${locale} needs the delegation count label`)
+  }
+})

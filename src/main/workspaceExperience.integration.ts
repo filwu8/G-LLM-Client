@@ -53,6 +53,12 @@ async function main() {
 
   let scenario = 'document', step = 0
   let createdAssistantId = ''
+  let parallelAssistantA = ''
+  let parallelAssistantB = ''
+  let parallelInFlight = 0
+  let parallelPeak = 0
+  let releaseParallel: (() => void) | undefined
+  const parallelGate = new Promise<void>((fulfil) => { releaseParallel = fulfil })
   let compactions = 0
   let overflowRejected = false
   let reconnectHits = 0
@@ -356,6 +362,30 @@ async function main() {
       } else {
         assert.match(String(request.messages.at(-1).content), /子助手 投研助手 的结果/)
         delta = verdict('已汇总子助手结论。', '结论：三份材料年份均为 2026。')
+      }
+    } else if (scenario === 'parallel') {
+      const last = String(request.messages.at(-1)?.content ?? '')
+      if (step === 0) {
+        assert.ok(request.tools?.some((tool: { function: { name: string } }) => tool.function.name === 'delegate_assistants'), 'orchestrator with two delegates must see delegate_assistants')
+        delta = call('delegate_assistants', { assignments: [
+          { assistantId: parallelAssistantA, task: '核对 A 材料年份' },
+          { assistantId: parallelAssistantB, task: '核对 B 材料年份' }
+        ] })
+      } else if (last.includes('核对 A 材料年份') || last.includes('核对 B 材料年份')) {
+        const userTurns = request.messages.filter((item: { role: string }) => item.role === 'user')
+        assert.equal(userTurns.length, 1, 'each delegated assistant runs in its own conversation')
+        parallelInFlight += 1
+        parallelPeak = Math.max(parallelPeak, parallelInFlight)
+        if (parallelInFlight >= 2) releaseParallel?.()
+        await Promise.race([parallelGate, new Promise<void>((fulfil) => setTimeout(fulfil, 3000))])
+        parallelInFlight -= 1
+        const isA = last.includes('核对 A 材料年份')
+        const finding = isA ? 'A 材料年份为 2026。' : 'B 材料年份为 2025。'
+        delta = verdict(finding, finding)
+      } else {
+        assert.match(last, /A 材料年份为 2026/)
+        assert.match(last, /B 材料年份为 2025/)
+        delta = verdict('已汇总两份委派结果。', 'A 2026，B 2025。')
       }
     } else {
       delta = step === 0 ? call('load_tools', { tools: ['update_application_settings'] })
@@ -714,6 +744,33 @@ async function main() {
     assert.equal(child.assistantId, createdAssistant.id)
     assert.equal(child.delegation?.parentAssistantId, assistant.id)
     assert.match(child.messages.at(-1)?.content ?? '', /三份材料年份均为 2026/)
+
+    const secondCreated = configuration.prepareApplicationChange(request('创建法务助手'), 'create_assistant', {
+      name: '法务助手', title: '条款核对', systemPrompt: '按条款核对风险并标注出处。'
+    }).commit()
+    assert.ok('assistant' in secondCreated)
+    const secondAssistant = storage.getAssistants(project.id).find(item => item.id === secondCreated.assistant.id)
+    assert.ok(secondAssistant)
+    parallelAssistantA = createdAssistant.id
+    parallelAssistantB = secondAssistant.id
+    const parallelUser = { id: 'parallel-user', role: 'user' as const, content: '并行核对 A 与 B 材料', createdAt: now }
+    storage.saveConversation({ ...makeConversation('parallel-parent'), messages: [parallelUser] })
+    scenario = 'parallel'; step = 0
+    const parallel = await runWorkspaceAgent({
+      ...request('并行核对 A 与 B 材料'),
+      conversationId: 'parallel-parent',
+      assistant: storage.getAssistants(project.id).find(item => item.id === assistant.id)!,
+      availableAssistants: storage.getAssistants(project.id),
+      messages: [parallelUser]
+    })
+    assert.match(parallel.plan.status, /succeeded|completed/)
+    assert.match(parallel.content, /A 2026，B 2025/)
+    assert.ok(parallelPeak >= 2, 'parallel dispatch must run child conversations concurrently')
+    const children = storage.getConversations(project.id).filter(item => item.delegation?.parentConversationId === 'parallel-parent')
+    assert.equal(children.length, 2)
+    assert.deepEqual(new Set(children.map(item => item.assistantId)), new Set([parallelAssistantA, parallelAssistantB]))
+    assert.ok(children.some(item => item.assistantId === parallelAssistantA && /A 材料年份为 2026/.test(item.messages.at(-1)?.content ?? '')))
+    assert.ok(children.some(item => item.assistantId === parallelAssistantB && /B 材料年份为 2025/.test(item.messages.at(-1)?.content ?? '')))
   } finally { await new Promise<void>(fulfil => server.close(() => fulfil())) }
   // Surface any assertion the mock handler threw. Without this the run reports
   // success while the fixture silently verified nothing.

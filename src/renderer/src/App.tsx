@@ -22,6 +22,7 @@ import {
   ExternalLink,
   FileText,
   FolderOpen,
+  GitBranch,
   GraduationCap,
   ImagePlus,
   KeyRound,
@@ -61,6 +62,7 @@ import {
   type LucideIcon
 } from 'lucide-react'
 import {
+  Fragment,
   type ChangeEvent,
   type ClipboardEvent as ReactClipboardEvent,
   type FormEvent,
@@ -83,6 +85,7 @@ import { getChatErrorPresentation } from './chatErrors'
 import { findMainConversationTarget } from '@shared/conversationHandoff'
 import { formatMcpCommandLine, isHttpUrl } from '@shared/mcpCommandLine'
 import { shouldOfferGoldThemeAfterLogin } from '@shared/themeEntitlement'
+import { groupDelegatedConversations, isDelegatedConversation } from '@shared/sidebarDelegation'
 import type { ComposerSessionTarget, MainConversationOpenRequest } from '@shared/types'
 import { coalesceChatChunks, mergeConversationChange } from './chatPerformance'
 import {
@@ -1103,6 +1106,11 @@ export default function App() {
     replaceConversationRunStates(acknowledgeConversationRun(conversationRunStatesRef.current, conversationId))
   }
 
+  function selectSidebarConversation(conversation: Conversation) {
+    if (conversation.assistantId !== activeAssistantId) setActiveAssistantId(conversation.assistantId)
+    selectConversation(conversation.id)
+  }
+
   function clearWorkspaceActivities(conversationId: string | null = activeConversationId) {
     if (!conversationId) return
     workspaceActivitiesRef.current[conversationId] = []
@@ -1155,6 +1163,7 @@ export default function App() {
     ),
     [activeAssistantId, activeConversationId, conversations]
   )
+  const delegatedChildrenByParent = useMemo(() => groupDelegatedConversations(conversations), [conversations])
   const activeConversation = resolveActiveConversation(
     activeAssistantConversations,
     activeConversationId,
@@ -5247,81 +5256,111 @@ export default function App() {
           </div>
           <div className="history-list">
             {activeAssistantConversations.length === 0 && <div className="history-empty">{t('app.noConversations')}</div>}
-            {activeAssistantConversations.map((conversation) => {
-              const runState = conversationRunStates[conversation.id]
-              const runStatusLabel = runState
-                ? t(`conversationActions.${runState.status === 'running' ? 'responding' : runState.status === 'completed' ? 'responseReady' : 'responseFailed'}`)
-                : ''
-              return (
-              <div
-                key={conversation.id}
-                className={`history-item ${conversation.id === activeConversationId ? 'active' : ''} ${conversation.pinnedAt ? 'pinned' : ''} ${runState?.status ?? ''}`}
-                onClick={() => {
-                  selectConversation(conversation.id)
-                }}
-                onContextMenu={(event) => openConversationContextMenu(event, conversation)}
-                onKeyDown={(event) => {
-                  if (event.key !== 'Enter' && event.key !== ' ') return
-                  event.preventDefault()
-                  selectConversation(conversation.id)
-                }}
-                role="button"
-                tabIndex={0}
-              >
-                <span className="history-item-main">
-                  <span className="history-item-title">
-                    <span>{conversation.title}</span>
-                    {conversation.workspace && (
-                      <FolderOpen
-                        className="history-workspace-badge"
-                        size={13}
-                        aria-label={t('app.workspaceAuthorized')}
-                      />
-                    )}
-                    {runState?.status === 'running' && (
-                      <span className="history-run-badge running" title={runStatusLabel} aria-label={runStatusLabel}>
-                        <span className="mini-spinner" aria-hidden="true" />
-                      </span>
-                    )}
-                    {runState?.status === 'completed' && (
-                      <CircleCheck className="history-run-badge completed" size={13} aria-label={runStatusLabel} />
-                    )}
-                    {runState?.status === 'error' && (
-                      <CircleAlert className="history-run-badge error" size={13} aria-label={runStatusLabel} />
-                    )}
+            {(() => {
+              const renderItem = (conversation: Conversation, nested = false) => {
+                const runState = conversationRunStates[conversation.id]
+                const runStatusLabel = runState
+                  ? t(`conversationActions.${runState.status === 'running' ? 'responding' : runState.status === 'completed' ? 'responseReady' : 'responseFailed'}`)
+                  : ''
+                const delegated = isDelegatedConversation(conversation)
+                const parentAssistantName = conversation.delegation?.parentAssistantId
+                  ? getAssistantById(conversation.delegation.parentAssistantId, assistants)?.name
+                  : undefined
+                const delegatedByLabel = parentAssistantName
+                  ? t('conversationActions.delegatedBy', { assistant: parentAssistantName })
+                  : t('conversationActions.delegated')
+                const childAssistantName = nested && conversation.assistantId !== activeAssistantId
+                  ? getAssistantById(conversation.assistantId, assistants)?.name
+                  : undefined
+                const delegatedCount = nested ? 0 : (delegatedChildrenByParent.get(conversation.id)?.length ?? 0)
+                return (
+                <div
+                  key={conversation.id}
+                  className={`history-item ${nested ? 'delegated-nested' : ''} ${conversation.id === activeConversationId ? 'active' : ''} ${conversation.pinnedAt ? 'pinned' : ''} ${runState?.status ?? ''}`}
+                  onClick={() => selectSidebarConversation(conversation)}
+                  onContextMenu={(event) => openConversationContextMenu(event, conversation)}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter' && event.key !== ' ') return
+                    event.preventDefault()
+                    selectSidebarConversation(conversation)
+                  }}
+                  role="button"
+                  tabIndex={0}
+                >
+                  <span className="history-item-main">
+                    <span className="history-item-title">
+                      {nested && <GitBranch className="history-delegation-branch" size={12} aria-hidden="true" />}
+                      <span>{conversation.title}</span>
+                      {conversation.workspace && (
+                        <FolderOpen
+                          className="history-workspace-badge"
+                          size={13}
+                          aria-label={t('app.workspaceAuthorized')}
+                        />
+                      )}
+                      {delegated && (
+                        <span className="history-delegation-icon" title={delegatedByLabel}>
+                          <GitBranch className="history-delegation-badge" size={13} aria-label={delegatedByLabel} />
+                        </span>
+                      )}
+                      {delegatedCount > 0 && (
+                        <span className="history-delegation-count" title={t('conversationActions.delegations', { count: delegatedCount })}>
+                          {delegatedCount}
+                        </span>
+                      )}
+                      {runState?.status === 'running' && (
+                        <span className="history-run-badge running" title={runStatusLabel} aria-label={runStatusLabel}>
+                          <span className="mini-spinner" aria-hidden="true" />
+                        </span>
+                      )}
+                      {runState?.status === 'completed' && (
+                        <CircleCheck className="history-run-badge completed" size={13} aria-label={runStatusLabel} />
+                      )}
+                      {runState?.status === 'error' && (
+                        <CircleAlert className="history-run-badge error" size={13} aria-label={runStatusLabel} />
+                      )}
+                    </span>
+                    <small>
+                      <time>{formatSidebarConversationTime(conversation.updatedAt, i18n.resolvedLanguage ?? 'zh-CN')}</time>
+                      {delegated && <span className="history-delegation-label" title={delegatedByLabel}>{delegatedByLabel}</span>}
+                      {childAssistantName && <span className="history-delegation-assistant">{childAssistantName}</span>}
+                      {conversation.pinnedAt && <span>{t('conversationActions.pinned')}</span>}
+                      {runState && <span className={`history-run-label ${runState.status}`}>{runStatusLabel}</span>}
+                    </small>
                   </span>
-                  <small>
-                    <time>{formatSidebarConversationTime(conversation.updatedAt, i18n.resolvedLanguage ?? 'zh-CN')}</time>
-                    {conversation.pinnedAt && <span>{t('conversationActions.pinned')}</span>}
-                    {runState && <span className={`history-run-label ${runState.status}`}>{runStatusLabel}</span>}
-                  </small>
-                </span>
-                <span className="history-item-actions">
-                  <button
-                    className={conversation.pinnedAt ? 'active' : ''}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      void toggleConversationPin(conversation)
-                    }}
-                    title={t(conversation.pinnedAt ? 'conversationActions.unpin' : 'conversationActions.pin')}
-                    type="button"
-                  >
-                    <Pin size={14} fill={conversation.pinnedAt ? 'currentColor' : 'none'} />
-                  </button>
-                  <button
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      void removeConversation(conversation.id)
-                    }}
-                    title={t('conversationActions.delete')}
-                    type="button"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </span>
-              </div>
-              )
-            })}
+                  <span className="history-item-actions">
+                    <button
+                      className={conversation.pinnedAt ? 'active' : ''}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        void toggleConversationPin(conversation)
+                      }}
+                      title={t(conversation.pinnedAt ? 'conversationActions.unpin' : 'conversationActions.pin')}
+                      type="button"
+                    >
+                      <Pin size={14} fill={conversation.pinnedAt ? 'currentColor' : 'none'} />
+                    </button>
+                    <button
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        void removeConversation(conversation.id)
+                      }}
+                      title={t('conversationActions.delete')}
+                      type="button"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </span>
+                </div>
+                )
+              }
+              return activeAssistantConversations.map((conversation) => (
+                <Fragment key={conversation.id}>
+                  {renderItem(conversation)}
+                  {(delegatedChildrenByParent.get(conversation.id) ?? []).map((child) => renderItem(child, true))}
+                </Fragment>
+              ))
+            })()}
           </div>
         </aside>
       )}

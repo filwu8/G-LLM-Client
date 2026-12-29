@@ -46,6 +46,9 @@
     "responding": "回复中",
     "responseReady": "回复完成",
     "responseFailed": "回复失败",
+    "delegated": "委派会话",
+    "delegatedBy": "由 {{assistant}} 委派",
+    "delegations": "{{count}} 个委派会话",
     "delete": "删除会话"
   },
   "app": {

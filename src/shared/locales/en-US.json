@@ -46,6 +46,9 @@
     "responding": "Responding",
     "responseReady": "Response ready",
     "responseFailed": "Response failed",
+    "delegated": "Delegated conversation",
+    "delegatedBy": "Delegated by {{assistant}}",
+    "delegations": "{{count}} delegated conversations",
     "delete": "Delete conversation"
   },
   "app": {

@@ -6,9 +6,21 @@
 
 import type { Assistant, AssistantDelegationContext } from './types'
 
+export const MAX_PARALLEL_DELEGATIONS = 4
+
 export interface DelegationDecision {
   target: Assistant
   nextContext: AssistantDelegationContext
+}
+
+export interface DelegationAssignment {
+  assistantId: string
+  task: string
+}
+
+export interface BatchDelegationDecision extends DelegationAssignment {
+  decision: DelegationDecision
+  childContext: AssistantDelegationContext
 }
 
 export function removeAssistantDelegationReferences(
@@ -57,6 +69,55 @@ export function authorizeAssistantDelegation(
       path: [...context.path, target.id],
       depth: context.depth + 1,
       remainingCalls: context.remainingCalls - 1
+    }
+  }
+}
+
+/**
+ * Authorize a parallel fan-out in one shot. Every assignment is checked against
+ * the *same* parent context — never against a context mutated by a sibling — so
+ * the call budget cannot be overspent by a race and sibling targets are not
+ * mistaken for cycles. Each child context carries only its own target on the
+ * path, while the parent context records the whole batch.
+ */
+export function authorizeAssistantDelegationBatch(
+  source: Assistant,
+  assignments: DelegationAssignment[],
+  assistants: Assistant[],
+  context: AssistantDelegationContext = createDelegationContext(source.id)
+): { decisions: BatchDelegationDecision[]; nextContext: AssistantDelegationContext } {
+  if (!Array.isArray(assignments) || assignments.length === 0) throw new Error('并行委派需要至少一项任务')
+  if (assignments.length > MAX_PARALLEL_DELEGATIONS) throw new Error(`并行委派一次最多 ${MAX_PARALLEL_DELEGATIONS} 项任务`)
+  if (context.remainingCalls < assignments.length) throw new Error('助手协作已达到本轮调用次数上限')
+  if (context.depth >= context.maxDepth) throw new Error('助手协作已达到最大调用深度')
+  const seen = new Set<string>()
+  const decisions: BatchDelegationDecision[] = []
+  for (const assignment of assignments) {
+    const assistantId = String(assignment?.assistantId ?? '').trim()
+    const task = String(assignment?.task ?? '').trim().slice(0, 8000)
+    if (!assistantId || !task) throw new Error('并行委派的每一项都需要 assistantId 和 task')
+    if (seen.has(assistantId)) throw new Error('并行委派中同一个助手不能重复出现')
+    seen.add(assistantId)
+    const decision = authorizeAssistantDelegation(source, assistantId, assistants, context)
+    decisions.push({
+      assistantId,
+      task,
+      decision,
+      childContext: {
+        ...context,
+        path: [...context.path, assistantId],
+        depth: context.depth + 1,
+        remainingCalls: context.remainingCalls - assignments.length
+      }
+    })
+  }
+  return {
+    decisions,
+    nextContext: {
+      ...context,
+      path: [...context.path, ...decisions.map((item) => item.assistantId)],
+      depth: context.depth + 1,
+      remainingCalls: context.remainingCalls - assignments.length
     }
   }
 }
