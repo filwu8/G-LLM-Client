@@ -2,9 +2,9 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-当前代码版本：[V2.0.44](docs/releases/v2.0.44.md)
+当前代码版本：[V2.0.45](docs/releases/v2.0.45.md)
 
-Microsoft Store 当前公开版以 [Microsoft Store 页面](https://apps.microsoft.com/detail/9MVD547V4ZN9) 为准；最近 GitHub 稳定发布：[V2.0.43](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.43)（2026-12-26）。macOS 请通过 [Mac App Store](https://apps.apple.com/app/id6830715482) 获取，由 Apple 签名并管理更新。
+Microsoft Store 当前公开版为 V2.0.44（以 [Microsoft Store 页面](https://apps.microsoft.com/detail/9MVD547V4ZN9) 为准）；最近 GitHub 稳定发布：[V2.0.44](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.44)（2026-12-29）。macOS 请通过 [Mac App Store](https://apps.apple.com/app/id6830715482) 获取，由 Apple 签名并管理更新。
 
 > V1.1.0 起采用 BUSL-1.1，允许个人和企业免费内部使用；各版本的转换日期以对应发布版本中附带的 `LICENSE` 为准。V1.0.10 及以前版本继续适用其发布标签中的 AGPL-3.0-only。
 
@@ -23,6 +23,13 @@ Microsoft Store 当前公开版以 [Microsoft Store 页面](https://apps.microso
 | 暗色主题 | 亮色主题 |
 | --- | --- |
 | ![暗色主题中的 PDF 压缩任务](./docs/images/gllm-dark-file-tools.png) | ![亮色主题中的 PDF 压缩任务](./docs/images/gllm-light-file-tools.png) |
+
+## V2.0.45 帷幄多助手调度、审批隔离与授权撤销
+
+- 内置总控助手「帷幄」可把复杂任务拆给专业助手：每次委派生成独立持久化子会话，结果、失败与审批来源都留在对应分支，侧栏可展开查看并直接切换；支持并行派单，单个子任务失败不影响兄弟任务。
+- 面向助手很多的情况补齐授权、发现与预算三层：授权列表可搜索、分组与按结果全选，不再有授权名额上限；总控提示词保持精简，按需调用只读分页目录查找助手，不泄露系统提示词或凭据；每轮调用上限、单次并行上限与委派最大深度都可在设置中调整，并保留循环链路检测。
+- 子助手审批带独立会话与来源标注，「总是允许」默认只授权该助手，也可显式选择整个文件夹；手动写入的拒绝规则始终最终优先。
+- 设置 → 个性设置新增「已记住的授权规则」，按工作区查看所有已保存规则及生效范围，支持逐条撤销或二次确认清空，撤销后立即重新询问，无需手动编辑配置文件或删除助手。
 
 ## V2.0.44 消息投递、分级编辑与 Mac App Store 分发
 

@@ -2,9 +2,9 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-Current code version: [V2.0.44](docs/releases/v2.0.44.md)
+Current code version: [V2.0.45](docs/releases/v2.0.45.md)
 
-Current public Microsoft Store version follows the [Microsoft Store listing](https://apps.microsoft.com/detail/9MVD547V4ZN9). Latest GitHub stable release: [V2.0.43](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.43), released on 2026-12-26. macOS is available through the [Mac App Store](https://apps.apple.com/app/id6830715482), signed and updated by Apple.
+Current public Microsoft Store version is V2.0.44 (see the [Microsoft Store listing](https://apps.microsoft.com/detail/9MVD547V4ZN9)). Latest GitHub stable release: [V2.0.44](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.44), released on 2026-12-29. macOS is available through the [Mac App Store](https://apps.apple.com/app/id6830715482), signed and updated by Apple.
 
 > Starting with V1.1.0, the source is licensed under BUSL-1.1 for free personal and internal business use; each version's conversion date is defined by the `LICENSE` included with that release. V1.0.10 and earlier remain under the AGPL-3.0-only license included in their release tags.
 
@@ -23,6 +23,13 @@ Local file tools can generate, modify, and compress files in a conversation. Lig
 | Dark theme | Light theme |
 | --- | --- |
 | ![PDF compression task in the dark theme](./docs/images/gllm-dark-file-tools.png) | ![PDF compression task in the light theme](./docs/images/gllm-light-file-tools.png) |
+
+## V2.0.45 Scalable Assistant Delegation, Scoped Approvals and Grant Revocation
+
+- The built-in orchestrator "Weiwo" breaks complex tasks into independent, persisted child conversations owned by each target assistant. Results, failures and approval sources stay on their own branch, visible in the sidebar with direct navigation; parallel dispatch lets one sibling fail without cancelling the others.
+- Very large assistant rosters are handled in three layers: a searchable, grouped delegate selector with no authorization cap; a compact orchestrator prompt plus a read-only paginated directory tool that never leaks system prompts or credentials; and configurable per-run call budget, parallel batch limit and delegation depth, with cycle detection preserved.
+- Delegated approvals carry their own conversation and source labeling. "Always allow" defaults to the child assistant only, with an explicit option for the whole folder, while manually configured deny rules always take precedence.
+- Settings → Personalization now lists every remembered allow rule grouped by workspace with its scope, supporting single-rule revocation or a two-step clear-all. Revoking takes effect immediately without editing configuration files or deleting an assistant.
 
 ## V2.0.44 Reliable Message Delivery, Graded Editing and Mac App Store
 
