@@ -23,7 +23,7 @@ async function readRepoFile(relativePath: string): Promise<string> {
 test('GitHub release workflow builds, signs, notarizes and Gatekeeper-verifies macOS DMG/ZIP', async () => {
   const workflow = await readRepoFile('.github/workflows/release.yml')
   assert.match(workflow, /id:\s*macos/u)
-  assert.match(workflow, /os:\s*macos-latest/u)
+  assert.match(workflow, /os:\s*macos-15-intel/u)
   assert.match(workflow, /package_script:\s*package:mac/u)
   assert.match(workflow, /scripts\/verify-macos-notarization\.mjs/u)
   assert.match(workflow, /secrets\.MAC_CSC_LINK/u)
