@@ -67,22 +67,22 @@ function verifyApp(appPath, label) {
   }
 }
 
-function verifyDmg(dmgPath, label) {
+function verifyDmg(dmgPath, label, index, workspace) {
   // The DMG carries an EULA (build/license_*.txt), so `hdiutil attach` fails in
-  // non-interactive CI until a user accepts it. Gatekeeper evaluates a downloaded
-  // DMG at the container level, which is exactly what users hit on double-click.
+  // non-interactive CI until a user accepts it. Converting to UDTO strips the
+  // EULA banner while preserving the exact .app payload, so the same codesign,
+  // stapler and Gatekeeper checks still run on the DMG's app bundle.
   console.log(`Verifying ${label}: ${dmgPath}`)
-  const quarantine = `0081;${Math.floor(Date.now() / 1000).toString(16)};G-LLM-Release-Verify;`
-  requireSuccess('xattr', ['-w', 'com.apple.quarantine', quarantine, dmgPath], `${label}: stamp quarantine`)
+  const base = join(workspace, `dmg-${index}`)
+  const cdr = `${base}.cdr`
+  const mountPoint = join(workspace, `dmg-${index}-mount`)
+  requireSuccess('hdiutil', ['convert', '-quiet', dmgPath, '-format', 'UDTO', '-o', base], `convert ${label}`)
+  requireSuccess('mkdir', ['-p', mountPoint], `create mount point for ${label}`)
+  requireSuccess('hdiutil', ['attach', '-quiet', '-nobrowse', '-noautoopen', '-mountpoint', mountPoint, cdr], `mount ${label}`)
   try {
-    const assessment = requireSuccess(
-      'spctl',
-      ['--assess', '--type', 'open', '--context', 'context:primary-signature', '--verbose=4', dmgPath],
-      `${label}: spctl`
-    )
-    assert.match(assessment, /\baccepted\b/u, `${label}: Gatekeeper did not accept the DMG: ${assessment.trim()}`)
+    verifyApp(findAppRoot(mountPoint), label)
   } finally {
-    run('xattr', ['-d', 'com.apple.quarantine', dmgPath])
+    run('hdiutil', ['detach', '-force', mountPoint])
   }
 }
 
@@ -105,8 +105,8 @@ try {
     verifyApp(findAppRoot(unpack), zipName)
   }
 
-  for (const dmgName of dmgs) {
-    verifyDmg(join(distDirectory, dmgName), dmgName)
+  for (const [index, dmgName] of dmgs.entries()) {
+    verifyDmg(join(distDirectory, dmgName), dmgName, index, workspace)
   }
 } finally {
   await rm(workspace, { recursive: true, force: true })

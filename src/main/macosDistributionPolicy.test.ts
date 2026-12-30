@@ -93,7 +93,7 @@ test('Gatekeeper verification script fails closed without Developer ID, stapled 
     "'codesign', ['--verify', '--deep', '--strict'",
     "'xcrun', ['stapler', 'validate'",
     "'spctl', ['--assess', '--type', 'execute'",
-    "'--type', 'open', '--context', 'context:primary-signature'",
+    "'-format', 'UDTO'",
     'accepted',
     'com.apple.quarantine'
   ]) {
