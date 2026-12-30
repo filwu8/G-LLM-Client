@@ -13,7 +13,7 @@ import { readFile } from 'node:fs/promises'
 // failure path, where a second error would bury the first one.
 
 const MAX_ANNOTATIONS = 8 // GitHub renders at most 10 error annotations per step
-const MAX_MESSAGE_CHARS = 1200 // longer bodies are truncated by the UI anyway
+const MAX_MESSAGE_CHARS = 3000 // keep enough tail to include the actual error after download progress lines
 const TAIL_LINES = 25
 
 const logPath = process.argv[2]
@@ -140,7 +140,10 @@ function report(text) {
   // A run can also die before writing any TAP (missing dependency, crashed worker).
   // The tail is then the only evidence, so it is worth one annotation.
   if (used < MAX_ANNOTATIONS) {
-    const tail = lines.filter(line => line.trim() !== '').slice(-TAIL_LINES).join('\n')
+    const tail = lines
+      .filter(line => line.trim() !== '' && !/progress=\d+%/u.test(line))
+      .slice(-TAIL_LINES)
+      .join('\n')
     if (tail.trim()) annotate(`last ${TAIL_LINES} non-empty lines of ${logPath}:\n${tail}`)
   }
 }
