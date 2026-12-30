@@ -212,8 +212,15 @@ jobs:
         run: node scripts/verify-packaged-native.mjs --platform ${{ matrix.id }}
 
       - name: Verify macOS Developer ID signature, notarization and Gatekeeper
+        id: verify-mac
         if: matrix.id == 'macos'
-        run: node scripts/verify-macos-notarization.mjs dist
+        shell: bash
+        run: node scripts/verify-macos-notarization.mjs dist 2>&1 | tee verify-mac.log
+
+      - name: Report macOS verification failures
+        if: failure() && steps.verify-mac.outcome == 'failure'
+        shell: bash
+        run: node scripts/report-tap-failures.mjs verify-mac.log
 
       - name: Verify packaged updater source
         shell: bash
