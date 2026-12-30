@@ -67,6 +67,25 @@ function verifyApp(appPath, label) {
   }
 }
 
+function verifyDmg(dmgPath, label) {
+  // The DMG carries an EULA (build/license_*.txt), so `hdiutil attach` fails in
+  // non-interactive CI until a user accepts it. Gatekeeper evaluates a downloaded
+  // DMG at the container level, which is exactly what users hit on double-click.
+  console.log(`Verifying ${label}: ${dmgPath}`)
+  const quarantine = `0081;${Math.floor(Date.now() / 1000).toString(16)};G-LLM-Release-Verify;`
+  requireSuccess('xattr', ['-w', 'com.apple.quarantine', quarantine, dmgPath], `${label}: stamp quarantine`)
+  try {
+    const assessment = requireSuccess(
+      'spctl',
+      ['--assess', '--type', 'open', '--context', 'context:primary-signature', '--verbose=4', dmgPath],
+      `${label}: spctl`
+    )
+    assert.match(assessment, /\baccepted\b/u, `${label}: Gatekeeper did not accept the DMG: ${assessment.trim()}`)
+  } finally {
+    run('xattr', ['-d', 'com.apple.quarantine', dmgPath])
+  }
+}
+
 const files = (await readdir(distDirectory)).sort()
 const metadata = 'latest-mac.yml'
 assert.ok(files.includes(metadata), `Missing ${metadata} in ${distDirectory}`)
@@ -86,15 +105,8 @@ try {
     verifyApp(findAppRoot(unpack), zipName)
   }
 
-  for (const [index, dmgName] of dmgs.entries()) {
-    const mountPoint = join(workspace, `dmg-${index}`)
-    requireSuccess('mkdir', ['-p', mountPoint], `create mount point for ${dmgName}`)
-    requireSuccess('hdiutil', ['attach', '-nobrowse', '-noautoopen', '-mountpoint', mountPoint, join(distDirectory, dmgName)], `mount ${dmgName}`)
-    try {
-      verifyApp(findAppRoot(mountPoint), dmgName)
-    } finally {
-      run('hdiutil', ['detach', '-force', mountPoint])
-    }
+  for (const dmgName of dmgs) {
+    verifyDmg(join(distDirectory, dmgName), dmgName)
   }
 } finally {
   await rm(workspace, { recursive: true, force: true })
