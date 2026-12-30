@@ -26,7 +26,7 @@ Local file tools can generate, modify, and compress files in a conversation. Lig
 
 ## V2.0.46 Signed and Notarized macOS Releases
 
-- GitHub Releases again publish x64 / arm64 macOS DMG and ZIP packages signed with `Developer ID Application: Learning Machines LLC` and notarized by Apple, so double-clicking the downloaded app no longer shows an "unidentified developer" warning. Mac App Store remains a separate channel.
+- GitHub Releases again publish x64 / arm64 macOS DMG and ZIP packages signed with `Developer ID Application: GPROPHET LIMITED (AYSK9XHCD8)` and notarized by Apple, so double-clicking the downloaded app no longer shows an "unidentified developer" warning. Mac App Store remains a separate channel.
 - Releases fail closed when Apple credentials are missing or when the unpacked `.app` fails Developer ID identity, stapled ticket or Gatekeeper `spctl --assess` `accepted` verification; unsigned packages are never published as a fallback.
 - In-app update messaging distinguishes notarized GitHub builds (version check and manual download) from Mac App Store builds (Store-managed updates).
 

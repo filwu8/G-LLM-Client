@@ -26,7 +26,7 @@ Microsoft Store 当前公开版为 V2.0.44（以 [Microsoft Store 页面](https:
 
 ## V2.0.46 macOS 签名公证与分发修正
 
-- GitHub Releases 恢复发布 macOS x64 / arm64 的 DMG 与 ZIP，使用 `Developer ID Application: Learning Machines LLC` 签名并经 Apple 公证（notarization），双击启动不再出现「无法验证开发者」提示；Mac App Store 保持独立上架渠道。
+- GitHub Releases 恢复发布 macOS x64 / arm64 的 DMG 与 ZIP，使用 `Developer ID Application: GPROPHET LIMITED (AYSK9XHCD8)` 签名并经 Apple 公证（notarization），双击启动不再出现「无法验证开发者」提示；Mac App Store 保持独立上架渠道。
 - 发布前强制校验 Apple 凭据，并对 ZIP 解包与 DMG 挂载后的 `.app` 检查 Developer ID 身份、公证票据 staple 与 Gatekeeper `spctl --assess` 为 `accepted`；任一项不满足即中止发布，不会降级成未签名包。
 - 客户端更新提示按构建来源区分：GitHub 公证版保留版本检查与手动下载，Mac App Store 版仍由商店管理更新。
 

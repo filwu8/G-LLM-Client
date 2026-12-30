@@ -224,7 +224,7 @@
       },
       "icon": "build/icon-mac.png",
       "category": "public.app-category.productivity",
-      "identity": "Developer ID Application: Learning Machines LLC",
+      "identity": "Developer ID Application: GPROPHET LIMITED (AYSK9XHCD8)",
       "forceCodeSigning": true,
       "hardenedRuntime": true,
       "target": [

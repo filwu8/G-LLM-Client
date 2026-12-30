@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const distDirectory = resolve(process.argv[2] ?? 'dist')
-const expectedIdentity = 'Developer ID Application: Learning Machines LLC'
+const expectedIdentity = 'Developer ID Application: GPROPHET LIMITED (AYSK9XHCD8)'
 const version = String(JSON.parse(await readFile('package.json', 'utf8')).version ?? '').trim()
 
 function run(command, args, options = {}) {

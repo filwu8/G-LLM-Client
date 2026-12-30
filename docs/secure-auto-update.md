@@ -2,7 +2,7 @@
 
 G-LLM Client 使用公开的 GitHub Releases 作为 Windows、macOS 与 Linux 的版本与更新源。V2.0.6 延续此前无商业代码签名证书的发布方式，并作为 Windows 自动更新的桥接版本：用户需手动安装 V2.0.6 一次，此后 Windows 客户端会在后台下载更高版本，并在重启或正常退出时安装。
 
-macOS 的 GitHub Releases 安装包（x64 / arm64 的 DMG 与 ZIP）自 V2.0.46 起使用 `Developer ID Application: Learning Machines LLC` 签名并经 Apple 公证（notarization），同时校验 stapled ticket 与 `spctl --assess` 为 `accepted`，双击启动不再出现「无法验证开发者」提示。Mac App Store 是另一条独立渠道，由 Apple 重签并管理更新。Linux 保留版本检查和手动下载。
+macOS 的 GitHub Releases 安装包（x64 / arm64 的 DMG 与 ZIP）自 V2.0.46 起使用 `Developer ID Application: GPROPHET LIMITED (AYSK9XHCD8)` 签名并经 Apple 公证（notarization），同时校验 stapled ticket 与 `spctl --assess` 为 `accepted`，双击启动不再出现「无法验证开发者」提示。Mac App Store 是另一条独立渠道，由 Apple 重签并管理更新。Linux 保留版本检查和手动下载。
 
 ## 当前平台行为
 
@@ -65,7 +65,7 @@ Windows 正式安装包尚无 Authenticode 签名，可能显示未知发布者�
 
 在 `production-release` Environment 配置：
 
-- `MAC_CSC_LINK`：`Developer ID Application: Learning Machines LLC` 的 `.p12` 文件（base64 或文件内容，供 `CSC_LINK` 使用）。
+- `MAC_CSC_LINK`：`Developer ID Application: GPROPHET LIMITED (AYSK9XHCD8)` 的 `.p12` 文件（base64 或文件内容，供 `CSC_LINK` 使用）。
 - `MAC_CSC_KEY_PASSWORD`：`.p12` 密码（供 `CSC_KEY_PASSWORD` 使用）。
 - `APPLE_API_KEY`：App Store Connect API 的 `.p8` 私钥内容，工作流写入 `$RUNNER_TEMP/apple-api-key.p8` 并以路径传给 `notarytool --key`。
 - `APPLE_API_KEY_ID`：API Key ID。

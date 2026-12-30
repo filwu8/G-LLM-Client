@@ -76,7 +76,7 @@ test('package.json pins Developer ID signing, hardened runtime and notarization 
     build: { mac: Record<string, unknown> }
   }
   const mac = pkg.build.mac
-  assert.equal(mac.identity, 'Developer ID Application: Learning Machines LLC')
+  assert.equal(mac.identity, 'Developer ID Application: GPROPHET LIMITED (AYSK9XHCD8)')
   assert.equal(mac.forceCodeSigning, true)
   assert.equal(mac.hardenedRuntime, true)
   assert.notEqual(mac.notarize, false, 'notarization must never be disabled')
