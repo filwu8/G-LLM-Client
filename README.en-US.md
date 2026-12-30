@@ -4,7 +4,7 @@
 
 Current code version: [V2.0.46](docs/releases/v2.0.46.md)
 
-Current public Microsoft Store version is V2.0.44 (see the [Microsoft Store listing](https://apps.microsoft.com/detail/9MVD547V4ZN9); V2.0.45 is in certification). Latest GitHub stable release: [V2.0.45](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.45), released on 2026-12-30. macOS builds on [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases) are Developer ID signed and notarized by Apple (x64 / arm64 DMG and ZIP, no Gatekeeper warning on launch); the [Mac App Store](https://apps.apple.com/app/id6830715482) is a separate distribution channel.
+Current public Microsoft Store version is V2.0.45 (see the [Microsoft Store listing](https://apps.microsoft.com/detail/9MVD547V4ZN9); V2.0.46 is in certification). Latest GitHub stable release: [V2.0.46](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.46), released on 2026-12-30. macOS builds on [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases) are Developer ID signed and notarized by Apple (x64 / arm64 DMG and ZIP, no Gatekeeper warning on launch); the [Mac App Store](https://apps.apple.com/app/id6830715482) is a separate distribution channel.
 
 > Starting with V1.1.0, the source is licensed under BUSL-1.1 for free personal and internal business use; each version's conversion date is defined by the `LICENSE` included with that release. V1.0.10 and earlier remain under the AGPL-3.0-only license included in their release tags.
 

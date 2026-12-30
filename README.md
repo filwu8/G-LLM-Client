@@ -4,7 +4,7 @@
 
 当前代码版本：[V2.0.46](docs/releases/v2.0.46.md)
 
-Microsoft Store 当前公开版为 V2.0.44（以 [Microsoft Store 页面](https://apps.microsoft.com/detail/9MVD547V4ZN9) 为准，V2.0.45 已提交认证）；最近 GitHub 稳定发布：[V2.0.45](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.45)（2026-12-30）。macOS 可从 [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases) 下载经 Developer ID 签名与 Apple 公证的 DMG/ZIP（x64 / arm64，双击不弹「无法验证开发者」）；[Mac App Store](https://apps.apple.com/app/id6830715482) 为独立上架渠道。
+Microsoft Store 当前公开版为 V2.0.45（以 [Microsoft Store 页面](https://apps.microsoft.com/detail/9MVD547V4ZN9) 为准，V2.0.46 已提交认证）；最近 GitHub 稳定发布：[V2.0.46](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.46)（2026-12-30）。macOS 可从 [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases) 下载经 Developer ID 签名与 Apple 公证的 DMG/ZIP（x64 / arm64，双击不弹「无法验证开发者」）；[Mac App Store](https://apps.apple.com/app/id6830715482) 为独立上架渠道。
 
 > V1.1.0 起采用 BUSL-1.1，允许个人和企业免费内部使用；各版本的转换日期以对应发布版本中附带的 `LICENSE` 为准。V1.0.10 及以前版本继续适用其发布标签中的 AGPL-3.0-only。
 
