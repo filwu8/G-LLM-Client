@@ -76,7 +76,9 @@ test('package.json pins Developer ID signing, hardened runtime and notarization 
     build: { mac: Record<string, unknown> }
   }
   const mac = pkg.build.mac
-  assert.equal(mac.identity, 'Developer ID Application: GPROPHET LIMITED (AYSK9XHCD8)')
+  // electron-builder/@electron/osx-sign expects the qualifier without the
+  // "Developer ID Application:" prefix; it adds the certificate-type prefix itself.
+  assert.equal(mac.identity, 'GPROPHET LIMITED (AYSK9XHCD8)')
   assert.equal(mac.forceCodeSigning, true)
   assert.equal(mac.hardenedRuntime, true)
   assert.notEqual(mac.notarize, false, 'notarization must never be disabled')
