@@ -41,17 +41,17 @@ overrides:
   # older callable APIs used by unrelated legacy build dependencies.
   # 11.0.7 and below let escape() output match more than intended
   # (GHSA-c859-jr93-m5j4), which blocks `pnpm audit --audit-level low`.
-  'minimatch@9': 11.0.12
-  'minimatch@10': 11.0.12
-  minimatch: 11.0.12
+  'minimatch@9': 11.0.25
+  'minimatch@10': 11.0.25
+  minimatch: 11.0.25
   # Remove the legacy got/cache and global-agent/sprintf-js download chains.
   '@electron/get': 5.1.0
   'brace-expansion@1': 1.1.21
   'brace-expansion@2': 2.1.7
   'brace-expansion@5': 5.0.12
   # app-builder-lib's tar 7.x chain has a long list of extraction advisories;
-  # 8.1.9 fixes GHSA-4fq2-59rh-c7cw (symlink escape on Linux/macOS).
-  tar: 8.1.9
+  # 8.2.2 fixes GHSA-4fq2-59rh-c7cw, GHSA-q375-c72j-q2hj and GHSA-h4px-73qx-fmc4.
+  tar: 8.2.2
   # @malept/cross-spawn-promise pulls cross-spawn 7.0.x, which allows argument
   # injection when spawning batch files on Windows (GHSA-m6qr-m48x-3xhh).
   'cross-spawn': 7.1.2
