@@ -107,8 +107,20 @@ function readSummary(lines) {
   return parts.join(', ')
 }
 
+function redact(text) {
+  let safe = text
+  // Credentials can appear verbatim in tool failure lines (e.g. `security import ... -P <password>`);
+  // annotations are public even though job logs are admin-only.
+  for (const value of (process.env.GLLM_REDACT || '').split(',')) {
+    if (value.trim().length >= 8) safe = safe.split(value.trim()).join('[REDACTED]')
+  }
+  return safe
+    .replace(/(-P\s+|--password[= ])(\S+)/g, '$1[REDACTED]')
+    .replace(/\b(-----BEGIN [A-Z ]*PRIVATE KEY-----)[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----)\b/g, '$1[REDACTED]$2')
+}
+
 function report(text) {
-  const lines = text.replace(/\r\n/g, '\n').split('\n')
+  const lines = redact(text).replace(/\r\n/g, '\n').split('\n')
   const failures = readFailures(lines)
   const summary = readSummary(lines)
   let used = 0

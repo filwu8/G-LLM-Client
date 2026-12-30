@@ -204,6 +204,8 @@ jobs:
       - name: Report package failures
         if: failure() && steps.package.outcome == 'failure'
         shell: bash
+        env:
+          GLLM_REDACT: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
         run: node scripts/report-tap-failures.mjs package.log
 
       - name: Verify packaged native dependencies
