@@ -2,9 +2,9 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-Current code version: [V2.0.45](docs/releases/v2.0.45.md)
+Current code version: [V2.0.46](docs/releases/v2.0.46.md)
 
-Current public Microsoft Store version is V2.0.44 (see the [Microsoft Store listing](https://apps.microsoft.com/detail/9MVD547V4ZN9)). Latest GitHub stable release: [V2.0.44](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.44), released on 2026-12-29. macOS is available through the [Mac App Store](https://apps.apple.com/app/id6830715482), signed and updated by Apple.
+Current public Microsoft Store version is V2.0.44 (see the [Microsoft Store listing](https://apps.microsoft.com/detail/9MVD547V4ZN9); V2.0.45 is in certification). Latest GitHub stable release: [V2.0.45](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.45), released on 2026-12-30. macOS builds on [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases) are Developer ID signed and notarized by Apple (x64 / arm64 DMG and ZIP, no Gatekeeper warning on launch); the [Mac App Store](https://apps.apple.com/app/id6830715482) is a separate distribution channel.
 
 > Starting with V1.1.0, the source is licensed under BUSL-1.1 for free personal and internal business use; each version's conversion date is defined by the `LICENSE` included with that release. V1.0.10 and earlier remain under the AGPL-3.0-only license included in their release tags.
 
@@ -23,6 +23,12 @@ Local file tools can generate, modify, and compress files in a conversation. Lig
 | Dark theme | Light theme |
 | --- | --- |
 | ![PDF compression task in the dark theme](./docs/images/gllm-dark-file-tools.png) | ![PDF compression task in the light theme](./docs/images/gllm-light-file-tools.png) |
+
+## V2.0.46 Signed and Notarized macOS Releases
+
+- GitHub Releases again publish x64 / arm64 macOS DMG and ZIP packages signed with `Developer ID Application: Learning Machines LLC` and notarized by Apple, so double-clicking the downloaded app no longer shows an "unidentified developer" warning. Mac App Store remains a separate channel.
+- Releases fail closed when Apple credentials are missing or when the unpacked `.app` fails Developer ID identity, stapled ticket or Gatekeeper `spctl --assess` `accepted` verification; unsigned packages are never published as a fallback.
+- In-app update messaging distinguishes notarized GitHub builds (version check and manual download) from Mac App Store builds (Store-managed updates).
 
 ## V2.0.45 Scalable Assistant Delegation, Scoped Approvals and Grant Revocation
 
@@ -399,7 +405,7 @@ Windows Shell uses system CMD batch syntax; macOS/Linux use sh. Python runs dire
 - Automatic system light/dark theming with manual overrides, plus a gold theme unlocked by a valid official G-LLM API key.
 - Frosted-glass modal backdrops and progressive entry animations, with reduced-motion preference support.
 - Privacy-friendly anonymous telemetry. The client only sends anonymous metadata and does not collect chat content, API keys, file content, screenshot content, knowledge base content, or memory content. Users can disable telemetry in settings.
-- Updates. Windows checks GitHub Releases and downloads updates in the background, then installs on restart or app exit. macOS is installed and updated through the Mac App Store; Linux keeps version checking with manual downloads.
+- Updates. Windows checks GitHub Releases and downloads updates in the background, then installs on restart or app exit. macOS GitHub builds are Developer ID signed and notarized with version checking and manual downloads; Mac App Store builds are updated by the Store; Linux keeps version checking with manual downloads.
 
 ## Desktop Resident Behavior
 
@@ -416,7 +422,7 @@ The client includes the following resident desktop behavior:
 - Single-instance protection is enabled. Launching the shortcut again brings the existing app to the front instead of starting another process.
 - Main-process logs are written to `%APPDATA%/G-LLM/logs/main.log`. Settings can also export a credential-redacted JSON diagnostic report with recent structured run timelines, token usage, retries, and failure categories.
 
-> V2.0.6 is the first Windows automatic-update bridge release and must be installed manually once. Later Windows releases can update inside the client. Windows packages are not commercially code-signed yet; macOS is distributed and signed through the Mac App Store, and Linux remains manual-download.
+> V2.0.6 is the first Windows automatic-update bridge release and must be installed manually once. Later Windows releases can update inside the client. Windows packages are not commercially code-signed yet; macOS GitHub builds are Developer ID signed and notarized, Mac App Store builds are re-signed by Apple, and Linux remains manual-download.
 
 ## Development
 
@@ -434,10 +440,11 @@ Build:
 ```bash
 pnpm build
 pnpm package:win
+pnpm package:mac
 pnpm package:linux
 ```
 
-Build artifacts are written to `dist/`. GitHub Actions creates Windows and Linux packages with updater metadata, SHA-256 manifests, and provenance; macOS is built, signed, and published independently through the Mac App Store. Windows supports in-app updates, while Linux remains manual-download. See [Automatic updates and releases](./docs/secure-auto-update.md) for the enforced controls.
+Build artifacts are written to `dist/`. GitHub Actions creates Windows, macOS, and Linux packages with updater metadata, SHA-256 manifests, and provenance; macOS releases fail closed unless Developer ID signing, a stapled notarization ticket, and Gatekeeper `accepted` are verified. Windows supports in-app updates, while macOS GitHub builds and Linux remain manual-download. See [Automatic updates and releases](./docs/secure-auto-update.md) for the enforced controls.
 
 ## API Contract
 

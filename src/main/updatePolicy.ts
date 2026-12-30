@@ -25,11 +25,15 @@ export interface StoreDestination {
   url: string
 }
 
-// macOS is distributed exclusively through Mac App Store, so its update flow
-// must never fall back to GitHub Releases or the website download page.
-export function resolveStoreDestination(platform: NodeJS.Platform, windowsStore: boolean): StoreDestination | null {
+// Only Mac App Store builds are store-managed. Notarized GitHub Releases DMG/ZIP
+// builds stay on the manual download/update path instead of opening the App Store.
+export function resolveStoreDestination(
+  platform: NodeJS.Platform,
+  windowsStore: boolean,
+  macAppStore = false
+): StoreDestination | null {
   if (windowsStore) return { kind: 'microsoft', url: MICROSOFT_STORE_URL }
-  if (platform === 'darwin') return { kind: 'mac', url: MAC_APP_STORE_URL }
+  if (platform === 'darwin' && macAppStore) return { kind: 'mac', url: MAC_APP_STORE_URL }
   return null
 }
 

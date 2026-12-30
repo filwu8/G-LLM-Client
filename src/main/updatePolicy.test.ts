@@ -25,8 +25,9 @@ test('Store update links open the native product page, including private product
   assert.equal(target.searchParams.get('ProductId'), '9MVD547V4ZN9')
 })
 
-test('macOS updates are managed by Mac App Store and never point to GitHub downloads', () => {
-  const mac = resolveStoreDestination('darwin', false)
+test('notarized GitHub macOS builds stay on manual updates while MAS builds open Mac App Store', () => {
+  assert.equal(resolveStoreDestination('darwin', false, false), null)
+  const mac = resolveStoreDestination('darwin', false, true)
   assert.deepEqual(mac, { kind: 'mac', url: MAC_APP_STORE_URL })
   assert.equal(new URL(MAC_APP_STORE_URL).protocol, 'macappstore:')
   assert.match(MAC_APP_STORE_URL, /\/app\/id6830715482$/u)

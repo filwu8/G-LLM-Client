@@ -1,13 +1,13 @@
 # 自动更新与发布
 
-G-LLM Client 使用公开的 GitHub Releases 作为 Windows 与 Linux 的版本与更新源。V2.0.6 延续此前无商业代码签名证书的发布方式，并作为 Windows 自动更新的桥接版本：用户需手动安装 V2.0.6 一次，此后 Windows 客户端会在后台下载更高版本，并在重启或正常退出时安装。
+G-LLM Client 使用公开的 GitHub Releases 作为 Windows、macOS 与 Linux 的版本与更新源。V2.0.6 延续此前无商业代码签名证书的发布方式，并作为 Windows 自动更新的桥接版本：用户需手动安装 V2.0.6 一次，此后 Windows 客户端会在后台下载更高版本，并在重启或正常退出时安装。
 
-macOS 通过 Mac App Store 分发，由 Apple 管理安装、签名与更新；GitHub Releases 不再发布 macOS DMG/ZIP 或 `latest-mac.yml`，避免未签名安装包触发 Gatekeeper 提示。Linux 保留版本检查和手动下载。
+macOS 的 GitHub Releases 安装包（x64 / arm64 的 DMG 与 ZIP）自 V2.0.46 起使用 `Developer ID Application: Learning Machines LLC` 签名并经 Apple 公证（notarization），同时校验 stapled ticket 与 `spctl --assess` 为 `accepted`，双击启动不再出现「无法验证开发者」提示。Mac App Store 是另一条独立渠道，由 Apple 重签并管理更新。Linux 保留版本检查和手动下载。
 
 ## 当前平台行为
 
 - Windows 正式安装包使用 NSIS。客户端启动 30 秒后检查更新，之后每 12 小时检查一次；发现稳定版后自动后台下载。
-- macOS 通过 Mac App Store 分发与更新，不生成 DMG/ZIP 与 `latest-mac.yml`。
+- macOS GitHub 版生成 `latest-mac.yml` 与 x64 / arm64 的 DMG、ZIP；经 Developer ID 签名与公证，只提供版本检查和手动下载。Mac App Store 版由商店管理更新，客户端「检查更新」会打开 Mac App Store。
 - Linux 生成 AppImage 与 deb，只提供版本检查和手动下载。
 - 开发环境与未打包应用不会自动执行安装包。
 
@@ -20,7 +20,7 @@ macOS 通过 Mac App Store 分发，由 Apple 管理安装、签名与更新；G
 - 公开附件使用白名单收集，平台原生模块在打包后验证目标架构。
 - Release 发布后不得替换附件或移动标签；发现问题必须提高版本号发布修复版本。
 
-无证书发布不具备操作系统级发布者身份验证。Windows 可能显示未知发布者警告；macOS 由 Mac App Store 审核并由 Apple 重签，Gatekeeper 不会拦截。如果 GitHub 仓库、发布工作流或维护者账号被攻破，仅靠摘要和 provenance 不能替代 Authenticode 信任链。取得证书后应按本文后续章节恢复 Windows 平台签名。
+Windows 正式安装包尚无 Authenticode 签名，可能显示未知发布者警告；macOS GitHub 版由 Developer ID 签名并公证，Gatekeeper 判定 `accepted`，Mac App Store 版由 Apple 重签。如果 GitHub 仓库、发布工作流或维护者账号被攻破，仅靠摘要和 provenance 不能替代平台信任链；取得 Windows 证书后应按本文后续章节恢复 Authenticode 签名。
 
 ## 发布流程
 
@@ -28,7 +28,7 @@ macOS 通过 Mac App Store 分发，由 Apple 管理安装、签名与更新；G
 2. 更新 `package.json` 版本、许可证版本、README 和中英文发布说明。
 3. 在 Actions 中从 `main` 手动运行 `Client Release`。
 4. 输入与 `package.json` 完全一致的新标签，例如 `v2.0.6`，并输入 `RELEASE`。
-5. Windows 与 Linux 分别执行测试、生产依赖审计和正式打包；macOS 由 Mac App Store 渠道独立发布。
+5. Windows、macOS 与 Linux 分别执行测试、生产依赖审计和正式打包；macOS 在打包前强制检查 Apple 签名与公证凭据，打包后验证 Developer ID、stapled ticket 与 Gatekeeper `accepted`。
 6. 工作流验证原生模块架构与打包后的 GitHub 更新源，收集白名单附件并生成 SHA-256 与 artifact attestation。
 7. 最终任务再次验证全部摘要与来源证明，然后创建草稿、一次性上传附件并发布。
 
@@ -38,7 +38,8 @@ macOS 通过 Mac App Store 分发，由 Apple 管理安装、签名与更新；G
 - 标签格式或 `package.json` 版本不一致。
 - 标签或 Release 已存在。
 - 安装包中的平台原生模块与目标架构不匹配。
-- 更新元数据、安装包、AppImage/deb 缺失。
+- 更新元数据、安装包、DMG/ZIP、AppImage/deb 缺失。
+- macOS 缺少 Apple 签名或公证凭据、签名身份不是 Developer ID、公证票据未 staple 或 `spctl --assess` 不是 `accepted`。
 - SHA-256 或 provenance 验证失败。
 
 ## GitHub 发布保护
@@ -60,7 +61,17 @@ macOS 通过 Mac App Store 分发，由 Apple 管理安装、签名与更新；G
 
 证书发布者应与 `GPROPHET LIMITED` 一致。恢复 `forceCodeSigning` 后，工作流必须验证 Authenticode、受信任时间戳和更新安装包发布者。
 
-macOS 通过 Mac App Store 分发，由 Apple 签名并管理更新，不需要 Developer ID Application 证书或独立公证流程。
+## 取得证书后的升级（macOS）
+
+在 `production-release` Environment 配置：
+
+- `MAC_CSC_LINK`：`Developer ID Application: Learning Machines LLC` 的 `.p12` 文件（base64 或文件内容，供 `CSC_LINK` 使用）。
+- `MAC_CSC_KEY_PASSWORD`：`.p12` 密码（供 `CSC_KEY_PASSWORD` 使用）。
+- `APPLE_API_KEY`：App Store Connect API 的 `.p8` 私钥内容，工作流写入 `$RUNNER_TEMP/apple-api-key.p8` 并以路径传给 `notarytool --key`。
+- `APPLE_API_KEY_ID`：API Key ID。
+- `APPLE_API_ISSUER`：Issuer ID。
+
+`package.json` 的 `build.mac` 固定 `identity`、`forceCodeSigning: true`、`hardenedRuntime: true` 且不禁用 `notarize`。`scripts/verify-macos-notarization.mjs` 对 ZIP 解包与 DMG 挂载后的 `.app` 逐一执行 `codesign -dv`、`codesign --verify --deep --strict`、`xcrun stapler validate`，并写入 `com.apple.quarantine` 后执行 `spctl --assess --type execute`，任何一项失败即中止发布。Mac App Store 渠道使用独立的 Apple Distribution 证书与 provisioning profile，不由该流程覆盖。
 
 ## 验证公开附件
 
@@ -72,7 +83,7 @@ gh release verify v2.0.6 -R filwu8/G-LLM-Client
 gh release verify-asset v2.0.6 G-LLM-Client-Setup-2.0.6-x64.exe -R filwu8/G-LLM-Client
 ```
 
-同时使用 Release 中的 `SHA256SUMS-*.txt` 核对文件。取得证书后，还应在 Windows 检查 Authenticode 发布者；macOS 通过 Mac App Store 分发，由商店管理签名与更新。
+同时使用 Release 中的 `SHA256SUMS-*.txt` 核对文件。macOS 可解压 ZIP 或挂载 DMG 后执行 `spctl --assess --type execute --verbose=4 "G-LLM Client.app"`，应输出 `accepted`；取得 Windows 证书后还应检查 Authenticode 发布者。
 
 ## 错误发布或凭据泄露
 

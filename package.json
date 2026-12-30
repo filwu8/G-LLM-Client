@@ -1,6 +1,6 @@
 {
   "name": "g-llm-client",
-  "version": "2.0.45",
+  "version": "2.0.46",
   "description": "知言 · G-LLM Client desktop application",
   "main": "./out/main/index.js",
   "author": "GPROPHET LIMITED <licensing@gprophet.com>",
@@ -224,13 +224,13 @@
       },
       "icon": "build/icon-mac.png",
       "category": "public.app-category.productivity",
-      "identity": "-",
-      "forceCodeSigning": false,
+      "identity": "Developer ID Application: Learning Machines LLC",
+      "forceCodeSigning": true,
+      "hardenedRuntime": true,
       "target": [
         "dmg",
         "zip"
       ],
-      "notarize": false,
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist"
     },

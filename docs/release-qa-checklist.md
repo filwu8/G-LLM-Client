@@ -62,8 +62,9 @@
 - 关闭窗口、Dock 图标和菜单栏行为符合 macOS 常规习惯。
 - 从浏览器打开 `gllm://open?source=g-llm`，冷启动和已运行状态都能显示并聚焦主窗口。
 - 非白名单 `gllm` 链接不会触发深链接动作。
+- 从 GitHub Releases 下载 DMG/ZIP 后双击启动不出现「无法验证开发者」提示，`codesign -dv`、`xcrun stapler validate` 与 `spctl --assess --type execute` 均为 `accepted`；基础能力与 `gllm://` 协议唤起正常。
 - 从 Mac App Store 安装后双击启动不出现 Gatekeeper 提示，基础能力与 `gllm://` 协议唤起正常。
-- “关于本系统”显示 macOS 由 Mac App Store 管理更新，不尝试自动执行未签名更新。
+- “关于本系统”在 GitHub 版显示版本检查与手动下载，在 Mac App Store 版显示由商店管理更新；不尝试自动执行未签名更新。
 
 ## Linux 验收
 
@@ -80,5 +81,6 @@
 - Windows 未签名构建：过渡期允许发布，必须明确未知发布者风险，并记录安装包 SHA256 与 provenance。
 - Windows 签名构建：发布者必须为 `GPROPHET LIMITED`，并记录证书主体、签名时间戳和安装包 SHA256。
 - Microsoft Store/MSIX：账号、包名、发布状态单独记录。
-- Mac App Store：账号、应用 Apple ID、审核与发布状态单独记录；GitHub Releases 不再发布 macOS DMG/ZIP 与 `latest-mac.yml`。
+- macOS 签名公证构建：发布者必须为 `Developer ID Application: Learning Machines LLC`，并记录公证票据、Gatekeeper `accepted` 与安装包 SHA256；GitHub Releases 同时发布 x64 / arm64 DMG、ZIP 与 `latest-mac.yml`。
+- Mac App Store：账号、应用 Apple ID、审核与发布状态单独记录，与 GitHub 渠道相互独立。
 - Linux 正式发布：至少保留 AppImage 和 deb 两种产物，后续可补 apt 仓库。

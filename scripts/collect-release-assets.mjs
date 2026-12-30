@@ -12,15 +12,16 @@ const platform = process.argv[2]
 const sourceDirectory = process.argv[3] ?? 'dist'
 const outputDirectory = process.argv[4] ?? 'release-assets'
 
-if (platform === 'macos') {
-  throw new Error('macOS is distributed exclusively via Mac App Store; do not publish DMG/ZIP assets to GitHub Releases')
-}
-
 const policies = {
   windows: {
     metadata: 'latest.yml',
     requiredExtensions: ['.exe'],
     allowed: /^(?:G-LLM-Client.+\.(?:exe|exe\.blockmap)|latest\.yml)$/u
+  },
+  macos: {
+    metadata: 'latest-mac.yml',
+    requiredExtensions: ['.dmg', '.zip'],
+    allowed: /^(?:G-LLM-Client.+\.(?:dmg|dmg\.blockmap|zip|zip\.blockmap)|latest-mac\.yml)$/u
   },
   linux: {
     metadata: 'latest-linux.yml',

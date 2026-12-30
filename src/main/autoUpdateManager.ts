@@ -45,7 +45,7 @@ function getReleaseDetails(info: UpdateInfo): Pick<AppUpdateInfo, 'latestVersion
 }
 
 export class AutoUpdateManager {
-  private readonly store = resolveStoreDestination(process.platform, process.windowsStore === true)
+  private readonly store = resolveStoreDestination(process.platform, process.windowsStore === true, process.mas === true)
   private readonly storeManaged = this.store !== null
   private readonly storeUrl = this.store?.url ?? DOWNLOAD_PAGE_URL
   private readonly supported = supportsAutomaticUpdate(app.isPackaged, process.platform, this.storeManaged)

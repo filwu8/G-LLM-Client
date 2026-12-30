@@ -2,9 +2,9 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-当前代码版本：[V2.0.45](docs/releases/v2.0.45.md)
+当前代码版本：[V2.0.46](docs/releases/v2.0.46.md)
 
-Microsoft Store 当前公开版为 V2.0.44（以 [Microsoft Store 页面](https://apps.microsoft.com/detail/9MVD547V4ZN9) 为准）；最近 GitHub 稳定发布：[V2.0.44](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.44)（2026-12-29）。macOS 请通过 [Mac App Store](https://apps.apple.com/app/id6830715482) 获取，由 Apple 签名并管理更新。
+Microsoft Store 当前公开版为 V2.0.44（以 [Microsoft Store 页面](https://apps.microsoft.com/detail/9MVD547V4ZN9) 为准，V2.0.45 已提交认证）；最近 GitHub 稳定发布：[V2.0.45](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.45)（2026-12-30）。macOS 可从 [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases) 下载经 Developer ID 签名与 Apple 公证的 DMG/ZIP（x64 / arm64，双击不弹「无法验证开发者」）；[Mac App Store](https://apps.apple.com/app/id6830715482) 为独立上架渠道。
 
 > V1.1.0 起采用 BUSL-1.1，允许个人和企业免费内部使用；各版本的转换日期以对应发布版本中附带的 `LICENSE` 为准。V1.0.10 及以前版本继续适用其发布标签中的 AGPL-3.0-only。
 
@@ -23,6 +23,12 @@ Microsoft Store 当前公开版为 V2.0.44（以 [Microsoft Store 页面](https:
 | 暗色主题 | 亮色主题 |
 | --- | --- |
 | ![暗色主题中的 PDF 压缩任务](./docs/images/gllm-dark-file-tools.png) | ![亮色主题中的 PDF 压缩任务](./docs/images/gllm-light-file-tools.png) |
+
+## V2.0.46 macOS 签名公证与分发修正
+
+- GitHub Releases 恢复发布 macOS x64 / arm64 的 DMG 与 ZIP，使用 `Developer ID Application: Learning Machines LLC` 签名并经 Apple 公证（notarization），双击启动不再出现「无法验证开发者」提示；Mac App Store 保持独立上架渠道。
+- 发布前强制校验 Apple 凭据，并对 ZIP 解包与 DMG 挂载后的 `.app` 检查 Developer ID 身份、公证票据 staple 与 Gatekeeper `spctl --assess` 为 `accepted`；任一项不满足即中止发布，不会降级成未签名包。
+- 客户端更新提示按构建来源区分：GitHub 公证版保留版本检查与手动下载，Mac App Store 版仍由商店管理更新。
 
 ## V2.0.45 帷幄多助手调度、审批隔离与授权撤销
 
@@ -399,7 +405,7 @@ Windows Shell 使用系统 CMD 批处理语法，macOS/Linux 使用 sh；Python 
 - 三套主题：默认自动跟随系统亮色/暗色，也可手动选择；使用有效的官方 G-LLM API Key 时开放金色主题。
 - 弹窗体验：全屏弹窗统一使用毛玻璃背景和渐进式入场动画，并支持系统“减少动态效果”偏好。
 - 隐私友好的匿名统计：默认只上报匿名元数据，不采集聊天内容、API Key、文件内容、截图内容、知识库内容或记忆内容，用户可在设置中关闭。
-- 更新机制：Windows 会从 GitHub Releases 检查并后台下载更新，下载完成后可立即重启安装，也可在退出时安装；macOS 通过 Mac App Store 安装与更新；Linux 保留版本检查和手动下载。
+- 更新机制：Windows 会从 GitHub Releases 检查并后台下载更新，下载完成后可立即重启安装，也可在退出时安装；macOS GitHub 版经 Developer ID 签名与公证，保留版本检查和手动下载，Mac App Store 版由商店管理更新；Linux 保留版本检查和手动下载。
 
 ## 桌面常驻体验
 
@@ -416,7 +422,7 @@ Windows Shell 使用系统 CMD 批处理语法，macOS/Linux 使用 sh；Python 
 - 应用启用单进程保护；重复双击快捷方式会唤起已有窗口，不再启动多个进程。
 - 主进程日志写入 `%APPDATA%/G-LLM/logs/main.log`；设置页还可一键导出经过凭据脱敏的 JSON 诊断报告，其中包含最近任务的结构化执行时间线、Token、重试和失败分类。
 
-> V2.0.6 是首个 Windows 自动更新桥接版本，需要从官网下载并手动安装一次；从该版本开始，后续 Windows 版本可在客户端内更新。Windows 安装包目前未配置商业代码签名；macOS 由 Mac App Store 分发与签名，Linux 保持手动下载。
+> V2.0.6 是首个 Windows 自动更新桥接版本，需要从官网下载并手动安装一次；从该版本开始，后续 Windows 版本可在客户端内更新。Windows 安装包目前未配置商业代码签名；macOS GitHub 版由 Developer ID 签名并经过 Apple 公证，Mac App Store 版由 Apple 重签，Linux 保持手动下载。
 
 ## Development
 
@@ -441,10 +447,11 @@ pnpm dev
 ```bash
 pnpm build
 pnpm package:win
+pnpm package:mac
 pnpm package:linux
 ```
 
-构建产物输出到 `dist/`。正式 GitHub Release 由 GitHub Actions 构建 Windows 与 Linux 安装包，并生成更新元数据、SHA-256 和来源证明；macOS 通过 Mac App Store 渠道独立构建、签名与发布。Windows 启用客户端内更新，Linux 保持手动更新。完整控制见[自动更新与发布](./docs/secure-auto-update.md)。
+构建产物输出到 `dist/`。正式 GitHub Release 由 GitHub Actions 构建 Windows、macOS 与 Linux 安装包，并生成更新元数据、SHA-256 和来源证明；macOS 在发布前强制验证 Developer ID 签名、stapled 公证票据与 Gatekeeper `accepted`。Windows 启用客户端内更新，macOS GitHub 版与 Linux 保持手动更新。完整控制见[自动更新与发布](./docs/secure-auto-update.md)。
 
 ## API Contract
 
