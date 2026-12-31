@@ -27,7 +27,7 @@
  * cannot: `deny` is checked first, in its own pass.
  */
 
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   MAX_PERMISSION_RULES,
@@ -89,6 +89,10 @@ const grants = new Map<string, GrantedPermissionRule[]>()
 let resolveStorageDirectory: (() => string) | null = null
 let loadedDirectory: string | null = null
 
+// Raw workspace-root spelling -> canonical store key. Repeated list/remember
+// calls must not pay a realpath syscall every time.
+const normalizedRootCache = new Map<string, string>()
+
 interface ConfiguredCache {
   path: string
   mtimeMs: number
@@ -99,7 +103,22 @@ let configuredCache: ConfiguredCache | null = null
 /** Windows paths are case-insensitive, so the scope key must be too. */
 function normalizeRoot(rootPath: string): string {
   const trimmed = String(rootPath ?? '').trim().replace(/[\\/]+$/, '')
-  return process.platform === 'win32' ? trimmed.toLowerCase() : trimmed
+  const cached = normalizedRootCache.get(trimmed)
+  if (cached !== undefined) return cached
+  // realpath folds platform aliases onto one physical spelling: macOS exposes
+  // /var as a symlink to /private/var and Windows runners report 8.3 short
+  // names (RUNNER~1) while delegation resolves the same directory to its long
+  // form. Remembering under one spelling and looking up under the other made
+  // a remembered grant invisible, so both sides must canonicalize identically.
+  let canonical = trimmed
+  try {
+    canonical = realpathSync(trimmed)
+  } catch {
+    // The workspace may not exist (yet); the trimmed spelling is the best key.
+  }
+  const key = process.platform === 'win32' ? canonical.toLowerCase() : canonical
+  normalizedRootCache.set(trimmed, key)
+  return key
 }
 
 /**
@@ -110,6 +129,7 @@ export function configureApprovalGrantStorage(resolveDirectory: (() => string) |
   resolveStorageDirectory = resolveDirectory
   loadedDirectory = null
   configuredCache = null
+  normalizedRootCache.clear()
 }
 
 function grantsFile(directory: string): string {

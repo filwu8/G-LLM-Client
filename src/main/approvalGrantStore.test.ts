@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -57,8 +57,31 @@ test('a grant is written through to disk and scoped to one workspace', () => {
   })
 })
 
-test('workspace scoping folds case on Windows only', () => {
-  // The scope key has to match how the filesystem compares paths, otherwise a
+test('a grant remembered through a path alias is found through the canonical path', () => {
+  withStore(() => {
+    // Runners hand out temporary directories through platform aliases: macOS
+    // exposes /var as a symlink to /private/var, and GitHub's Windows runners
+    // report C:\Users\RUNNER~1 while the same directory realpaths to
+    // C:\Users\runneradmin. Delegation resolves the workspace root with
+    // realpathSync, callers still hold the original spelling, and both must
+    // land on one store key or a remembered grant goes invisible.
+    const base = mkdtempSync(join(realpathSync(tmpdir()), 'gllm-grant-alias-'))
+    const alias = `${base}-alias`
+    symlinkSync(base, alias, process.platform === 'win32' ? 'junction' : 'dir')
+    try {
+      rememberApprovalGrant(alias, rule('shell', 'git status *', 'allow'))
+      // The canonical spelling must see the alias-remembered grant...
+      assert.deepEqual(listApprovalGrants(base).map((entry) => entry.resource), ['git status *'])
+      // ...and the alias spelling must keep working too.
+      assert.deepEqual(listApprovalGrants(alias).map((entry) => entry.resource), ['git status *'])
+    } finally {
+      rmSync(alias, { recursive: true, force: true })
+      rmSync(base, { recursive: true, force: true })
+    }
+  })
+})
+
+test('workspace scoping folds case on Windows only', () => {  // The scope key has to match how the filesystem compares paths, otherwise a
   // grant recorded for `C:/Work` silently stops applying to `c:/work`.
   withStore(() => {
     rememberApprovalGrant('/Work/Alpha', rule('edit', 'a.txt', 'allow'))
