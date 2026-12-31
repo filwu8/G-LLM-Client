@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 GPROPHET LIMITED — SPDX-License-Identifier: BUSL-1.1 */
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { spawn } from 'node:child_process'
 import { mkdtemp, writeFile, mkdir, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
@@ -109,3 +110,47 @@ test('long matching lines show the actual match and a precise follow-up line', a
   assert.match(result.records[0],/UNIQUE_TARGET/); assert.match(result.records[0],/startLine=1/)
   assert.ok(result.records[0].length<750)
 }))
+
+test('search_text inside an authorized linked folder reports results instead of hanging the main process', async () => {
+  const root = await mkdtemp(resolve(tmpdir(), 'gllm-linked-root-'))
+  const linked = await mkdtemp(resolve(tmpdir(), 'gllm-linked-folder-'))
+  const driverDir = await mkdtemp(resolve(tmpdir(), 'gllm-linked-driver-'))
+  try {
+    await mkdir(resolve(linked, 'sub', 'ignored'), { recursive: true })
+    await writeFile(resolve(linked, '.gitignore'), 'ignored/\n')
+    await writeFile(resolve(linked, 'sub', 'a.ts'), 'before\nneedle here\nafter\n')
+    await writeFile(resolve(linked, 'sub', 'ignored', 'hidden.ts'), 'needle hidden\n')
+    const moduleUrl = new URL('./workspaceRepository.ts', import.meta.url).href
+    const driver = resolve(driverDir, 'driver.mjs')
+    await writeFile(driver, [
+      `import { searchRepository } from ${JSON.stringify(moduleUrl)}`,
+      'const [root, linked] = process.argv.slice(2)',
+      "const search = async (args) => JSON.parse(await searchRepository(root, args, undefined, [linked]))",
+      "const folder = await search({ path: linked, query: 'needle', mode: 'files' })",
+      "const sub = await search({ path: linked + '/sub', query: 'needle', mode: 'content' })",
+      'console.log(JSON.stringify({ folder, sub }))'
+    ].join('\n'), 'utf8')
+    // A synchronous infinite loop in searchRepository() blocks the whole main
+    // process (no timers, no IPC), so the regression must run out of process
+    // with a hard timeout instead of hanging the test runner.
+    const child = spawn(process.execPath, ['--experimental-strip-types', driver, root, linked], { stdio: ['ignore', 'pipe', 'pipe'] })
+    let stdout = '', stderr = '', timedOut = false
+    child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8') })
+    child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8') })
+    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL') }, 20_000)
+    const exitCode = await new Promise<number | null>((resolveExit) => child.once('close', (code) => resolveExit(code)))
+    clearTimeout(timer)
+    assert.equal(timedOut, false, `search_text on a linked folder hung the process\n${stderr}`)
+    assert.equal(exitCode, 0, stderr)
+    const payload = JSON.parse(stdout.trim().split('\n').pop() ?? '')
+    assert.deepEqual(payload.folder.records, ['"sub/a.ts"'])
+    assert.equal(payload.folder.occurrences, 1)
+    assert.equal(payload.sub.complete, true)
+    assert.ok(payload.sub.records.length >= 3)
+    assert.ok(payload.sub.records.every((record: string) => record.startsWith('"sub/a.ts":')))
+  } finally {
+    await rm(root, { recursive: true, force: true })
+    await rm(linked, { recursive: true, force: true })
+    await rm(driverDir, { recursive: true, force: true })
+  }
+})

@@ -19,7 +19,7 @@ const shown = (path: string) => JSON.stringify(path)
 // matter which spelling the caller received.
 const comparable = (path: string) => process.platform === 'win32' ? path.toLowerCase() : path
 const canonical = async (path: string) => { try { return await realpath(path) } catch { return resolve(path) } }
-export async function repositoryPath(root: string, input: unknown = '.', extraRoots: readonly string[] = []) {
+export async function repositoryLocation(root: string, input: unknown = '.', extraRoots: readonly string[] = []): Promise<{ path: string; base: string }> {
   if (typeof input !== 'string' || input.length > 1024 || input.includes("\0")) throw new Error('Use a workspace or authorized folder path of at most 1024 characters')
   assertWorkspacePathAllowed(input)
   const canonicalRoot = await realpath(root)
@@ -29,17 +29,21 @@ export async function repositoryPath(root: string, input: unknown = '.', extraRo
   const base = canonicalAbsolute === undefined ? canonicalRoot : canonicalExtra.find(candidate => { const diff = relative(comparable(candidate), comparable(canonicalAbsolute)); return !isAbsolute(diff) && diff !== '..' && !diff.startsWith('..' + sep) })
   if (canonicalAbsolute !== undefined && base === undefined) throw new Error('Path is outside the authorized folders')
   const path = canonicalAbsolute ?? resolve(canonicalRoot, input)
-  const diff = relative(comparable(base ?? canonicalRoot), comparable(path))
+  const authorizedBase = base ?? canonicalRoot
+  const diff = relative(comparable(authorizedBase), comparable(path))
   if (diff === '..' || diff.startsWith('..' + (process.platform === 'win32' ? '\\' : '/')) || isAbsolute(diff)) throw new Error('Path is outside the workspace')
-  let current = base ?? canonicalRoot
+  let current = authorizedBase
   for (const segment of diff.split(/[\\/]/).filter(Boolean)) {
     current = resolve(current, segment)
     if ((await lstat(current)).isSymbolicLink()) throw new Error('Repository tools do not follow symbolic links')
   }
   const actual = await realpath(path)
   if (comparable(actual) !== comparable(path)) throw new Error('Repository path changed or resolves through a link')
-  assertWorkspacePathAllowed(relative(comparable(base ?? canonicalRoot), comparable(actual)))
-  return actual
+  assertWorkspacePathAllowed(relative(comparable(authorizedBase), comparable(actual)))
+  return { path: actual, base: authorizedBase }
+}
+export async function repositoryPath(root: string, input: unknown = '.', extraRoots: readonly string[] = []): Promise<string> {
+  return (await repositoryLocation(root, input, extraRoots)).path
 }
 export async function repositoryText(root: string, path: unknown, extraRoots: readonly string[] = []) {
   const target = await repositoryPath(root, path, extraRoots)
@@ -156,9 +160,20 @@ async function discover(root: string, start: string, signal?: AbortSignal): Prom
   }
   let inherited: Rules[] = []
   if (start !== rootReal) {
+    // Derive ancestors from the relative directory instead of climbing with
+    // dirname(): a start path outside this root would otherwise walk up
+    // forever at the drive root and freeze the whole main process.
+    const directory = dirname(start)
+    const relativeDirectory = relative(rootReal, directory)
+    if (relativeDirectory === '..' || relativeDirectory.startsWith('..' + sep) || isAbsolute(relativeDirectory)) {
+      throw new Error('Path is outside the workspace')
+    }
     const ancestors: string[] = []
-    let parent = dirname(start)
-    while (parent !== rootReal) { ancestors.unshift(parent); parent = dirname(parent) }
+    let cursor = rootReal
+    for (const segment of relativeDirectory.split(/[\\/]/).filter(Boolean)) {
+      cursor = resolve(cursor, segment)
+      ancestors.push(cursor)
+    }
     for (const ancestor of [rootReal, ...ancestors]) inherited = await loadRules(ancestor, inherited)
   }
   await visit(start, inherited)
@@ -166,7 +181,11 @@ async function discover(root: string, start: string, signal?: AbortSignal): Prom
   return result
 }
 export async function searchRepository(root: string, args: Record<string, unknown>, signal?: AbortSignal, extraRoots: readonly string[] = []): Promise<string> {
-  const start = await repositoryPath(root, args.path ?? '.', extraRoots)
+  // Authorized linked folders are searched as their own tree: discover() and
+  // every path it reports are relative to the root that actually contains
+  // the start path, not necessarily the session workspace root.
+  const location = await repositoryLocation(root, args.path ?? '.', extraRoots)
+  const start = location.path
   const mode = args.mode ?? 'files'
   if (!['files', 'content', 'count', 'summary', 'paths'].includes(String(mode))) throw new Error('Invalid search mode')
   const query = String(args.query ?? '')
@@ -174,7 +193,7 @@ export async function searchRepository(root: string, args: Record<string, unknow
   const glob = String(args.glob ?? '**/*')
   if (glob.length > 256 || /[{}()[\]]/.test(glob)) throw new Error('Use a simple path glob with *, ** and ?')
   const offset = integerOption(args.offset, 0, 0, MAX_ENTRIES * 100), limit = integerOption(args.limit, 40, 1, 200), context = integerOption(args.contextLines, 1, 0, 5)
-  const found = await discover(root, start, signal), records: string[] = [], skips = [...found.skipped]
+  const found = await discover(location.base, start, signal), records: string[] = [], skips = [...found.skipped]
   let recordCount = 0, pageCharacters = 0, pageFull = false
   const appendRecord = (record: string) => {
     if (!pageFull && recordCount >= offset && records.length < limit && pageCharacters + record.length <= MAX_RESPONSE - 2000) { records.push(record); pageCharacters += record.length }
@@ -192,7 +211,7 @@ export async function searchRepository(root: string, args: Record<string, unknow
     candidates++
     if (mode === 'paths') { appendRecord(shown(path)); fingerprint.update(path + '\0'); continue }
     try {
-      const file = await repositoryText(root, path)
+      const file = await repositoryText(location.base, path)
       bytes += file.bytes
       if (bytes > MAX_SCAN_BYTES) { complete = false; break }
       fingerprint.update(path + '\0' + file.version)
