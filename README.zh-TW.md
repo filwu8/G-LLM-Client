@@ -4,11 +4,25 @@
 
 目前程式碼版本：[V2.0.46](docs/releases/v2.0.46.md)
 
-Microsoft Store 目前公開版：[V2.0.36](https://apps.microsoft.com/detail/9MVD547V4ZN9)，發布於 2026-12-08。最近 GitHub 穩定發布：[V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23)，發布於 2026-10-09。
+> 自研的跨平台桌面 AI 工作台：用你自己的模型與 API Key，在一個本地優先的用戶端裡完成對話、檔案理解、知識引用、截圖提問與工作區任務。
 
-[下載用戶端](https://llm.gprophet.com/download) | [完整更新記錄](https://llm.gprophet.com/download/changelog) | [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases)
+[下載用戶端](https://llm.gprophet.com/download) · [Microsoft Store](https://apps.microsoft.com/detail/9MVD547V4ZN9) · [Mac App Store](https://apps.apple.com/app/id6830715482) · [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases)
 
-G-LLM Client 是 GPROPHET LIMITED 自主研發的跨平台桌面 AI 用戶端，支援 Windows、macOS 與 Linux。它以助手為核心，整合模型設定、知識引用、螢幕截圖提問、檔案理解、多輪對話和工作區任務。
+## 為什麼選擇它
+
+- **三端一致、完全自研**：Windows / macOS / Linux 統一體驗，Windows 提供系統匣與懸浮快速對話；macOS 經 Developer ID 簽署與 Apple 公證，無上游換殼相依。
+- **模型與資料由你掌控**：自帶 API Key，支援 G-LLM 閘道、OpenAI 相容供應商及 Anthropic / Gemini 原生協定；對話、助手、知識庫與記憶優先保存在本機，不蒐集聊天、API Key、檔案、截圖與知識庫內容。
+- **助手優先，不只聊天**：依情境建立或選擇助手，總控助手「帷幄」可把複雜任務拆給多個專業助手並行處理。
+- **能動手的工作區 Agent**：在授權目錄內讀改檔案、執行指令稿、接管受控瀏覽器；Windows 提供 OS 級寫入隔離沙箱，操作逐次審批，授權規則可查可撤銷。
+
+## 適合誰 / 不適合誰
+
+- **適合**：希望自帶模型、重視本地資料與隱私、需要三端一致桌面體驗的個人和團隊；以及需要白牌、OEM 或私有化部署的企業（見[商業授權](./COMMERCIAL_LICENSE.md)）。
+- **不適合**：希望零設定、直接使用某家廠商託管聊天服務的使用者——本專案需要你提供自己的模型供應商與 API Key。
+
+## 授權與版本
+
+V1.1.0 起採用 [BUSL-1.1](./LICENSE)：個人使用與企業內部業務使用免費；白牌、OEM、轉售、競品分發及向第三方提供託管或管理服務需[商業授權](./COMMERCIAL_LICENSE.md)。各版本轉換日期以隨包 `LICENSE` 為準。Microsoft Store 目前公開版為 V2.0.45（V2.0.46 已提交認證），以 [Store 頁面](https://apps.microsoft.com/detail/9MVD547V4ZN9) 為準。
 
 ## 核心功能
 

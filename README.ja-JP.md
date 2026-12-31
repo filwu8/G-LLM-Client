@@ -4,11 +4,25 @@
 
 現在のコードバージョン：[V2.0.46](docs/releases/v2.0.46.md)
 
-Microsoft Store 公開版：[V2.0.36](https://apps.microsoft.com/detail/9MVD547V4ZN9)（2026年12月8日公開）。GitHub の最新安定版：[V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23)（2026年10月9日公開）
+> 自社開発のクロスプラットフォーム デスクトップ AI ワークベンチ。自分のモデルと API キーを使い、ローカルファーストのクライアント一つで会話、ファイル理解、ナレッジ参照、スクリーンショット質問、ワークスペース作業を完結できます。
 
-[クライアントをダウンロード](https://llm.gprophet.com/download) | [変更履歴](https://llm.gprophet.com/download/changelog) | [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases)
+[クライアントをダウンロード](https://llm.gprophet.com/download) · [Microsoft Store](https://apps.microsoft.com/detail/9MVD547V4ZN9) · [Mac App Store](https://apps.apple.com/app/id6830715482) · [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases)
 
-G-LLM Client は、GPROPHET LIMITED が開発する Windows、macOS、Linux 対応のデスクトップ AI クライアントです。アシスタントを中心に、モデル設定、ナレッジ参照、スクリーンショット、ファイル理解、複数ターンの会話、ワークスペース作業を一つにまとめます。
+## 選ぶ理由
+
+- **3 プラットフォームで一貫、完全自社開発**：Windows / macOS / Linux で統一された体験。Windows はトレイとフローティング クイック チャットに対応、macOS 版は Developer ID 署名と Apple 公証済みで、上流クライアントの流用ではありません。
+- **モデルもデータも自分で管理**：API キーは自分で持ち、G-LLM ゲートウェイ、OpenAI 互換プロバイダー、Anthropic / Gemini ネイティブ プロトコルに対応。会話・アシスタント・ナレッジ ベース・メモリはまずローカルに保存し、チャット、API キー、ファイル、スクリーンショット、ナレッジ ベースの内容を収集しません。
+- **アシスタント優先、チャットだけではない**：シーンごとにアシスタントを作成・選択でき、統括アシスタント「Weiwo」は複雑なタスクを複数の専門アシスタントへ並列で割り当てます。
+- **実際に手を動かすワークスペース エージェント**：許可されたディレクトリ内でファイルの読み書き、スクリプト実行、制御されたブラウザーの操作が可能。Windows は OS レベルの書き込み分離サンドボックスを備え、操作はその都度承認され、記憶した許可ルールは確認・取り消しできます。
+
+## こんな人に向いています / 向いていません
+
+- **向いている**：自分のモデルを持ちたい、ローカル データとプライバシーを重視したい、3 プラットフォームで一貫したデスクトップ体験が必要な個人とチーム。ホワイトラベル、OEM、オンプレミス導入が必要な企業にも（[商用ライセンス](./COMMERCIAL_LICENSE.md)参照）。
+- **向いていない**：設定ゼロで特定ベンダーのホスト型チャット サービスをそのまま使いたい方。本プロジェクトではモデル プロバイダーと API キーを自分で用意する必要があります。
+
+## ライセンスとバージョン
+
+V1.1.0 から [BUSL-1.1](./LICENSE) を採用：個人利用と企業内業務利用は無料。ホワイトラベル、OEM、再販、競合他社による配布、第三者向けホスティング・管理サービスの提供には[商用ライセンス](./COMMERCIAL_LICENSE.md)が必要です。各バージョンの転換日は同梱の `LICENSE` に従います。Microsoft Store の現在の公開版は V2.0.45（V2.0.46 は審査中）で、[Store ページ](https://apps.microsoft.com/detail/9MVD547V4ZN9)が基準です。
 
 ## 主な機能
 

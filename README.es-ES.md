@@ -4,11 +4,25 @@
 
 Versión actual del código: [V2.0.46](docs/releases/v2.0.46.md)
 
-Versión pública en Microsoft Store: [V2.0.36](https://apps.microsoft.com/detail/9MVD547V4ZN9), publicada el 8 de diciembre de 2026. Última versión estable en GitHub: [V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23), publicada el 9 de octubre de 2026.
+> Un banco de trabajo de IA de escritorio multiplataforma desarrollado por nosotros: usa tus propios modelos y claves de API, y resuelve conversaciones, comprensión de archivos, referencias de conocimiento, preguntas con capturas de pantalla y tareas de espacio de trabajo en un cliente local primero.
 
-[Descargar el cliente](https://llm.gprophet.com/download) | [Historial completo](https://llm.gprophet.com/download/changelog) | [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases)
+[Descargar el cliente](https://llm.gprophet.com/download) · [Microsoft Store](https://apps.microsoft.com/detail/9MVD547V4ZN9) · [Mac App Store](https://apps.apple.com/app/id6830715482) · [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases)
 
-G-LLM Client es un cliente de IA de escritorio para Windows, macOS y Linux desarrollado por GPROPHET LIMITED. Su diseño se centra en asistentes y reúne configuración de modelos, referencias de conocimiento, capturas de pantalla, comprensión de archivos, conversaciones y tareas de espacio de trabajo.
+## Por qué elegirlo
+
+- **Consistente en las tres plataformas y totalmente propio**: la misma experiencia en Windows / macOS / Linux, con bandeja y chat rápido flotante en Windows; las builds de macOS están firmadas con Developer ID y notarizadas por Apple, sin ser un cliente ajeno con la piel cambiada.
+- **Tus modelos y tus datos, bajo tu control**: traes tu propia clave de API; admite la pasarela G-LLM, proveedores compatibles con OpenAI y los protocolos nativos de Anthropic / Gemini. Conversaciones, asistentes, bases de conocimiento y memoria se guardan primero en tu equipo; no se recopilan chats, claves de API, archivos, capturas ni contenido de las bases de conocimiento.
+- **Asistente primero, no solo chat**: crea o elige asistentes según el escenario; el asistente orquestador «Weiwo» reparte tareas complejas entre varios asistentes especializados que trabajan en paralelo.
+- **Un agente de espacio de trabajo que actúa**: lee y modifica archivos, ejecuta scripts y toma el control de un navegador supervisado dentro de los directorios autorizados; Windows incluye un sandbox de escritura con aislamiento a nivel de sistema operativo, cada acción se aprueba una a una y las reglas de permiso recordadas se pueden consultar y revocar.
+
+## Para quién es / para quién no
+
+- **Apto para**: personas y equipos que quieren traer sus propios modelos, valoran los datos locales y la privacidad y buscan una experiencia de escritorio unificada en las tres plataformas; y empresas que necesiten marca blanca, OEM o despliegue privado (véase la [licencia comercial](./COMMERCIAL_LICENSE.md)).
+- **No apto para**: quienes esperan cero configuración y un servicio de chat alojado de un solo proveedor — este proyecto requiere que aportes tu propio proveedor de modelos y clave de API.
+
+## Licencia y versiones
+
+Desde V1.1.0 se aplica [BUSL-1.1](./LICENSE): uso personal y uso empresarial interno gratuitos; la marca blanca, OEM, reventa, distribución por competidores y la prestación de servicios alojados o de gestión a terceros requieren una [licencia comercial](./COMMERCIAL_LICENSE.md). La fecha de conversión de cada versión se rige por el archivo `LICENSE` incluido con ella. La versión pública actual en Microsoft Store es la V2.0.45 (la V2.0.46 está en certificación), véase la [página de la Store](https://apps.microsoft.com/detail/9MVD547V4ZN9).
 
 ## Funciones principales
 

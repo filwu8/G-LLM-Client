@@ -4,13 +4,25 @@
 
 Current code version: [V2.0.46](docs/releases/v2.0.46.md)
 
-Current public Microsoft Store version is V2.0.45 (see the [Microsoft Store listing](https://apps.microsoft.com/detail/9MVD547V4ZN9); V2.0.46 is in certification). Latest GitHub stable release: [V2.0.46](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.46), released on 2026-12-30. macOS builds on [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases) are Developer ID signed and notarized by Apple (x64 / arm64 DMG and ZIP, no Gatekeeper warning on launch); the [Mac App Store](https://apps.apple.com/app/id6830715482) is a separate distribution channel.
+> A self-developed, cross-platform desktop AI workspace: bring your own models and API keys, and handle conversations, file understanding, knowledge references, screenshot questions, and workspace tasks in one local-first client.
 
-> Starting with V1.1.0, the source is licensed under BUSL-1.1 for free personal and internal business use; each version's conversion date is defined by the `LICENSE` included with that release. V1.0.10 and earlier remain under the AGPL-3.0-only license included in their release tags.
+[Download](https://llm.gprophet.com/download) · [Microsoft Store](https://apps.microsoft.com/detail/9MVD547V4ZN9) · [Mac App Store](https://apps.apple.com/app/id6830715482) · [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases)
 
-[Download](https://llm.gprophet.com/download) | [Mac App Store](https://apps.apple.com/app/id6830715482) | [Full changelog](https://llm.gprophet.com/download/changelog) | [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases)
+## Why choose it
 
-知言 · G-LLM Client is a cross-platform desktop AI client built by GPROPHET LIMITED for Windows, macOS, and Linux. The product direction is assistant-first: users choose or create a role-based assistant, then use one desktop client for model configuration, knowledge references, screenshots, file understanding, and multi-turn conversations.
+- **Consistent on all three desktop platforms, fully self-developed**: one experience across Windows / macOS / Linux, with the Windows tray and floating quick chat; macOS builds are Developer ID signed and notarized by Apple, and the app is not a re-skinned upstream client.
+- **Your models, your data**: bring your own API key. Supports the G-LLM gateway, OpenAI-compatible providers, and native Anthropic / Gemini protocols; conversations, assistants, knowledge bases, and memory are stored locally first — chats, API keys, files, screenshots, and knowledge-base content are never collected.
+- **Assistant-first, more than chat**: create or pick assistants per scenario, and the orchestrator assistant "Weiwo" can split complex tasks across multiple specialist assistants working in parallel.
+- **A hands-on workspace agent**: reads and edits files, runs scripts, and drives a controlled browser inside authorized directories; Windows ships an OS-level write-isolation sandbox, every action is approved individually, and remembered permission rules are inspectable and revocable.
+
+## Who it's for / who it's not for
+
+- **For**: individuals and teams who want to bring their own models, care about local data and privacy, and want one desktop experience across all three platforms; and enterprises that need white-labeling, OEM, or self-hosted deployment (see [commercial licensing](./COMMERCIAL_LICENSE.md)).
+- **Not for**: users who expect zero configuration and a hosted chat service from a single vendor — this project requires you to provide your own model provider and API key.
+
+## License and versions
+
+Since V1.1.0 the project is licensed under [BUSL-1.1](./LICENSE): free for personal use and internal business use; white-labeling, OEM, resale, distribution by competitors, and providing hosted or managed services to third parties require a [commercial license](./COMMERCIAL_LICENSE.md). Each version's conversion date is defined by the `LICENSE` shipped with that version. The current public Microsoft Store version is V2.0.45 (V2.0.46 is in certification); see the [Store listing](https://apps.microsoft.com/detail/9MVD547V4ZN9).
 
 ## Interface Preview
 

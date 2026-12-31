@@ -4,11 +4,25 @@
 
 Versi kode saat ini: [V2.0.46](docs/releases/v2.0.46.md)
 
-Versi publik di Microsoft Store: [V2.0.36](https://apps.microsoft.com/detail/9MVD547V4ZN9), dirilis pada 8 Desember 2026. Rilis stabil terbaru di GitHub: [V2.0.23](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.23), dirilis pada 9 Oktober 2026.
+> Meja kerja AI desktop lintas platform yang dikembangkan sendiri: bawa model dan kunci API milik Anda sendiri, dan selesaikan percakapan, pemahaman berkas, referensi pengetahuan, pertanyaan tangkapan layar, serta tugas ruang kerja dalam satu klien yang mengutamakan lokal.
 
-[Unduh klien](https://llm.gprophet.com/download) | [Catatan perubahan lengkap](https://llm.gprophet.com/download/changelog) | [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases)
+[Unduh klien](https://llm.gprophet.com/download) · [Microsoft Store](https://apps.microsoft.com/detail/9MVD547V4ZN9) · [Mac App Store](https://apps.apple.com/app/id6830715482) · [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases)
 
-G-LLM Client adalah klien AI desktop untuk Windows, macOS, dan Linux yang dikembangkan oleh GPROPHET LIMITED. Aplikasi yang berpusat pada asisten ini menggabungkan konfigurasi model, referensi pengetahuan, pertanyaan melalui tangkapan layar, pemahaman berkas, percakapan, dan tugas ruang kerja.
+## Mengapa memilihnya
+
+- **Konsisten di tiga platform, sepenuhnya dikembangkan sendiri**: pengalaman yang sama di Windows / macOS / Linux, dengan tray dan obrolan cepat melayang di Windows; build macOS ditandatangani Developer ID dan dinotarisasi Apple, bukan klien lain yang dihias ulang.
+- **Model dan data di bawah kendali Anda**: bawa kunci API sendiri; mendukung gateway G-LLM, penyedia kompatibel OpenAI, serta protokol native Anthropic / Gemini. Percakapan, asisten, basis pengetahuan, dan memori disimpan secara lokal lebih dulu — percakapan, kunci API, berkas, tangkapan layar, dan isi basis pengetahuan tidak pernah dikumpulkan.
+- **Asisten dulu, bukan sekadar obrolan**: buat atau pilih asisten per skenario; asisten orkestrator "Weiwo" dapat memecah tugas rumit ke beberapa asisten spesialis yang bekerja paralel.
+- **Agen ruang kerja yang benar-benar bertindak**: membaca dan mengubah berkas, menjalankan skrip, serta mengendalikan browser yang dikawasi di dalam direktori yang diotorisasi; Windows menyediakan sandbox isolasi tulis di level OS, setiap tindakan disetujui satu per satu, dan aturan izin yang diingat dapat dilihat serta dicabut.
+
+## Untuk siapa / bukan untuk siapa
+
+- **Untuk**: individu dan tim yang ingin membawa model sendiri, mengutamakan data lokal dan privasi, serta butuh pengalaman desktop yang konsisten di tiga platform; dan perusahaan yang membutuhkan white label, OEM, atau penerapan privat (lihat [lisensi komersial](./COMMERCIAL_LICENSE.md)).
+- **Bukan untuk**: pengguna yang mengharapkan nol konfigurasi dan layanan obrolan terhosting dari satu vendor — proyek ini mengharuskan Anda menyediakan penyedia model dan kunci API sendiri.
+
+## Lisensi dan versi
+
+Sejak V1.1.0 proyek memakai [BUSL-1.1](./LICENSE): penggunaan pribadi dan penggunaan bisnis internal gratis; white label, OEM, penjualan ulang, distribusi oleh kompetitor, serta menyediakan layanan hosting atau pengelolaan kepada pihak ketiga memerlukan [lisensi komersial](./COMMERCIAL_LICENSE.md). Tanggal konversi setiap versi mengikuti `LICENSE` yang disertakan. Versi publik Microsoft Store saat ini adalah V2.0.45 (V2.0.46 sedang dalam sertifikasi), lihat [halaman Store](https://apps.microsoft.com/detail/9MVD547V4ZN9).
 
 ## Fitur utama
 
