@@ -112,7 +112,14 @@ function normalizeRoot(rootPath: string): string {
   // a remembered grant invisible, so both sides must canonicalize identically.
   let canonical = trimmed
   try {
-    canonical = realpathSync(trimmed)
+    // The JS realpathSync only resolves symlinks: it walks components with
+    // lstat/readlink and leaves 8.3 short names (RUNNER~1) untouched, because
+    // those are filesystem-driver aliases rather than reparse points. The
+    // native implementation asks GetFinalPathNameByHandle, which is the only
+    // spelling both the remember path and the lookup path agree on.
+    canonical = realpathSync.native(trimmed)
+    if (canonical.startsWith('\\\\?\\UNC\\')) canonical = `\\\\${canonical.slice(8)}`
+    else if (canonical.startsWith('\\\\?\\')) canonical = canonical.slice(4)
   } catch {
     // The workspace may not exist (yet); the trimmed spelling is the best key.
   }
