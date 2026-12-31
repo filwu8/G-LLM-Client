@@ -10,6 +10,21 @@ updates:
         dependency-type: production
       development-dependencies:
         dependency-type: development
+    # TypeScript 7 is the native compiler: the npm package no longer exposes the
+    # JS compiler API (ScriptTarget, createSourceFile) that tooling such as
+    # src/main/agentBrowserHarness.test.ts consumes, and tsconfig.json needs its
+    # own migration (baseUrl removed, non-relative paths rejected). Migrating is
+    # a dedicated project, not something to slip in through a grouped bump.
+    ignore:
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # Vite 8 replaces esbuild/Rollup with Rolldown/Oxc (rollupOptions ->
+      # rolldownOptions, object-form manualChunks removed, CommonJS interop
+      # changes) and the renderer chunk guard parses Vite-generated internals,
+      # so the migration must be validated as a deliberate change with a real
+      # electron-vite build, not merged as part of a group.
+      - dependency-name: vite
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
