@@ -23,14 +23,46 @@ const pnpmCommand = process.platform === 'win32'
   ? { executable: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', 'pnpm'] }
   : { executable: 'pnpm', args: [] }
 
+// pnpm is a Node program and inherits NODE_OPTIONS. Hosting environments preload
+// instrumentation shims through it, which has been observed to corrupt the
+// license inventory's package paths, so generation always runs with a clean
+// option set regardless of how the developer's shell is configured. When the
+// script itself is run through `pnpm run`, the runner also injects npm_config_*
+// and lifecycle variables; the child `pnpm licenses list` reads those as its
+// own config and silently returns an empty inventory, so they are stripped too.
+const cleanEnv = { ...process.env }
+delete cleanEnv.NODE_OPTIONS
+delete cleanEnv.ELECTRON_RUN_AS_NODE
+for (const key of Object.keys(cleanEnv)) {
+  if (/^(?:npm|pnpm|corepack)_/i.test(key)) {
+    delete cleanEnv[key]
+  }
+}
+
 const rawInventory = execFileSync(pnpmCommand.executable, [...pnpmCommand.args, 'licenses', 'list', '--prod', '--json'], {
   cwd: projectRoot,
+  env: cleanEnv,
   encoding: 'utf8',
   maxBuffer: 64 * 1024 * 1024
 })
 
 const groupedInventory = JSON.parse(rawInventory)
 const packages = []
+
+// Older pnpm releases emitted inventory paths relative to the virtual store,
+// losing the `node_modules/.pnpm` prefix. Accept every observed shape: absolute
+// paths, project-relative paths, and virtual-store-relative paths.
+function resolveEntryPath(rawPath) {
+  const candidates = [
+    rawPath,
+    resolve(projectRoot, rawPath),
+    resolve(projectRoot, 'node_modules', '.pnpm', rawPath)
+  ]
+  for (const candidate of candidates) {
+    if (existsSync(resolve(candidate, 'package.json'))) return candidate
+  }
+  return null
+}
 
 function projectUrl(packageJson, fallback = '') {
   const repository = typeof packageJson.repository === 'string'
@@ -44,7 +76,8 @@ function projectUrl(packageJson, fallback = '') {
 for (const [licenseGroup, entries] of Object.entries(groupedInventory)) {
   for (const entry of entries) {
     for (let index = 0; index < entry.paths.length; index += 1) {
-      const packagePath = entry.paths[index]
+      const packagePath = resolveEntryPath(entry.paths[index])
+      if (!packagePath) continue
       const packageJsonPath = resolve(packagePath, 'package.json')
       const packageJson = existsSync(packageJsonPath)
         ? JSON.parse(readFileSync(packageJsonPath, 'utf8'))
