@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createManagedWorkspace, createProjectWorkspace } from './managedWorkspace.ts'
+import { DEFAULT_APPROVAL_MODE } from '../shared/autonomyPolicy.ts'
 
 test('automatic workspaces are stable per conversation, isolated, and preserve generated files', t => {
   const root = mkdtempSync(join(tmpdir(), 'gllm-managed-'))
@@ -13,7 +14,10 @@ test('automatic workspaces are stable per conversation, isolated, and preserve g
   const other = createManagedWorkspace(root, 'conversation-two', 'Conversation workspace')
   assert.notEqual(first.rootPath, other.rootPath)
   assert.equal(first.kind, 'managed')
-  assert.equal(first.approvalMode, 'ask')
+  // Managed workspaces inherit the global autonomy default (see
+  // autonomyPolicy.test.ts, which pins the literal and guards against
+  // regressions); this assertion tracks the wiring, not the literal.
+  assert.equal(first.approvalMode, DEFAULT_APPROVAL_MODE)
   assert.equal(first.nativeExecution, false)
   assert.equal(first.computerAccess, false)
   assert.equal(first.browserAccess, false)
