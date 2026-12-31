@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-Current code version: [V2.0.46](docs/releases/v2.0.46.md)
+Current code version: [V2.0.47](docs/releases/v2.0.47.md)
 
 > A self-developed, cross-platform desktop AI workspace: bring your own models and API keys, and handle conversations, file understanding, knowledge references, screenshot questions, and workspace tasks in one local-first client.
 
@@ -22,7 +22,7 @@ Current code version: [V2.0.46](docs/releases/v2.0.46.md)
 
 ## License and versions
 
-Since V1.1.0 the project is licensed under [BUSL-1.1](./LICENSE): free for personal use and internal business use; white-labeling, OEM, resale, distribution by competitors, and providing hosted or managed services to third parties require a [commercial license](./COMMERCIAL_LICENSE.md). Each version's conversion date is defined by the `LICENSE` shipped with that version. The current public Microsoft Store version is V2.0.45 (V2.0.46 is in certification); see the [Store listing](https://apps.microsoft.com/detail/9MVD547V4ZN9).
+Since V1.1.0 the project is licensed under [BUSL-1.1](./LICENSE): free for personal use and internal business use; white-labeling, OEM, resale, distribution by competitors, and providing hosted or managed services to third parties require a [commercial license](./COMMERCIAL_LICENSE.md). Each version's conversion date is defined by the `LICENSE` shipped with that version. The current public Microsoft Store version is V2.0.46 (V2.0.47 is in certification); see the [Store listing](https://apps.microsoft.com/detail/9MVD547V4ZN9).
 
 ## Interface Preview
 
@@ -35,6 +35,11 @@ Local file tools can generate, modify, and compress files in a conversation. Lig
 | Dark theme | Light theme |
 | --- | --- |
 | ![PDF compression task in the dark theme](./docs/images/gllm-dark-file-tools.png) | ![PDF compression task in the light theme](./docs/images/gllm-light-file-tools.png) |
+
+## V2.0.47 Workspace Script Search Fix
+
+- Fixed a main-process freeze where a workspace script searching an authorized linked folder looped forever at the drive root until the whole window stopped responding; searches now use the linked folder as their own scope and reject paths outside it.
+- Approval grant keys are canonicalized through real paths so short file names and path aliases no longer drop saved "always allow" rules; dependency security updates included.
 
 ## V2.0.46 Signed and Notarized macOS Releases
 

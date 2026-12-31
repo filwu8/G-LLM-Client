@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-目前程式碼版本：[V2.0.46](docs/releases/v2.0.46.md)
+目前程式碼版本：[V2.0.47](docs/releases/v2.0.47.md)
 
 > 自研的跨平台桌面 AI 工作台：用你自己的模型與 API Key，在一個本地優先的用戶端裡完成對話、檔案理解、知識引用、截圖提問與工作區任務。
 
@@ -22,7 +22,7 @@
 
 ## 授權與版本
 
-V1.1.0 起採用 [BUSL-1.1](./LICENSE)：個人使用與企業內部業務使用免費；白牌、OEM、轉售、競品分發及向第三方提供託管或管理服務需[商業授權](./COMMERCIAL_LICENSE.md)。各版本轉換日期以隨包 `LICENSE` 為準。Microsoft Store 目前公開版為 V2.0.45（V2.0.46 已提交認證），以 [Store 頁面](https://apps.microsoft.com/detail/9MVD547V4ZN9) 為準。
+V1.1.0 起採用 [BUSL-1.1](./LICENSE)：個人使用與企業內部業務使用免費；白牌、OEM、轉售、競品分發及向第三方提供託管或管理服務需[商業授權](./COMMERCIAL_LICENSE.md)。各版本轉換日期以隨包 `LICENSE` 為準。Microsoft Store 目前公開版為 V2.0.46（V2.0.47 已提交認證），以 [Store 頁面](https://apps.microsoft.com/detail/9MVD547V4ZN9) 為準。
 
 ## 核心功能
 

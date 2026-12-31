@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-Aktuelle Codeversion: [V2.0.46](docs/releases/v2.0.46.md)
+Aktuelle Codeversion: [V2.0.47](docs/releases/v2.0.47.md)
 
 > Eine eigenentwickelte, plattformübergreifende Desktop-KI-Werkbank: eigene Modelle und API-Schlüssel mitbringen und Gespräche, Dateiverständnis, Wissensreferenzen, Fragen per Screenshot und Workspace-Aufgaben in einem Local-first-Client erledigen.
 
@@ -22,7 +22,7 @@ Aktuelle Codeversion: [V2.0.46](docs/releases/v2.0.46.md)
 
 ## Lizenz und Versionen
 
-Seit V1.1.0 gilt [BUSL-1.1](./LICENSE): persönliche Nutzung und interne geschäftliche Nutzung sind kostenlos; White-Label, OEM, Weiterverkauf, Vertrieb durch Wettbewerber und das Anbieten von Hosting- oder Verwaltungsdiensten an Dritte erfordern eine [kommerzielle Lizenz](./COMMERCIAL_LICENSE.md). Der Umstellungstermin jeder Version ergibt sich aus der mitgelieferten `LICENSE`. Die aktuelle öffentliche Microsoft-Store-Version ist V2.0.45 (V2.0.46 ist in Zertifizierung), maßgeblich ist die [Store-Seite](https://apps.microsoft.com/detail/9MVD547V4ZN9).
+Seit V1.1.0 gilt [BUSL-1.1](./LICENSE): persönliche Nutzung und interne geschäftliche Nutzung sind kostenlos; White-Label, OEM, Weiterverkauf, Vertrieb durch Wettbewerber und das Anbieten von Hosting- oder Verwaltungsdiensten an Dritte erfordern eine [kommerzielle Lizenz](./COMMERCIAL_LICENSE.md). Der Umstellungstermin jeder Version ergibt sich aus der mitgelieferten `LICENSE`. Die aktuelle öffentliche Microsoft-Store-Version ist V2.0.46 (V2.0.47 ist in Zertifizierung), maßgeblich ist die [Store-Seite](https://apps.microsoft.com/detail/9MVD547V4ZN9).
 
 ## Hauptfunktionen
 

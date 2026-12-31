@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-Version actuelle du code : [V2.0.46](docs/releases/v2.0.46.md)
+Version actuelle du code : [V2.0.47](docs/releases/v2.0.47.md)
 
 > Un atelier d'IA de bureau multiplateforme développé en interne : apportez vos propres modèles et clés d'API et traitez conversations, compréhension de fichiers, références de connaissances, questions par capture d'écran et tâches d'espace de travail dans un client local d'abord.
 
@@ -22,7 +22,7 @@ Version actuelle du code : [V2.0.46](docs/releases/v2.0.46.md)
 
 ## Licence et versions
 
-Depuis la V1.1.0, le projet est sous [BUSL-1.1](./LICENSE) : usage personnel et usage professionnel interne gratuits ; marque blanche, OEM, revente, distribution par des concurrents et fourniture de services hébergés ou de gestion à des tiers exigent une [licence commerciale](./COMMERCIAL_LICENSE.md). La date de bascule de chaque version est définie par le fichier `LICENSE` qui l'accompagne. La version publique actuelle du Microsoft Store est la V2.0.45 (la V2.0.46 est en certification) ; voir la [page Store](https://apps.microsoft.com/detail/9MVD547V4ZN9).
+Depuis la V1.1.0, le projet est sous [BUSL-1.1](./LICENSE) : usage personnel et usage professionnel interne gratuits ; marque blanche, OEM, revente, distribution par des concurrents et fourniture de services hébergés ou de gestion à des tiers exigent une [licence commerciale](./COMMERCIAL_LICENSE.md). La date de bascule de chaque version est définie par le fichier `LICENSE` qui l'accompagne. La version publique actuelle du Microsoft Store est la V2.0.46 (la V2.0.47 est en certification) ; voir la [page Store](https://apps.microsoft.com/detail/9MVD547V4ZN9).
 
 ## Fonctionnalités principales
 

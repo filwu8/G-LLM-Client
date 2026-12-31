@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-Versión actual del código: [V2.0.46](docs/releases/v2.0.46.md)
+Versión actual del código: [V2.0.47](docs/releases/v2.0.47.md)
 
 > Un banco de trabajo de IA de escritorio multiplataforma desarrollado por nosotros: usa tus propios modelos y claves de API, y resuelve conversaciones, comprensión de archivos, referencias de conocimiento, preguntas con capturas de pantalla y tareas de espacio de trabajo en un cliente local primero.
 
@@ -22,7 +22,7 @@ Versión actual del código: [V2.0.46](docs/releases/v2.0.46.md)
 
 ## Licencia y versiones
 
-Desde V1.1.0 se aplica [BUSL-1.1](./LICENSE): uso personal y uso empresarial interno gratuitos; la marca blanca, OEM, reventa, distribución por competidores y la prestación de servicios alojados o de gestión a terceros requieren una [licencia comercial](./COMMERCIAL_LICENSE.md). La fecha de conversión de cada versión se rige por el archivo `LICENSE` incluido con ella. La versión pública actual en Microsoft Store es la V2.0.45 (la V2.0.46 está en certificación), véase la [página de la Store](https://apps.microsoft.com/detail/9MVD547V4ZN9).
+Desde V1.1.0 se aplica [BUSL-1.1](./LICENSE): uso personal y uso empresarial interno gratuitos; la marca blanca, OEM, reventa, distribución por competidores y la prestación de servicios alojados o de gestión a terceros requieren una [licencia comercial](./COMMERCIAL_LICENSE.md). La fecha de conversión de cada versión se rige por el archivo `LICENSE` incluido con ella. La versión pública actual en Microsoft Store es la V2.0.46 (la V2.0.47 está en certificación), véase la [página de la Store](https://apps.microsoft.com/detail/9MVD547V4ZN9).
 
 ## Funciones principales
 

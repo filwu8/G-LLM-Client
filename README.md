@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-当前代码版本：[V2.0.46](docs/releases/v2.0.46.md)
+当前代码版本：[V2.0.47](docs/releases/v2.0.47.md)
 
 > 自研的跨平台桌面 AI 工作台：用你自己的模型与 API Key，在一个本地优先的客户端里完成对话、文件理解、知识引用、截图提问与工作区任务。
 
@@ -22,7 +22,7 @@
 
 ## 许可与版本
 
-V1.1.0 起采用 [BUSL-1.1](./LICENSE)：个人使用与企业内部业务使用免费；白标、OEM、转售、竞品分发及向第三方提供托管或管理服务需[商业授权](./COMMERCIAL_LICENSE.md)。各版本转换日期以随包 `LICENSE` 为准。Microsoft Store 当前公开版为 V2.0.45（V2.0.46 已提交认证），以 [Store 页面](https://apps.microsoft.com/detail/9MVD547V4ZN9) 为准。
+V1.1.0 起采用 [BUSL-1.1](./LICENSE)：个人使用与企业内部业务使用免费；白标、OEM、转售、竞品分发及向第三方提供托管或管理服务需[商业授权](./COMMERCIAL_LICENSE.md)。各版本转换日期以随包 `LICENSE` 为准。Microsoft Store 当前公开版为 V2.0.46（V2.0.47 已提交认证），以 [Store 页面](https://apps.microsoft.com/detail/9MVD547V4ZN9) 为准。
 
 ## 界面预览
 
@@ -35,6 +35,11 @@ V1.1.0 起采用 [BUSL-1.1](./LICENSE)：个人使用与企业内部业务使用
 | 暗色主题 | 亮色主题 |
 | --- | --- |
 | ![暗色主题中的 PDF 压缩任务](./docs/images/gllm-dark-file-tools.png) | ![亮色主题中的 PDF 压缩任务](./docs/images/gllm-light-file-tools.png) |
+
+## V2.0.47 工作区脚本搜索修复
+
+- 修复工作区 Agent 通过脚本搜索「已授权链接文件夹」时主进程在盘符根目录无限循环、整个界面卡死的问题；搜索现在以链接文件夹自身为范围，越界路径直接拒绝。
+- 审批授权键按真实路径归一，短文件名与路径别名不再让已记住的「总是允许」失效；同步更新依赖安全版本。
 
 ## V2.0.46 macOS 签名公证与分发修正
 

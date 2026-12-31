@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-現在のコードバージョン：[V2.0.46](docs/releases/v2.0.46.md)
+現在のコードバージョン：[V2.0.47](docs/releases/v2.0.47.md)
 
 > 自社開発のクロスプラットフォーム デスクトップ AI ワークベンチ。自分のモデルと API キーを使い、ローカルファーストのクライアント一つで会話、ファイル理解、ナレッジ参照、スクリーンショット質問、ワークスペース作業を完結できます。
 
@@ -22,7 +22,7 @@
 
 ## ライセンスとバージョン
 
-V1.1.0 から [BUSL-1.1](./LICENSE) を採用：個人利用と企業内業務利用は無料。ホワイトラベル、OEM、再販、競合他社による配布、第三者向けホスティング・管理サービスの提供には[商用ライセンス](./COMMERCIAL_LICENSE.md)が必要です。各バージョンの転換日は同梱の `LICENSE` に従います。Microsoft Store の現在の公開版は V2.0.45（V2.0.46 は審査中）で、[Store ページ](https://apps.microsoft.com/detail/9MVD547V4ZN9)が基準です。
+V1.1.0 から [BUSL-1.1](./LICENSE) を採用：個人利用と企業内業務利用は無料。ホワイトラベル、OEM、再販、競合他社による配布、第三者向けホスティング・管理サービスの提供には[商用ライセンス](./COMMERCIAL_LICENSE.md)が必要です。各バージョンの転換日は同梱の `LICENSE` に従います。Microsoft Store の現在の公開版は V2.0.46（V2.0.47 は審査中）で、[Store ページ](https://apps.microsoft.com/detail/9MVD547V4ZN9)が基準です。
 
 ## 主な機能
 

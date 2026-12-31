@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-Versi kode saat ini: [V2.0.46](docs/releases/v2.0.46.md)
+Versi kode saat ini: [V2.0.47](docs/releases/v2.0.47.md)
 
 > Meja kerja AI desktop lintas platform yang dikembangkan sendiri: bawa model dan kunci API milik Anda sendiri, dan selesaikan percakapan, pemahaman berkas, referensi pengetahuan, pertanyaan tangkapan layar, serta tugas ruang kerja dalam satu klien yang mengutamakan lokal.
 
@@ -22,7 +22,7 @@ Versi kode saat ini: [V2.0.46](docs/releases/v2.0.46.md)
 
 ## Lisensi dan versi
 
-Sejak V1.1.0 proyek memakai [BUSL-1.1](./LICENSE): penggunaan pribadi dan penggunaan bisnis internal gratis; white label, OEM, penjualan ulang, distribusi oleh kompetitor, serta menyediakan layanan hosting atau pengelolaan kepada pihak ketiga memerlukan [lisensi komersial](./COMMERCIAL_LICENSE.md). Tanggal konversi setiap versi mengikuti `LICENSE` yang disertakan. Versi publik Microsoft Store saat ini adalah V2.0.45 (V2.0.46 sedang dalam sertifikasi), lihat [halaman Store](https://apps.microsoft.com/detail/9MVD547V4ZN9).
+Sejak V1.1.0 proyek memakai [BUSL-1.1](./LICENSE): penggunaan pribadi dan penggunaan bisnis internal gratis; white label, OEM, penjualan ulang, distribusi oleh kompetitor, serta menyediakan layanan hosting atau pengelolaan kepada pihak ketiga memerlukan [lisensi komersial](./COMMERCIAL_LICENSE.md). Tanggal konversi setiap versi mengikuti `LICENSE` yang disertakan. Versi publik Microsoft Store saat ini adalah V2.0.46 (V2.0.47 sedang dalam sertifikasi), lihat [halaman Store](https://apps.microsoft.com/detail/9MVD547V4ZN9).
 
 ## Fitur utama
 

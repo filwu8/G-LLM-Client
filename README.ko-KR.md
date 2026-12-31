@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en-US.md) | [日本語](./README.ja-JP.md) | [한국어](./README.ko-KR.md) | [Español](./README.es-ES.md) | [Português (Brasil)](./README.pt-BR.md) | [Deutsch](./README.de-DE.md) | [Français](./README.fr-FR.md) | [Русский](./README.ru-RU.md) | [العربية](./README.ar.md) | [हिन्दी](./README.hi-IN.md) | [Bahasa Indonesia](./README.id-ID.md)
 
-현재 코드 버전: [V2.0.46](docs/releases/v2.0.46.md)
+현재 코드 버전: [V2.0.47](docs/releases/v2.0.47.md)
 
 > 자체 개발된 크로스 플랫폼 데스크톱 AI 워크벤치: 자신만의 모델과 API 키를 사용해 로컬 우선 클라이언트 하나에서 대화, 파일 이해, 지식 참조, 스크린샷 질문, 워크스페이스 작업을 모두 처리합니다.
 
@@ -22,7 +22,7 @@
 
 ## 라이선스 및 버전
 
-V1.1.0부터 [BUSL-1.1](./LICENSE)를 채택: 개인 사용과 기업 내부 업무 사용은 무료입니다. 화이트라벨, OEM, 재판매, 경쟁사 배포, 제3자에 대한 호스팅·관리 서비스 제공에는 [상용 라이선스](./COMMERCIAL_LICENSE.md)가 필요합니다. 버전별 전환일은 동봉된 `LICENSE`를 따릅니다. Microsoft Store 현재 공개 버전은 V2.0.45이며(V2.0.46은 인증 심사 중), [Store 페이지](https://apps.microsoft.com/detail/9MVD547V4ZN9)를 기준으로 합니다.
+V1.1.0부터 [BUSL-1.1](./LICENSE)를 채택: 개인 사용과 기업 내부 업무 사용은 무료입니다. 화이트라벨, OEM, 재판매, 경쟁사 배포, 제3자에 대한 호스팅·관리 서비스 제공에는 [상용 라이선스](./COMMERCIAL_LICENSE.md)가 필요합니다. 버전별 전환일은 동봉된 `LICENSE`를 따릅니다. Microsoft Store 현재 공개 버전은 V2.0.46이며(V2.0.47은 인증 심사 중), [Store 페이지](https://apps.microsoft.com/detail/9MVD547V4ZN9)를 기준으로 합니다.
 
 ## 주요 기능
 
