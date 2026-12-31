@@ -4,13 +4,25 @@
 
 当前代码版本：[V2.0.46](docs/releases/v2.0.46.md)
 
-Microsoft Store 当前公开版为 V2.0.45（以 [Microsoft Store 页面](https://apps.microsoft.com/detail/9MVD547V4ZN9) 为准，V2.0.46 已提交认证）；最近 GitHub 稳定发布：[V2.0.46](https://github.com/filwu8/G-LLM-Client/releases/tag/v2.0.46)（2026-12-30）。macOS 可从 [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases) 下载经 Developer ID 签名与 Apple 公证的 DMG/ZIP（x64 / arm64，双击不弹「无法验证开发者」）；[Mac App Store](https://apps.apple.com/app/id6830715482) 为独立上架渠道。
+> 自研的跨平台桌面 AI 工作台：用你自己的模型与 API Key，在一个本地优先的客户端里完成对话、文件理解、知识引用、截图提问与工作区任务。
 
-> V1.1.0 起采用 BUSL-1.1，允许个人和企业免费内部使用；各版本的转换日期以对应发布版本中附带的 `LICENSE` 为准。V1.0.10 及以前版本继续适用其发布标签中的 AGPL-3.0-only。
+[下载客户端](https://llm.gprophet.com/download) · [Microsoft Store](https://apps.microsoft.com/detail/9MVD547V4ZN9) · [Mac App Store](https://apps.apple.com/app/id6830715482) · [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases)
 
-[下载客户端](https://llm.gprophet.com/download) | [Mac App Store](https://apps.apple.com/app/id6830715482) | [完整更新日志](https://llm.gprophet.com/download/changelog) | [GitHub Releases](https://github.com/filwu8/G-LLM-Client/releases)
+## 为什么用它
 
-知言 · G-LLM Client 是 GPROPHET LIMITED 自研的跨平台桌面 AI 客户端，支持 Windows、macOS 和 Linux。当前产品方向是“助手优先”：用户先选择或创建适合场景的助手，再在同一个桌面客户端里完成模型配置、知识引用、截图提问、文件理解和多轮对话。
+- **三端一致、完全自研**：Windows / macOS / Linux 统一体验，Windows 托盘与悬浮快速对话；macOS 经 Developer ID 签名与 Apple 公证，无上游套壳依赖。
+- **模型与数据由你掌控**：自带 API Key，支持 G-LLM 网关、OpenAI-compatible 供应商及 Anthropic / Gemini 原生协议；会话、助手、知识库与记忆优先保存在本机，不采集聊天、API Key、文件、截图与知识库内容。
+- **助手优先，不止聊天**：按场景创建或选择助手，总控助手「帷幄」可把复杂任务拆给多个专业助手并行处理。
+- **能动手的工作区 Agent**：在授权目录内读改文件、运行脚本、接管受控浏览器；Windows 提供 OS 级写隔离沙箱，操作逐次审批，授权规则可查可撤销。
+
+## 适合谁 / 不适合谁
+
+- **适合**：希望自带模型、重视本地数据与隐私、需要三端统一桌面体验的个人和团队；以及需要白标、OEM 或私有化部署的企业（见[商业授权](./COMMERCIAL_LICENSE.md)）。
+- **不适合**：希望零配置、直接使用某家厂商托管聊天服务的用户——本项目需要你提供自己的模型供应商与 API Key。
+
+## 许可与版本
+
+V1.1.0 起采用 [BUSL-1.1](./LICENSE)：个人使用与企业内部业务使用免费；白标、OEM、转售、竞品分发及向第三方提供托管或管理服务需[商业授权](./COMMERCIAL_LICENSE.md)。各版本转换日期以随包 `LICENSE` 为准。Microsoft Store 当前公开版为 V2.0.45（V2.0.46 已提交认证），以 [Store 页面](https://apps.microsoft.com/detail/9MVD547V4ZN9) 为准。
 
 ## 界面预览
 
