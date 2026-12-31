@@ -1062,7 +1062,13 @@ async function main() {
     assert.equal(grantApprovals[0].allowAlwaysAssistantName, '范围助手 A')
     assert.equal(grantApprovals[1].allowAlwaysScope, 'workspace')
     const allGrants = listApprovalGrants(workspace.rootPath)
-    assert.ok(allGrants.some(item => item.scope === 'assistant:scope_helper_a' && item.resource === 'scope_a.txt'))
+    assert.ok(
+      allGrants.some(item => item.scope === 'assistant:scope_helper_a' && item.resource === 'scope_a.txt'),
+      `assistant-scoped grant missing; looked up root=${workspace.rootPath}; ` +
+      `stored roots=${JSON.stringify(listAllApprovalGrants().map(entry => entry.root))}; ` +
+      `grants seen for this root=${JSON.stringify(allGrants)}; ` +
+      `platform=${process.platform}/${process.version}`
+    )
     assert.ok(allGrants.some(item => (item.scope ?? 'workspace') === 'workspace' && item.resource === 'scope_b.txt'))
 
     // Black-box "revoke a remembered rule": removing the child's scoped grant
